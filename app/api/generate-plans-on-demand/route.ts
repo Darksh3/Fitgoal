@@ -436,6 +436,221 @@ function safeJsonParseFromModel(content: string) {
   return JSON.parse(text)
 }
 
+  type NutritionTotals = {
+    calories: number
+    protein: number
+    carbs: number
+    fats: number
+  }
+
+  // Convert nutrition values into valid numbers
+  function parseNutritionNumber(value: unknown): number | null {
+    if (typeof value === "number") {
+      return Number.isFinite(value) ? value : null
+    }
+
+    if (typeof value === "string") {
+      const normalized = value.trim().replace(",", ".")
+
+      if (!/^\d+(\.\d+)?$/.test(normalized)) {
+        return null
+      }
+
+      const parsed = Number(normalized)
+
+      return Number.isFinite(parsed) ? parsed : null
+    }
+
+    return null
+  }
+
+  // Calculate and validate the actual nutritional values
+  function validateAndCalculateDiet(
+    parsed: any,
+    expectedMealCount: number,
+    targets: NutritionTotals
+  ) {
+    const errors: string[] = []
+
+    if (!parsed || !Array.isArray(parsed.meals)) {
+      return {
+        isValid: false,
+        errors: ["Estrutura de refeições inválida."],
+        totals: null,
+      }
+    }
+
+    if (parsed.meals.length !== expectedMealCount) {
+      return {
+        isValid: false,
+        errors: [
+          `Quantidade incorreta de refeições. Esperado: ${expectedMealCount}, recebido: ${parsed.meals.length}.`,
+        ],
+        totals: null,
+      }
+    }
+
+    const totals: NutritionTotals = {
+      calories: 0,
+      protein: 0,
+      carbs: 0,
+      fats: 0,
+    }
+
+    const nutrientKeys = [
+      "calories",
+      "protein",
+      "carbs",
+      "fats",
+    ] as const
+
+    // Validate expected targets
+    for (const key of nutrientKeys) {
+      if (!Number.isFinite(targets[key]) || targets[key] < 0) {
+        errors.push(`Meta inválida para ${key}: ${targets[key]}`)
+      }
+    }
+
+    if (errors.length > 0) {
+      return {
+        isValid: false,
+        errors,
+        totals: null,
+      }
+    }
+
+    // Calculate every meal from its foods
+    parsed.meals.forEach((meal: any, mealIndex: number) => {
+      if (!Array.isArray(meal.foods) || meal.foods.length === 0) {
+        errors.push(
+          `Refeição ${mealIndex + 1} não possui alimentos válidos.`
+        )
+        return
+      }
+
+      const mealTotals: NutritionTotals = {
+        calories: 0,
+        protein: 0,
+        carbs: 0,
+        fats: 0,
+      }
+
+      meal.foods.forEach((food: any, foodIndex: number) => {
+        if (
+          !food ||
+          typeof food.name !== "string" ||
+          !food.name.trim() ||
+          food.quantity === undefined ||
+          food.quantity === null ||
+          !String(food.quantity).trim()
+        ) {
+          errors.push(
+            `Alimento inválido na refeição ${mealIndex + 1}, item ${foodIndex + 1}.`
+          )
+          return
+        }
+
+        const foodValues: NutritionTotals = {
+          calories: parseNutritionNumber(food.calories) ?? -1,
+          protein: parseNutritionNumber(food.protein) ?? -1,
+          carbs: parseNutritionNumber(food.carbs) ?? -1,
+          fats: parseNutritionNumber(food.fats) ?? -1,
+        }
+
+        const invalidValues = nutrientKeys.some(
+          (key) =>
+            !Number.isFinite(foodValues[key]) ||
+            foodValues[key] < 0
+        )
+
+        if (invalidValues) {
+          errors.push(
+            `Valores nutricionais inválidos: ${food.name}, refeição ${mealIndex + 1}.`
+          )
+          return
+        }
+
+        // Normalize numeric strings into actual numbers
+        food.calories = foodValues.calories
+        food.protein = foodValues.protein
+        food.carbs = foodValues.carbs
+        food.fats = foodValues.fats
+
+        // Add actual food values to the meal
+        for (const key of nutrientKeys) {
+          mealTotals[key] += foodValues[key]
+        }
+      })
+
+      // Update meal calories using actual food values
+      meal.totalCalories = Math.round(mealTotals.calories)
+
+      // Add meal totals to daily totals
+      for (const key of nutrientKeys) {
+        totals[key] += mealTotals[key]
+      }
+    })
+
+    // Reject invalid food structures
+    if (errors.length > 0) {
+      return {
+        isValid: false,
+        errors,
+        totals,
+      }
+    }
+
+    // YOUR ORIGINAL TOLERANCES
+    const calorieTolerance = targets.calories * 0.02
+    const macroTolerance = 5
+
+    // Validate actual calories
+    if (
+      Math.abs(totals.calories - targets.calories) >
+      calorieTolerance
+    ) {
+      errors.push(
+        `Calorias fora da meta. Esperado: ${targets.calories.toFixed(1)} kcal, gerado: ${totals.calories.toFixed(1)} kcal.`
+      )
+    }
+
+    // Validate protein
+    if (
+      Math.abs(totals.protein - targets.protein) >
+      macroTolerance
+    ) {
+      errors.push(
+        `Proteína fora da meta. Esperado: ${targets.protein.toFixed(1)}g, gerado: ${totals.protein.toFixed(1)}g.`
+      )
+    }
+
+    // Validate carbohydrates
+    if (
+      Math.abs(totals.carbs - targets.carbs) >
+      macroTolerance
+    ) {
+      errors.push(
+        `Carboidratos fora da meta. Esperado: ${targets.carbs.toFixed(1)}g, gerado: ${totals.carbs.toFixed(1)}g.`
+      )
+    }
+
+    // Validate fats
+    if (
+      Math.abs(totals.fats - targets.fats) >
+      macroTolerance
+    ) {
+      errors.push(
+        `Gorduras fora da meta. Esperado: ${targets.fats.toFixed(1)}g, gerado: ${totals.fats.toFixed(1)}g.`
+      )
+    }
+
+    return {
+      isValid: errors.length === 0,
+      errors,
+      totals,
+    }
+  }
+
 export async function POST(req: Request) {
   try {
     const timeoutPromise = new Promise((_, reject) => {
@@ -876,6 +1091,9 @@ JSON OBRIGATÓRIO:
 
       let dietPlan = null
       let workoutPlan = null
+      
+      let actualFoodTotals: NutritionTotals | null = null
+      let dietValidationErrors: string[] = []
 
       try {
         console.log("🚀 [PARALLEL] Starting diet and workout generation")
@@ -888,52 +1106,92 @@ JSON OBRIGATÓRIO:
         // Process diet response
         if (dietResponse.status === "fulfilled") {
           try {
-            const rawContent = dietResponse.value.choices[0].message?.content || ""
+            const rawContent =
+              dietResponse.value.choices[0].message?.content || ""
+
             const parsed = safeJsonParseFromModel(rawContent)
 
-            if (parsed.meals && Array.isArray(parsed.meals) && parsed.meals.length === mealConfig.count) {
-              // Calculate real total from AI-generated foods
-              const realTotal = parsed.meals.reduce((total, meal) => {
-                return total + meal.foods.reduce((mealTotal, food) => mealTotal + (food.calories || 0), 0)
-              }, 0)
-
-              console.log(`[DIET] Target for meals: ${caloriesForMeals} kcal, AI Generated: ${realTotal} kcal`)
-
-              // Check if difference is significant and adjust if needed
-              const difference = caloriesForMeals - realTotal
-              if (Math.abs(difference) > 50) {
-                console.log(`[DIET] Adjusting foods by ${difference} kcal`)
-                const adjustmentPerMeal = Math.round(difference / parsed.meals.length)
-
-                parsed.meals.forEach((meal, index) => {
-                  if (meal.foods && meal.foods.length > 0) {
-                    const mainFood = meal.foods[0]
-                    if (mainFood) {
-                      mainFood.calories = Math.max(50, (mainFood.calories || 0) + adjustmentPerMeal)
-                      meal.totalCalories = meal.foods.reduce((sum, food) => sum + (food.calories || 0), 0)
-                    }
-                  }
-                })
+            // Validate actual generated meals and nutritional values
+            const validation = validateAndCalculateDiet(
+              parsed,
+              mealConfig.count,
+              {
+                calories: caloriesForMeals,
+                protein: proteinForMeals,
+                carbs: carbsForMeals,
+                fats: fatsForMeals,
               }
+            )
 
-              // Update totals to reflect meal-only values for the diet plan structure
-              parsed.totalDailyCalories = `${caloriesForMeals} kcal`
-              parsed.totalProtein = `${proteinForMeals}g`
-              parsed.totalCarbs = `${carbsForMeals}g`
-              parsed.totalFats = `${fatsForMeals}g`
+            if (validation.isValid && validation.totals) {
+
+              // Store actual nutritional totals
+              actualFoodTotals = validation.totals
+
+              // Store ACTUAL calculated values, not target values
+              parsed.totalDailyCalories =
+                `${Math.round(actualFoodTotals.calories)} kcal`
+
+              parsed.totalProtein =
+                `${Number(actualFoodTotals.protein.toFixed(1))}g`
+
+              parsed.totalCarbs =
+                `${Number(actualFoodTotals.carbs.toFixed(1))}g`
+
+              parsed.totalFats =
+                `${Number(actualFoodTotals.fats.toFixed(1))}g`
 
               dietPlan = parsed
-              console.log("✅ [DIET SUCCESS] Generated and corrected for meals")
-            } else {
+
               console.log(
-                `[DIET] Meal count mismatch. Expected ${mealConfig.count}, got ${parsed.meals?.length || "undefined"}`,
+                "✅ [DIET SUCCESS] Nutritional validation passed"
+              )
+
+              console.log(
+                "[DIET] ACTUAL VALIDATED TOTALS:",
+                actualFoodTotals
+              )
+
+            } else {
+
+              // Store validation errors
+              dietValidationErrors = validation.errors
+
+              console.error(
+                "❌ [DIET VALIDATION FAILED]",
+                dietValidationErrors
+              )
+
+              console.error(
+                "[DIET] Generated totals:",
+                validation.totals
               )
             }
+
           } catch (e) {
-            console.log("⚠️ [DIET] Parse error:", e)
+
+            console.log(
+              "⚠️ [DIET] Parse or validation error:",
+              e
+            )
+
+            dietValidationErrors = [
+              e instanceof Error
+                ? e.message
+                : "Erro desconhecido ao processar a dieta."
+            ]
           }
+
         } else if (dietResponse.status === "rejected") {
-          console.error("❌ [DIET] Generation failed:", dietResponse.reason)
+
+          console.error(
+            "❌ [DIET] Generation failed:",
+            dietResponse.reason
+          )
+
+          dietValidationErrors = [
+            "Falha na geração da dieta pela inteligência artificial."
+          ]
         }
 
         // Process workout response
@@ -975,7 +1233,11 @@ JSON OBRIGATÓRIO:
         return new Response(
           JSON.stringify({
             error: "Failed to generate diet plan. AI must provide all nutritional data.",
-            details: "Please try again - the AI should calculate all food values.",
+            details: dietValidationErrors.length > 0
+              ? dietValidationErrors.join(" | ")
+              : "Não foi possível gerar uma dieta válida. Tente novamente.",
+
+            validationErrors: dietValidationErrors,
           }),
           {
             status: 500,
@@ -1025,11 +1287,75 @@ JSON OBRIGATÓRIO:
             workoutPlan: JSON.parse(JSON.stringify(workoutPlan)), // Sanitizar
             finalResults: {
               scientificTarget: savedCalcs.finalCalories,
-              // The actual generated calories here will be the sum of meal calories and supplement calories
-              actualGenerated: `${Number(dietPlan?.totalDailyCalories.replace(" kcal", "")) + savedCalcs.supplementCalories} kcal`,
+
+              // ACTUAL calories from foods + supplement
+              actualGenerated: `${
+                Math.round(
+                  actualFoodTotals!.calories +
+                  supplementMacros.calories
+                )
+              } kcal`,
+
+              // Validate actual calories against the original 2% tolerance
               valuesMatch:
-                `${Number(dietPlan?.totalDailyCalories.replace(" kcal", "")) + savedCalcs.supplementCalories} kcal` ===
-                `${savedCalcs.finalCalories} kcal`,
+                Math.abs(
+                  (
+                    actualFoodTotals!.calories +
+                    supplementMacros.calories
+                  ) - savedCalcs.finalCalories
+                ) <= savedCalcs.finalCalories * 0.02,
+
+              // Store actual nutritional values including supplement
+              actualMacros: {
+                calories: Number(
+                  (
+                    actualFoodTotals!.calories +
+                    supplementMacros.calories
+                  ).toFixed(1)
+                ),
+
+                protein: Number(
+                  (
+                    actualFoodTotals!.protein +
+                    supplementMacros.protein
+                  ).toFixed(1)
+                ),
+
+                carbs: Number(
+                  (
+                    actualFoodTotals!.carbs +
+                    supplementMacros.carbs
+                  ).toFixed(1)
+                ),
+
+                fats: Number(
+                  (
+                    actualFoodTotals!.fats +
+                    supplementMacros.fats
+                  ).toFixed(1)
+                ),
+              },
+
+              // Validate actual macros against the original 5g tolerance
+              macrosMatch:
+                Math.abs(
+                  actualFoodTotals!.protein +
+                  supplementMacros.protein -
+                  savedCalcs.protein
+                ) <= 5 &&
+
+                Math.abs(
+                  actualFoodTotals!.carbs +
+                  supplementMacros.carbs -
+                  savedCalcs.carbs
+                ) <= 5 &&
+
+                Math.abs(
+                  actualFoodTotals!.fats +
+                  supplementMacros.fats -
+                  savedCalcs.fats
+                ) <= 5,
+
               generatedAt: admin.firestore.FieldValue.serverTimestamp(),
             },
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
