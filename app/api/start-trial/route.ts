@@ -1,3 +1,4 @@
+
 import { NextRequest, NextResponse } from "next/server"
 import { adminDb, auth, admin } from "@/lib/firebaseAdmin"
 import { Resend } from "resend"
@@ -9,16 +10,42 @@ const resend = new Resend(process.env.RESEND_API_KEY)
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { email, name, uid } = body
+    const { email, name, phone, uid } = body
 
-    if (!email) {
-      return NextResponse.json({ error: "Email é obrigatório" }, { status: 400 })
+    // ==========================================
+    // 1. VALIDAR DADOS RECEBIDOS
+    // ==========================================
+
+    if (!email || typeof email !== "string") {
+      return NextResponse.json(
+        { error: "Email é obrigatório" },
+        { status: 400 }
+      )
+    }
+
+    if (uid !== undefined && (typeof uid !== "string" || !uid.trim())) {
+      return NextResponse.json(
+        { error: "UID inválido" },
+        { status: 400 }
+      )
     }
 
     const cleanEmail = email.toLowerCase().trim()
-    const displayName = name || cleanEmail.split("@")[0]
 
-    // Verificar se já tem trial ativo
+    const displayName =
+      typeof name === "string" && name.trim()
+        ? name.trim()
+        : cleanEmail.split("@")[0]
+
+    const cleanPhone =
+      typeof phone === "string"
+        ? phone.replace(/\D/g, "")
+        : ""
+
+    // ==========================================
+    // 2. VERIFICAR SE O LEAD JÁ UTILIZOU O TRIAL
+    // ==========================================
+
     const leadsSnap = await adminDb
       .collection("leads")
       .where("email", "==", cleanEmail)
@@ -27,6 +54,7 @@ export async function POST(request: NextRequest) {
 
     const leadDoc = leadsSnap.empty ? null : leadsSnap.docs[0]
     const leadData = leadDoc?.data() || {}
+
     const leadId = leadDoc?.id || uid || null
 
     if (leadData.hasTrialActivated) {
@@ -36,132 +64,415 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Verificar se já existe usuário no Auth
+    // ==========================================
+    // 3. LOCALIZAR USUÁRIO NO FIREBASE AUTH
+    // ==========================================
+
     let firebaseUser: any = null
-    try {
-      firebaseUser = await auth.getUserByEmail(cleanEmail)
-    } catch {
-      firebaseUser = null
-    }
+    let emailUser: any = null
 
-    const trialExpiresAt = new Date()
-    trialExpiresAt.setDate(trialExpiresAt.getDate() + TRIAL_DAYS)
+    // PRIMEIRO: procurar pelo UID criado no quiz.
 
-    let userId: string
-    let isNewUser = false
+    if (uid) {
+      try {
+        firebaseUser = await auth.getUser(uid)
 
-    if (firebaseUser) {
-      userId = firebaseUser.uid
-      await auth.updateUser(userId, { password: DEFAULT_PASSWORD })
-    } else {
-      const createParams: any = {
-        email: cleanEmail,
-        password: DEFAULT_PASSWORD,
-        displayName,
-        emailVerified: false,
+        console.log(
+          "[TRIAL] Usuário encontrado pelo UID do quiz:",
+          firebaseUser.uid
+        )
+      } catch (error: any) {
+        if (error.code !== "auth/user-not-found") {
+          throw error
+        }
+
+        console.log(
+          "[TRIAL] UID não encontrado no Authentication."
+        )
       }
-      if (leadId) createParams.uid = leadId
-      const newUser = await auth.createUser(createParams)
-      userId = newUser.uid
-      isNewUser = true
     }
 
-    // Verificar se já existe doc no Firestore users
+    // SEGUNDO: procurar pelo email.
+
+    try {
+      emailUser = await auth.getUserByEmail(cleanEmail)
+    } catch (error: any) {
+      if (error.code !== "auth/user-not-found") {
+        throw error
+      }
+    }
+
+    // ==========================================
+    // 4. VERIFICAR DOCUMENTOS EXISTENTES
+    // ==========================================
+
     const usersSnap = await adminDb
       .collection("users")
       .where("email", "==", cleanEmail)
       .limit(1)
       .get()
 
-    const firestoreDocId = usersSnap.empty ? userId : usersSnap.docs[0].id
+    const existingUserDoc = usersSnap.empty
+      ? null
+      : usersSnap.docs[0]
 
-    // Salvar usuário no Firestore
-    await adminDb.collection("users").doc(firestoreDocId).set(
-      {
-        uid: userId,
+    const existingUserData = existingUserDoc?.data() || {}
+
+    // ==========================================
+    // 5. DEFINIR O USUÁRIO CORRETO
+    // ==========================================
+
+    let userId: string
+    let isNewUser = false
+
+    if (firebaseUser) {
+      // O UID do quiz já existe.
+      // Preservar obrigatoriamente esse UID.
+
+      if (emailUser && emailUser.uid !== firebaseUser.uid) {
+        return NextResponse.json(
+          {
+            error:
+              "Este email já está vinculado a outra conta. Entre em contato com o suporte.",
+          },
+          { status: 409 }
+        )
+      }
+
+      if (
+        existingUserData.uid &&
+        existingUserData.uid !== firebaseUser.uid
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "Os dados deste email estão vinculados a outra conta. Entre em contato com o suporte.",
+          },
+          { status: 409 }
+        )
+      }
+
+      userId = firebaseUser.uid
+
+      console.log(
+        "[TRIAL] Reutilizando UID original do quiz:",
+        userId
+      )
+
+    } else if (emailUser) {
+      // Já existe uma conta com esse email.
+
+      if (
+        uid &&
+        emailUser.uid !== uid
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "O UID informado não corresponde à conta deste email.",
+          },
+          { status: 409 }
+        )
+      }
+
+      if (
+        existingUserData.uid &&
+        existingUserData.uid !== emailUser.uid
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "Os dados deste email estão vinculados a outra conta. Entre em contato com o suporte.",
+          },
+          { status: 409 }
+        )
+      }
+
+      userId = emailUser.uid
+
+      console.log(
+        "[TRIAL] Reutilizando conta existente pelo email:",
+        userId
+      )
+
+    } else {
+      // Nenhuma conta encontrada.
+      // Criar uma nova conta somente neste caso.
+
+      if (uid) {
+        return NextResponse.json(
+          {
+            error:
+              "Não foi possível localizar o usuário criado no quiz. Atualize a página e tente novamente.",
+          },
+          { status: 409 }
+        )
+      }
+
+      const newUser = await auth.createUser({
         email: cleanEmail,
-        name: displayName,
-        subscriptionStatus: "active",
-        plan: "trial",
-        expirationDate: trialExpiresAt.toISOString(),
-        subscriptionExpiresAt: admin.firestore.Timestamp.fromDate(trialExpiresAt),
-        hasPaid: false,
-        trialActivatedBy: "self",
-        trialActivatedAt: new Date().toISOString(),
-        leadId: leadId,
-      },
-      { merge: true }
-    )
+        password: DEFAULT_PASSWORD,
+        displayName,
+        emailVerified: false,
+      })
 
-    // Marcar lead como trial ativado
-    if (leadId) {
-      await adminDb.collection("leads").doc(leadId).set(
-        {
-          hasTrialActivated: true,
-          trialActivatedAt: new Date().toISOString(),
-          linkedUserId: firestoreDocId,
-        },
-        { merge: true }
+      userId = newUser.uid
+      isNewUser = true
+
+      console.log(
+        "[TRIAL] Nova conta criada:",
+        userId
       )
     }
 
-    // Gerar planos automaticamente
-    const appUrl = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || ""
+    // ==========================================
+    // 6. ATUALIZAR FIREBASE AUTHENTICATION
+    // ==========================================
+
+    if (!isNewUser) {
+      const updateParams: {
+        email: string
+        password: string
+        displayName: string
+      } = {
+        email: cleanEmail,
+        password: DEFAULT_PASSWORD,
+        displayName,
+      }
+
+      await auth.updateUser(userId, updateParams)
+
+      console.log(
+        "[TRIAL] Dados de Authentication atualizados:",
+        userId
+      )
+    }
+
+    // ==========================================
+    // 7. DEFINIR VALIDADE DO TRIAL
+    // ==========================================
+
+    const trialExpiresAt = new Date()
+
+    trialExpiresAt.setDate(
+      trialExpiresAt.getDate() + TRIAL_DAYS
+    )
+
+    const now = new Date()
+
+    // ==========================================
+    // 8. SALVAR USUÁRIO NO FIRESTORE
+    // ==========================================
+
+    // IMPORTANTE:
+    // Preservar a identificação original do documento.
+    // Se já existir um documento pelo email,
+    // continuar utilizando o mesmo ID.
+
+    const firestoreDocId = existingUserDoc?.id || userId
+
+    const userData: Record<string, any> = {
+      uid: userId,
+      email: cleanEmail,
+      name: displayName,
+
+      subscriptionStatus: "active",
+      plan: "trial",
+
+      expirationDate: trialExpiresAt.toISOString(),
+
+      subscriptionExpiresAt:
+        admin.firestore.Timestamp.fromDate(trialExpiresAt),
+
+      hasPaid: false,
+
+      trialActivatedBy: "self",
+      trialActivatedAt: now.toISOString(),
+
+      leadId: leadId,
+    }
+
+    // Não sobrescrever telefone existente se não houver
+    // um novo telefone enviado pela página.
+
+    if (cleanPhone) {
+      userData.phone = cleanPhone
+    }
+
+    await adminDb
+      .collection("users")
+      .doc(firestoreDocId)
+      .set(userData, { merge: true })
+
+    console.log(
+      "[TRIAL] Usuário salvo no Firestore:",
+      firestoreDocId
+    )
+
+    // ==========================================
+    // 9. MARCAR LEAD COMO TRIAL ATIVADO
+    // ==========================================
+
+    if (leadId) {
+      await adminDb
+        .collection("leads")
+        .doc(leadId)
+        .set(
+          {
+            hasTrialActivated: true,
+            trialActivatedAt: now.toISOString(),
+            linkedUserId: firestoreDocId,
+          },
+          { merge: true }
+        )
+    }
+
+    // ==========================================
+    // 10. GERAR PLANOS AUTOMATICAMENTE
+    // ==========================================
+
+    const appUrl =
+      process.env.APP_URL ||
+      process.env.NEXT_PUBLIC_APP_URL ||
+      ""
+
     if (appUrl) {
+      const controller = new AbortController()
+
+      const timeout = setTimeout(() => {
+        controller.abort()
+      }, 12000)
+
       try {
-        const controller = new AbortController()
-        setTimeout(() => controller.abort(), 12000)
-        await fetch(`${appUrl}/api/generate-plans-on-demand`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ userId: firestoreDocId }),
-          signal: controller.signal,
-        })
+        const response = await fetch(
+          `${appUrl}/api/generate-plans-on-demand`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              userId: firestoreDocId,
+            }),
+            signal: controller.signal,
+          }
+        )
+
+        if (!response.ok) {
+          console.error(
+            "[TRIAL] Erro ao gerar planos:",
+            response.status,
+            await response.text()
+          )
+        } else {
+          console.log(
+            "[TRIAL] Solicitação de geração de planos enviada."
+          )
+        }
       } catch (err) {
-        console.error("[start-trial] Erro ao gerar planos:", err)
+        console.error(
+          "[TRIAL] Erro ao gerar planos:",
+          err
+        )
+      } finally {
+        clearTimeout(timeout)
       }
     }
 
-    // Enviar email de boas-vindas
+    // ==========================================
+    // 11. ENVIAR EMAIL DE BOAS-VINDAS
+    // ==========================================
+
     const loginUrl = `${appUrl}/auth`
-    const expirationFormatted = trialExpiresAt.toLocaleDateString("pt-BR")
+
+    const expirationFormatted =
+      trialExpiresAt.toLocaleDateString("pt-BR")
 
     await resend.emails.send({
       from: "FitGoal <noreply@fitgoal.com.br>",
       replyTo: "suporte@fitgoal.com.br",
       to: cleanEmail,
       subject: "Seu trial gratuito de 7 dias está pronto! 🎉",
+
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #0f172a; color: #ffffff; padding: 40px; border-radius: 12px;">
+
           <div style="text-align: center; margin-bottom: 32px;">
             <h1 style="color: #84cc16; font-size: 28px; margin: 0;">FitGoal</h1>
-            <p style="color: #94a3b8; margin: 8px 0 0;">Plano de Dieta e Treino 100% Personalizado</p>
+            <p style="color: #94a3b8; margin: 8px 0 0;">
+              Plano de Dieta e Treino 100% Personalizado
+            </p>
           </div>
-          <h2 style="color: #ffffff; font-size: 22px;">Olá, ${displayName}! 👋</h2>
+
+          <h2 style="color: #ffffff; font-size: 22px;">
+            Olá, ${displayName}! 👋
+          </h2>
+
           <p style="color: #cbd5e1; line-height: 1.6;">
-            Seu <strong style="color: #84cc16;">trial gratuito de 7 dias</strong> foi ativado com sucesso!
-            Você tem acesso completo ao plano até <strong style="color: #84cc16;">${expirationFormatted}</strong>.
+            Seu <strong style="color: #84cc16;">
+              trial gratuito de 7 dias
+            </strong> foi ativado com sucesso!
+            Você tem acesso completo ao plano até
+            <strong style="color: #84cc16;">
+              ${expirationFormatted}
+            </strong>.
           </p>
+
           <div style="background-color: #1e293b; border-radius: 8px; padding: 20px; margin: 24px 0;">
-            <p style="color: #94a3b8; margin: 0 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">Seus dados de acesso</p>
-            <p style="margin: 4px 0; color: #cbd5e1;"><strong>Email:</strong> ${cleanEmail}</p>
-            <p style="margin: 4px 0; color: #cbd5e1;"><strong>Senha temporária:</strong> <code style="background-color: #0f172a; padding: 2px 8px; border-radius: 4px; color: #84cc16;">${DEFAULT_PASSWORD}</code></p>
+
+            <p style="color: #94a3b8; margin: 0 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">
+              Seus dados de acesso
+            </p>
+
+            <p style="margin: 4px 0; color: #cbd5e1;">
+              <strong>Email:</strong> ${cleanEmail}
+            </p>
+
+            <p style="margin: 4px 0; color: #cbd5e1;">
+              <strong>Senha temporária:</strong>
+              <code style="background-color: #0f172a; padding: 2px 8px; border-radius: 4px; color: #84cc16;">
+                ${DEFAULT_PASSWORD}
+              </code>
+            </p>
+
           </div>
-          <p style="color: #94a3b8; font-size: 14px;">Recomendamos que você altere sua senha após o primeiro acesso.</p>
+
+          <p style="color: #94a3b8; font-size: 14px;">
+            Recomendamos que você altere sua senha após o primeiro acesso.
+          </p>
+
           <div style="text-align: center; margin: 32px 0;">
             <a href="${loginUrl}" style="background-color: #84cc16; color: #000000; padding: 14px 32px; text-decoration: none; border-radius: 8px; display: inline-block; font-weight: bold; font-size: 16px;">
               Acessar Minha Conta Agora
             </a>
           </div>
+
           <hr style="border: none; border-top: 1px solid #1e293b; margin: 32px 0;" />
+
           <p style="color: #64748b; font-size: 13px; text-align: center;">
-            Equipe FitGoal · <a href="mailto:suporte@fitgoal.com.br" style="color: #84cc16;">suporte@fitgoal.com.br</a>
+            Equipe FitGoal ·
+            <a href="mailto:suporte@fitgoal.com.br" style="color: #84cc16;">
+              suporte@fitgoal.com.br
+            </a>
           </p>
+
         </div>
       `,
     }).catch((err) => {
-      console.error("[start-trial] Erro ao enviar email:", err)
+      console.error(
+        "[TRIAL] Erro ao enviar email:",
+        err
+      )
     })
+
+    // ==========================================
+    // 12. RETORNAR SUCESSO
+    // ==========================================
+
+    console.log(
+      "[TRIAL] Trial ativado com sucesso:",
+      userId
+    )
 
     return NextResponse.json({
       success: true,
@@ -170,10 +481,16 @@ export async function POST(request: NextRequest) {
       expirationDate: trialExpiresAt.toISOString(),
       tempPassword: DEFAULT_PASSWORD,
     })
+
   } catch (error: any) {
     console.error("[start-trial] Erro:", error)
+
     return NextResponse.json(
-      { error: error?.message || "Erro interno ao ativar trial" },
+      {
+        error:
+          error?.message ||
+          "Erro interno ao ativar trial",
+      },
       { status: 500 }
     )
   }
