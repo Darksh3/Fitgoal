@@ -778,6 +778,45 @@ export async function POST(req: Request) {
       const proteinForMeals = savedCalcs.protein - supplementMacros.protein
       const carbsForMeals = savedCalcs.carbs - supplementMacros.carbs
       const fatsForMeals = savedCalcs.fats - supplementMacros.fats
+      // Validate nutritional targets before AI generation
+      const targetCaloriesFromMacros =
+        proteinForMeals * 4 +
+        carbsForMeals * 4 +
+        fatsForMeals * 9
+      
+      const targetCalorieDifference = Math.abs(
+        caloriesForMeals - targetCaloriesFromMacros
+      )
+      
+      console.log("[DIET TARGET VALIDATION]", {
+        targetCalories: caloriesForMeals,
+        caloriesFromMacros: targetCaloriesFromMacros,
+        difference: targetCalorieDifference,
+      })
+      
+      if (
+        !Number.isFinite(caloriesForMeals) ||
+        !Number.isFinite(proteinForMeals) ||
+        !Number.isFinite(carbsForMeals) ||
+        !Number.isFinite(fatsForMeals) ||
+        caloriesForMeals <= 0 ||
+        proteinForMeals < 0 ||
+        carbsForMeals < 0 ||
+        fatsForMeals < 0 ||
+        targetCalorieDifference > caloriesForMeals * 0.02
+      ) {
+        console.error("❌ [DIET TARGET ERROR] Inconsistent nutritional targets")
+      
+        return new Response(
+          JSON.stringify({
+            error: "Metas nutricionais inconsistentes. Revise os cálculos antes de gerar a dieta.",
+          }),
+          {
+            status: 422,
+            headers: { "Content-Type": "application/json" },
+          }
+        )
+      }
 
       console.log(`🔍 [SUPPLEMENT ADJUSTMENT] Suplemento: ${supplementMacros.calories} kcal`)
       console.log(`🔍 [SUPPLEMENT ADJUSTMENT] Calorias para refeições: ${caloriesForMeals} kcal`)
@@ -858,7 +897,7 @@ MACROS PARA AS REFEIÇÕES (sem suplemento):
 - Carboidratos: ${Math.round(carbsForMeals)}g (${(((carbsForMeals * 4) / caloriesForMeals) * 100).toFixed(1)}%)
 - Gorduras: ${Math.round(fatsForMeals)}g (${(((fatsForMeals * 9) / caloriesForMeals) * 100).toFixed(1)}%)
 
-MACROS TOTAIS (refeições + suplemento):
+MACROS TOTAIS (refeições + suplemento) - APENAS PARA REFERÊNCIA, NÃO UTILIZE COMO META DAS REFEIÇÕES:
 - Calorias: ${savedCalcs.finalCalories} kcal
 - Proteínas: ${savedCalcs.protein}g
 - Carboidratos: ${savedCalcs.carbs}g
@@ -874,11 +913,24 @@ MACROS TOTAIS:
         }
 
 🎯 REGRAS OBRIGATÓRIAS:
-1. A soma das REFEIÇÕES deve atingir exatamente os valores acima dentro da tolerância:
+1. A soma de todos os alimentos presentes em "meals" deve atingir exclusivamente as seguintes metas:
+   - Calorias: ${caloriesForMeals} kcal
+   - Proteína: ${proteinForMeals}g
+   - Carboidratos: ${carbsForMeals}g
+   - Gorduras: ${fatsForMeals}g
+
+   Tolerância permitida:
    - Calorias: ±2%
    - Proteína: ±5g
    - Carboidratos: ±5g
    - Gorduras: ±5g
+
+   Antes de retornar o JSON:
+   - Some os valores nutricionais de todos os alimentos.
+   - Compare os resultados com as metas das refeições.
+   - Se necessário, ajuste as quantidades ou substitua alimentos e recalcule seus valores nutricionais proporcionalmente.
+   - Não altere artificialmente os valores nutricionais para atingir as metas.
+   - Não contabilize o suplemento na soma dos alimentos das refeições.
 2. NÃO faça sua própria distribuição de macros - use os valores fornecidos
 3. Distribua os macros proporcionalmente entre as ${mealConfig.count} refeições
 4. Cada refeição deve contribuir para atingir os totais especificados
@@ -934,10 +986,10 @@ EXEMPLO DE FORMATO OBRIGATÓRIO:
 
 JSON OBRIGATÓRIO:
 {
-  "totalDailyCalories": "${savedCalcs.finalCalories} kcal",
-  "totalProtein": "${savedCalcs.protein}g",
-  "totalCarbs": "${savedCalcs.carbs}g",
-  "totalFats": "${savedCalcs.fats}g",
+  "totalDailyCalories": "${caloriesForMeals} kcal",
+  "totalProtein": "${proteinForMeals}g",
+  "totalCarbs": "${carbsForMeals}g",
+  "totalFats": "${fatsForMeals}g",
   "meals": [${mealConfig.names
           .map((name, i) => {
             const targetCals = Math.round(caloriesForMeals * mealConfig.distribution[i])
@@ -1427,9 +1479,6 @@ function calculateScientificCalories(data: any) {
       }
     }
 
-    // Calorias para refeições (sem suplemento)
-    const caloriesForMeals = dailyCalories - supplementCalories
-
     // PROTEÍNA baseada em objetivo + gênero (igual ao fallback)
     let proteinBase = 1.8
     if (effectiveGoals.includes("ganhar-massa")) {
@@ -1464,8 +1513,9 @@ function calculateScientificCalories(data: any) {
     const minProtein = Math.round(weight * (isFemale ? 1.6 : 1.8))
     const finalProtein = Math.max(protein, minProtein)
 
-    // Carboidratos = resto das calorias (dinâmico)
-    const carbs = Math.round((caloriesForMeals - finalProtein * 4 - fats * 9) / 4)
+    // Carboidratos = resto das calorias totais diárias
+    // A suplementação será descontada posteriormente
+    const carbs = Math.round((dailyCalories - finalProtein * 4 - fats * 9) / 4)
     const finalCarbs = Math.max(carbs, 50) // Mínimo 50g
 
     return {
@@ -1838,26 +1888,37 @@ function calculateScientificCalories(data: any) {
   const minProtein = Math.round(weight * (isFemale ? 1.6 : 1.8))
   const finalProtein = Math.max(protein, minProtein)
 
-  // O valor científico (finalSafeCalories) NÃO deve incluir o suplemento
-  // Subtraímos o suplemento para calcular apenas as calorias das refeições
-  const caloriesForMeals = finalSafeCalories - supplementCalories
+  // A meta diária total inclui a suplementação, quando aceita
+const caloriesForMeals = finalSafeCalories - supplementCalories
 
-  console.log(`[v0] Scientific calculation: ${finalSafeCalories} kcal`)
-  console.log(`[v0] Supplement calories: ${supplementCalories} kcal`)
-  console.log(`[v0] Calories for meals only: ${caloriesForMeals} kcal`)
+// Calcular os carboidratos utilizando a meta diária total
+const carbs = Math.round(
+  (finalSafeCalories - finalProtein * 4 - fats * 9) / 4
+)
 
-  // Carboidratos = calorias restantes (APENAS DAS REFEIÇÕES)
-  const carbs = Math.round((caloriesForMeals - finalProtein * 4 - fats * 9) / 4)
+const finalCarbs = Math.max(carbs, 50) // Minimum 50g of carbs
 
-  // Ensure carbs are not negative and have a minimum value
-  const finalCarbs = Math.max(carbs, 50) // Minimum 50g of carbs
+// Calcular as metas exclusivas das refeições para conferência
+const proteinForMeals = finalProtein - supplementProtein
+const carbsForMeals = finalCarbs - supplementCarbs
+const fatsForMeals = fats - supplementFats
 
-  const finalTotalCalories = Math.round(finalProtein * 4 + finalCarbs * 4 + fats * 9)
-  const finalTotalWithSupplement = finalTotalCalories + supplementCalories
+// Calorias aproximadas correspondentes aos macros das refeições
+const finalTotalCalories = Math.round(
+  proteinForMeals * 4 +
+  carbsForMeals * 4 +
+  fatsForMeals * 9
+)
 
-  console.log(`[v0] Meals total: ${finalTotalCalories} kcal`)
-  console.log(`[v0] Final total with supplement: ${finalTotalWithSupplement} kcal`)
-  console.log(`[v0] Should match scientific value: ${finalSafeCalories} kcal`)
+const finalTotalWithSupplement =
+  finalTotalCalories + supplementCalories
+
+console.log(`[v0] Scientific calculation: ${finalSafeCalories} kcal`)
+console.log(`[v0] Supplement calories: ${supplementCalories} kcal`)
+console.log(`[v0] Calories for meals only: ${caloriesForMeals} kcal`)
+console.log(`[v0] Meals total from macros: ${finalTotalCalories} kcal`)
+console.log(`[v0] Final total with supplement: ${finalTotalWithSupplement} kcal`)
+console.log(`[v0] Should approximately match scientific value: ${finalSafeCalories} kcal`)
 
   // ============================================
   // 8. LOGS DETALHADOS
@@ -1895,11 +1956,11 @@ function calculateScientificCalories(data: any) {
 💊 SUPLEMENTAÇÃO:
    ${supplementCalories > 0 ? `Suplemento: ${data.supplementType}\n   Calorias do Suplemento: ${supplementCalories} kcal\n   Calorias das Refeições: ${caloriesForMeals} kcal` : "Sem suplementação"}
 
-📊 MACROS FINAIS (REFEIÇÕES APENAS):
-   Calorias: ${finalTotalCalories} kcal
-   Proteína: ${finalProtein}g (${(((finalProtein * 4) / finalTotalCalories) * 100).toFixed(1)}%)
-   Carboidratos: ${finalCarbs}g (${(((finalCarbs * 4) / finalTotalCalories) * 100).toFixed(1)}%)
-   Gorduras: ${fats}g (${(((fats * 9) / finalTotalCalories) * 100).toFixed(1)}%)
+📊 METAS DE MACROS (REFEIÇÕES APENAS):
+   Calorias: ${caloriesForMeals} kcal
+   Proteína: ${proteinForMeals}g (${(((proteinForMeals * 4) / caloriesForMeals) * 100).toFixed(1)}%)
+   Carboidratos: ${carbsForMeals}g (${(((carbsForMeals * 4) / caloriesForMeals) * 100).toFixed(1)}%)
+   Gorduras: ${fatsForMeals}g (${(((fatsForMeals * 9) / caloriesForMeals) * 100).toFixed(1)}%)
 
 📊 TOTAL COM SUPLEMENTO:
    Calorias Totais: ${finalTotalWithSupplement} kcal
