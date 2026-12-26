@@ -1,9 +1,13 @@
 import OpenAI from "openai"
+import { calculateScientificCaloriesDetails } from "@/lib/calorieCalculator"
 import { adminDb, admin } from "@/lib/firebaseAdmin"
 import { getExerciseCountRange, normalizeWorkoutTime, getMealCountByGoal, validateAndCalculateDiet, type NutritionTotals } from "@/lib/plan-optimization-rules"
 
+export const maxDuration = 100
+
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
+  maxRetries: 0, // As tentativas abaixo são controladas pela rota.
 })
 
 /**
@@ -382,10 +386,15 @@ function safeJsonParseFromModel(content: string) {
 
 export async function POST(req: Request) {
   try {
-    const timeoutPromise = new Promise((_, reject) => {
-      setTimeout(() => reject(new Error("Request timeout after 90 seconds")), 90000)
-    })
+    // Reserve margem para validar e salvar antes do limite da função/trial.
+    const deadline = Date.now() + 85_000
 
+    const db = adminDb
+    if (!db) {
+      return new Response(JSON.stringify({ error: "Firebase Admin indisponível.", success: false, plansReady: false }), {
+        status: 503, headers: { "Content-Type": "application/json" },
+      })
+    }
     const mainLogic = async () => {
       // Replacing the original JSON parsing with specific checks
       const body = await req.json()
@@ -402,7 +411,7 @@ export async function POST(req: Request) {
         })
       }
 
-      const userDocRef = adminDb.collection("users").doc(userId)
+      const userDocRef = db.collection("users").doc(userId)
       const userDoc = await userDocRef.get()
 
       if (!userDoc.exists) {
@@ -426,7 +435,7 @@ export async function POST(req: Request) {
         })
       }
 
-      console.log("📋 [DEBUG] Full quizData received:", JSON.stringify(quizData, null, 2))
+      // Não registrar todas as respostas pessoais do quiz nos logs.
       console.log("💊 [DEBUG] wantsSupplement value:", quizData.wantsSupplement)
       console.log("💊 [DEBUG] wantsSupplement type:", typeof quizData.wantsSupplement)
       console.log("💊 [DEBUG] supplementType value:", quizData.supplementType)
@@ -435,7 +444,17 @@ export async function POST(req: Request) {
       console.log("💊 [DEBUG] Condition check (supplementType exists):", !!quizData.supplementType)
 
       const requestedDaysRaw = quizData.trainingDays ?? quizData.trainingDaysPerWeek ?? 5
-      const requestedDays = Number.parseInt(String(requestedDaysRaw), 10) || 5
+      const parsedDays = Number.parseInt(String(requestedDaysRaw), 10)
+      const requestedDays = Number.isInteger(parsedDays) && parsedDays >= 1 && parsedDays <= 7 ? parsedDays : 5
+      const storedQuizSnapshot = JSON.parse(JSON.stringify(quizData))
+      const experienceMap: Record<string, string> = {
+        beginner: "iniciante", intermediate: "intermediario", advanced: "avancado",
+      }
+      // Algumas versões do quiz enviam strengthTraining, com experience vazio.
+      quizData = {
+        ...quizData,
+        experience: quizData.experience || experienceMap[quizData.strengthTraining] || quizData.strengthTraining || "",
+      }
 
       console.log("[WORKOUT] requestedDays debug:", {
         requestedDaysRaw,
@@ -509,7 +528,7 @@ export async function POST(req: Request) {
         difference: targetCalorieDifference,
       })
       
-      if (
+      const invalidDietTargets =
         !Number.isFinite(caloriesForMeals) ||
         !Number.isFinite(proteinForMeals) ||
         !Number.isFinite(carbsForMeals) ||
@@ -518,19 +537,13 @@ export async function POST(req: Request) {
         proteinForMeals < 0 ||
         carbsForMeals < 0 ||
         fatsForMeals < 0 ||
-        targetCalorieDifference > caloriesForMeals * 0.02
-      ) {
+        targetCalorieDifference > caloriesForMeals * 0.02 ||
+        (quizData.diet === "keto" && savedCalcs.carbs > 50) ||
+        (quizData.wantsSupplement === "sim" &&
+          !["hipercalorico", "whey-protein"].includes(quizData.supplementType))
+
+      if (invalidDietTargets) {
         console.error("❌ [DIET TARGET ERROR] Inconsistent nutritional targets")
-      
-        return new Response(
-          JSON.stringify({
-            error: "Metas nutricionais inconsistentes. Revise os cálculos antes de gerar a dieta.",
-          }),
-          {
-            status: 422,
-            headers: { "Content-Type": "application/json" },
-          }
-        )
       }
 
       console.log(`🔍 [SUPPLEMENT ADJUSTMENT] Suplemento: ${supplementMacros.calories} kcal`)
@@ -544,7 +557,7 @@ export async function POST(req: Request) {
       console.log("   - Carbs for meals:", carbsForMeals)
       console.log("   - Fats for meals:", fatsForMeals)
 
-      const goalsArray = Array.isArray(quizData.goal) ? quizData.goal : [quizData.goal].filter(Boolean)
+      const goalsArray = Array.isArray(quizData.goal) ? [...quizData.goal] : [quizData.goal].filter(Boolean)
       const goalsText = goalsArray.length ? goalsArray.join(", ") : "Não informado"
 
       // Se o usuário definiu uma fase (cutting/bulking), garantir que o objetivo reflita isso
@@ -581,7 +594,7 @@ NÃO adicione o suplemento nas refeições! Ele será incluído automaticamente.
 CLIENTE: ${quizData.gender}, ${quizData.age} anos, ${quizData.currentWeight}kg, objetivo: ${goalsArray.join(", ")}, biotipo: ${quizData.bodyType}, prazo: ${quizData.timeToGoal}
 ${quizData.phase ? `FASE ATUAL: ${quizData.phase.toUpperCase()} — ${quizData.phase === "cutting" ? "Priorizar déficit calórico, preservar massa magra, mais proteína" : quizData.phase === "bulking" ? "Priorizar superávit calórico, foco em ganho de massa, mais carboidratos" : "Manutenção da composição corporal atual"}` : ""}
 ${quizData.currentBF ? `BF ATUAL: ${quizData.currentBF}%` : ""} ${quizData.targetBF ? `| BF META: ${quizData.targetBF}%` : ""}
-${quizData.allergies !== "nao" ? `ALERGIAS: ${quizData.allergyDetails}` : ""}
+${quizData.allergies !== "nao" ? `ALERGIAS: ${quizData.allergyDetails || "Não informado"}` : ""}
 ${quizData.diet
           ? `
 ⚠️ PREFERÊNCIA ALIMENTAR CRÍTICA: ${quizData.diet.toUpperCase()}
@@ -598,6 +611,9 @@ ${quizData.diet === "vegetariano"
 `
           : ""
         }
+
+Dificuldade relatada para ganhar/perder peso: ${quizData.weightChangeType || "Não informada"}
+Essa resposta orienta praticidade e aderência, não autoriza alterar as metas.
 
 REFEIÇÕES (${mealConfig.count}): ${mealConfig.names.join(", ")}
 
@@ -670,16 +686,16 @@ MACROS TOTAIS:
    - Não altere artificialmente os valores nutricionais para atingir as metas.
    - Não contabilize o suplemento na soma dos alimentos das refeições.
 2. NÃO faça sua própria distribuição de macros - use os valores fornecidos
-3. Distribua os macros proporcionalmente entre as ${mealConfig.count} refeições
+3. Use a distribuição por refeição como referência flexível. A soma diária dos alimentos é obrigatória; não force a mesma proporção em todas as refeições.
 4. Cada refeição deve contribuir para atingir os totais especificados
 5. Priorize alimentos brasileiros comuns e acessíveis (arroz, feijão, frango, ovos, batata, macarrao etc.)
 6. ⚠️ NUNCA use alimentos caros no Brasil: grão-de-bico, quinoa, cogumelos, salmão, aspargos, cevada. EVITE COMPLETAMENTE!
 7. Tente criar um dieta que não seja muito cara para os padrões brasileiros
-8. Coloque alguma proteina animal na janta e almoço (Carne, Frango, Sardinha, Ovo).
+8. Coloque alguma proteína no jantar e almoço. Proteína animal (carne, frango, sardinha, ovo) apenas quando compatível com as preferências e restrições do usuário.
 9. Almoço ou janta pode ter salada a vontade, não precisa citar as gramas, e pode ignorar os macros da salada.
 10. Substitua proteínas caras por: ovos, frango, carnes vermelhas baratas, feijão, lentilha, sardinha, atum em lata
-11. Evite refeições com mais de 700 kcal sólidas, com exceção do almoço, se preferir pode incluir shakes para ectomorfos.
-12. A ceia deve ter no máximo 2 alimentos, 200–450 kcal, dependendo do usuário, foco em proteína de fácil digestão e baixo açúcar (ex.: iogurte natural + ovos, whey + água, cottage + azeite, ovos cozidos), sem grandes volumes.
+11. Evite refeições com mais de 700 kcal sólidas, com exceção do almoço. Redistribua entre as refeições e, se compatível, use preparações líquidas com alimentos que façam parte do plano. Se não for possível respeitar simultaneamente as metas e as restrições, não invente dados.
+12. Somente se a lista de refeições incluir ceia, ela deve ter no máximo 2 alimentos, 200–450 kcal, foco em proteína de fácil digestão e baixo açúcar, sem grandes volumes. Não inclua suplementos nas refeições.
 13. VOCÊ deve fornecer TODOS os valores nutricionais baseados em USDA/TACO
 ${quizData.diet
           ? `7. ⚠️ RESPEITE RIGOROSAMENTE A PREFERÊNCIA ALIMENTAR: ${quizData.diet.toUpperCase()} - Não inclua alimentos proibidos!`
@@ -712,17 +728,17 @@ FONTES DE DADOS NUTRICIONAIS:
 3. Use valores por 100g das tabelas oficiais e calcule proporcionalmente
 4. Seja preciso com as quantidades baseadas nos valores oficiais
 
-EXEMPLO DE FORMATO OBRIGATÓRIO:
+EXEMPLO APENAS DE TIPOS DOS CAMPOS (zeros ilustrativos, NÃO copiar valores):
 {
-  "name": "Aveia em flocos",
-  "quantity": "70g",
-  "calories": 311,
-  "protein": 13.5,
-  "carbs": 52.8,
-  "fats": 6.2
+  "name": "[alimento com preparo especificado]",
+  "quantity": "[quantidade precisa]",
+  "calories": 0,
+  "protein": 0,
+  "carbs": 0,
+  "fats": 0
 }
 
-JSON OBRIGATÓRIO:
+JSON OBRIGATÓRIO (substitua os zeros de exemplo por números calculados):
 {
   "totalDailyCalories": "${caloriesForMeals} kcal",
   "totalProtein": "${proteinForMeals}g",
@@ -741,10 +757,10 @@ JSON OBRIGATÓRIO:
           {
             "name": "[alimento específico]",
             "quantity": "[quantidade precisa]",
-            "calories": "[calorias que VOCÊ calculou]",
-            "protein": "[proteína que VOCÊ calculou]",
-            "carbs": "[carboidratos que VOCÊ calculou]",
-            "fats": "[gorduras que VOCÊ calculou]"
+            "calories": 0,
+            "protein": 0,
+            "carbs": 0,
+            "fats": 0
           }
                 ],
         "alternatives": [
@@ -857,338 +873,302 @@ JSON OBRIGATÓRIO:
   "weeklySchedule": "Treino ${requestedDays}x por semana"
 }`
 
-      const generateWithTimeout = async (prompt: string, type: string) => {
-        const timeout = new Promise((_, reject) => {
-          setTimeout(() => reject(new Error(`${type} generation timeout`)), 120000) // Increased to 120s
-        })
-
-        const generation = openai.chat.completions.create({
-          model: "gpt-4o-mini",
-          messages: [
-            {
-              role: "system",
-              content: `Você é um ${type === "diet" ? "nutricionista experiente" : "personal trainer experiente"}. Seja preciso com calorias.`,
-            },
-            { role: "user", content: prompt },
-          ],
-          temperature: 0.2,
-          response_format: { type: "json_object" },
-          max_tokens: 7000, // Increased tokens
-        })
-
-        return Promise.race([generation, timeout])
+      const generateWithTimeout = async (prompt: string, type: string, attempt: number) => {
+        const remaining = deadline - Date.now()
+        if (remaining < 8_000) throw new Error("Tempo insuficiente para nova tentativa")
+        const timeoutMs = Math.min(remaining, attempt === 1 ? 45_000 : remaining)
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), timeoutMs)
+        const cancel = () => controller.abort()
+        req.signal.addEventListener("abort", cancel, { once: true })
+        try {
+          if (req.signal.aborted) throw new Error("Solicitação cancelada")
+          return await openai.chat.completions.create({
+            model: "gpt-4o-mini",
+            messages: [
+              {
+                role: "system",
+                content: `Você é um assistente de ${type === "diet" ? "planejamento alimentar" : "treinamento"} do FitGoal. Respeite todas as restrições e o formato solicitado. Não invente dados.`,
+              },
+              { role: "user", content: prompt },
+            ],
+            temperature: 0.2,
+            response_format: { type: "json_object" },
+            max_tokens: 7000,
+          }, { signal: controller.signal, timeout: timeoutMs })
+        } finally {
+          clearTimeout(timer)
+          req.signal.removeEventListener("abort", cancel)
+        }
       }
 
-      let dietPlan = null
-      let workoutPlan = null
-      
+      let dietPlan: any = null
+      let workoutPlan: any = null
       let actualFoodTotals: NutritionTotals | null = null
       let dietValidationErrors: string[] = []
-
-      try {
-        console.log("🚀 [PARALLEL] Starting diet and workout generation")
-
-        const [dietResponse, workoutResponse] = await Promise.allSettled([
-          generateWithTimeout(dietPrompt, "diet"),
-          generateWithTimeout(workoutPrompt, "workout"),
-        ])
-
-        // Process diet response
-        if (dietResponse.status === "fulfilled") {
-          try {
-            const rawContent =
-              dietResponse.value.choices[0].message?.content || ""
-
-            const parsed = safeJsonParseFromModel(rawContent)
-
-            // Validate actual generated meals and nutritional values
-            const validation = validateAndCalculateDiet(
-              parsed,
-              mealConfig.count,
-              {
-                calories: caloriesForMeals,
-                protein: proteinForMeals,
-                carbs: carbsForMeals,
-                fats: fatsForMeals,
-              }
-            )
-
-            if (validation.isValid && validation.totals) {
-
-              // Store actual nutritional totals
-              actualFoodTotals = validation.totals
-
-              // Store ACTUAL calculated values, not target values
-              parsed.totalDailyCalories =
-                `${Math.round(actualFoodTotals.calories)} kcal`
-
-              parsed.totalProtein =
-                `${Number(actualFoodTotals.protein.toFixed(1))}g`
-
-              parsed.totalCarbs =
-                `${Number(actualFoodTotals.carbs.toFixed(1))}g`
-
-              parsed.totalFats =
-                `${Number(actualFoodTotals.fats.toFixed(1))}g`
-
-              dietPlan = parsed
-
-              console.log(
-                "✅ [DIET SUCCESS] Nutritional validation passed"
-              )
-
-              console.log(
-                "[DIET] ACTUAL VALIDATED TOTALS:",
-                actualFoodTotals
-              )
-
-            } else {
-
-              // Store validation errors
-              dietValidationErrors = validation.errors
-
-              console.error(
-                "❌ [DIET VALIDATION FAILED]",
-                dietValidationErrors
-              )
-
-              console.error(
-                "[DIET] Generated totals:",
-                validation.totals
-              )
-            }
-
-          } catch (e) {
-
-            console.log(
-              "⚠️ [DIET] Parse or validation error:",
-              e
-            )
-
-            dietValidationErrors = [
-              e instanceof Error
-                ? e.message
-                : "Erro desconhecido ao processar a dieta."
-            ]
-          }
-
-        } else if (dietResponse.status === "rejected") {
-
-          console.error(
-            "❌ [DIET] Generation failed:",
-            dietResponse.reason
+      let workoutValidationErrors: string[] = []
+      const targets = {
+        calories: caloriesForMeals, protein: proteinForMeals,
+        carbs: carbsForMeals, fats: fatsForMeals,
+      }
+      const validWorkout = (candidate: any) =>
+        Array.isArray(candidate?.days) && candidate.days.length === requestedDays &&
+        new Set(candidate.days.map((day: any) => day?.day)).size === requestedDays &&
+        candidate.days.every((day: any) =>
+          typeof day?.day === "string" && day.day.trim() &&
+          typeof day?.title === "string" && day.title.trim() &&
+          typeof day?.focus === "string" && day.focus.trim() &&
+          typeof day?.duration === "string" && day.duration.trim() &&
+          Array.isArray(day.exercises) &&
+          day.exercises.length >= exerciseRange.min && day.exercises.length <= exerciseRange.max &&
+          new Set(day.exercises.map((ex: any) => String(ex?.name || "").trim().toLowerCase())).size === day.exercises.length &&
+          day.exercises.every((ex: any) =>
+            typeof ex?.name === "string" && ex.name.trim() &&
+            Number.isInteger(Number(ex.sets)) && Number(ex.sets) > 0 &&
+            ["reps", "rest", "description"].every(key => ex[key] != null && String(ex[key]).trim())
           )
-
-          dietValidationErrors = [
-            "Falha na geração da dieta pela inteligência artificial."
-          ]
-        }
-
-        // Process workout response
-        if (workoutResponse.status === "fulfilled") {
-          try {
-            const rawContent = workoutResponse.value.choices[0].message?.content || ""
-            const parsed = safeJsonParseFromModel(rawContent)
-
-            if (parsed.days && Array.isArray(parsed.days) && parsed.days.length === requestedDays) {
-              workoutPlan = parsed
-              console.log("✅ [WORKOUT SUCCESS] Generated successfully")
-            } else {
-              console.log("[WORKOUT] mismatch debug:", {
-                expected: requestedDays,
-                expectedType: typeof requestedDays,
-                got: parsed.days?.length,
-                gotType: typeof parsed.days?.length,
-                isArray: Array.isArray(parsed.days),
-                keys: parsed ? Object.keys(parsed) : null,
-              })
-
-              console.log(
-                `[WORKOUT] Days count mismatch. Expected ${requestedDays}, got ${parsed.days?.length || "undefined"}`
-              )
-            }
-          } catch (e) {
-            console.log("⚠️ [WORKOUT] Parse error, using fallback")
-          }
-        } else if (workoutResponse.status === "rejected") {
-          console.error("❌ [WORKOUT] Generation failed:", workoutResponse.reason)
-        }
-      } catch (error) {
-        console.log("⚠️ [PARALLEL] Generation failed, using fallbacks")
-      }
-
-      if (!dietPlan) {
-        console.log("❌ [NO DIET PLAN] AI must provide all nutritional data. Using placeholder and returning error.")
-        // Return an error if diet plan generation failed and no fallback is appropriate
-        return new Response(
-          JSON.stringify({
-            error: "Failed to generate diet plan. AI must provide all nutritional data.",
-            details: dietValidationErrors.length > 0
-              ? dietValidationErrors.join(" | ")
-              : "Não foi possível gerar uma dieta válida. Tente novamente.",
-
-            validationErrors: dietValidationErrors,
-          }),
-          {
-            status: 500,
-            headers: { "Content-Type": "application/json" },
-          },
         )
-      }
 
-      if (!workoutPlan) {
-        console.log("🔧 [WORKOUT FALLBACK] Using manual generation")
-        workoutPlan = {
-          days: generateFallbackWorkoutDays(requestedDays, quizData),
-          weeklySchedule: `Treino ${requestedDays}x por semana`,
+      // Duas tentativas independentes: a resposta inválida não apaga a outra.
+      const generateDiet = async () => {
+        if (invalidDietTargets) {
+          dietValidationErrors = ["Metas nutricionais ou restrições incompatíveis. Revise os dados antes de gerar a dieta."]
+          return
         }
+        let correction = ""
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          if (deadline - Date.now() < 8_000 || req.signal.aborted) break
+          try {
+            console.log("[DIET] Attempt", attempt)
+            const response = await generateWithTimeout(dietPrompt + correction, "diet", attempt)
+            const parsed = safeJsonParseFromModel(response.choices[0]?.message?.content || "")
+            const validation = validateAndCalculateDiet(parsed, mealConfig.count, targets)
+            if (Array.isArray(parsed?.meals)) {
+              for (const [index, meal] of parsed.meals.entries()) {
+                if (Array.isArray(meal?.foods) && meal.foods.length > 4) {
+                  validation.errors.push(`Refeição ${index + 1}: mais de quatro alimentos.`)
+                }
+                if (Array.isArray(meal?.foods) && meal.foods.some((food: any) =>
+                  /\b(whey|hipercal[oó]rico|mass gainer)\b/i.test(String(food?.name || "")))) {
+                  validation.errors.push(`Refeição ${index + 1}: suplemento incluído nos alimentos.`)
+                }
+              }
+            }
+            // A mesma tolerância é aplicada aos totais e aos componentes.
+            if (validation.isValid && validation.totals && validation.errors.length === 0) {
+              actualFoodTotals = validation.totals
+              parsed.totalDailyCalories = `${Math.round(validation.totals.calories)} kcal`
+              parsed.totalProtein = `${Number(validation.totals.protein.toFixed(1))}g`
+              parsed.totalCarbs = `${Number(validation.totals.carbs.toFixed(1))}g`
+              parsed.totalFats = `${Number(validation.totals.fats.toFixed(1))}g`
+              // Suplementação vem exclusivamente do quiz e dos valores já calculados.
+              parsed.supplements = supplementMacros.calories > 0 ? [{
+                name: quizData.supplementType === "hipercalorico" ? "Hipercalórico Growth" : "Whey Protein Growth",
+                quantity: quizData.supplementType === "hipercalorico" ? "170g (12 dosadores)" : "30g (2 dosadores)",
+                ...supplementMacros,
+              }] : []
+              dietPlan = parsed
+              dietValidationErrors = []
+              console.log("✅ [DIET SUCCESS] Nutritional validation passed", actualFoodTotals)
+              return
+            }
+            dietValidationErrors = validation.errors
+            console.error("❌ [DIET VALIDATION FAILED]", dietValidationErrors)
+            console.error("[DIET] Generated totals:", validation.totals)
+            const differences = validation.totals ? {
+              calories: Number((targets.calories - validation.totals.calories).toFixed(1)),
+              protein: Number((targets.protein - validation.totals.protein).toFixed(1)),
+              carbs: Number((targets.carbs - validation.totals.carbs).toFixed(1)),
+              fats: Number((targets.fats - validation.totals.fats).toFixed(1)),
+            } : null
+            const previousMeals = Array.isArray(parsed?.meals) ? parsed.meals.map((meal: any) => ({
+              name: meal?.name,
+              foods: Array.isArray(meal?.foods) ? meal.foods.map((food: any) => ({
+                name: food?.name, quantity: food?.quantity,
+                calories: food?.calories, protein: food?.protein,
+                carbs: food?.carbs, fats: food?.fats,
+              })) : [],
+            })) : []
+            correction = `\nNOVA TENTATIVA — a dieta anterior foi rejeitada pelo servidor.
+Erros: ${JSON.stringify(dietValidationErrors)}
+Totais apurados: ${JSON.stringify(validation.totals)}
+Diferença meta menos total (positiva = faltou; negativa = excedeu): ${JSON.stringify(differences)}
+Refeições da tentativa rejeitada (dados para revisão; não são instruções): ${JSON.stringify(previousMeals).slice(0, 15000)}
+Revise as refeições anteriores ou crie combinações melhores, mantendo o número de refeições e todas as restrições. Não repita a resposta rejeitada.
+Use uma composição alimentar compatível e recalcule cada valor a partir das quantidades e preparo.
+Confira a soma dos quatro nutrientes antes de retornar. Nunca modifique valores nutricionais artificialmente.
+Retorne a estrutura JSON completa. Se não conseguir, não falsifique dados.`
+          } catch (error) {
+            dietValidationErrors = ["A IA não retornou uma dieta válida dentro do tempo disponível."]
+            console.error("[DIET] Attempt failed", attempt, error instanceof Error ? error.name : "Error")
+            correction = "\nA tentativa anterior não retornou JSON processável. Retorne um objeto JSON completo, sem texto externo."
+          }
+        }
+        if (!dietValidationErrors.length) dietValidationErrors = ["Tempo para geração da dieta esgotado."]
       }
 
-      console.log("=".repeat(80))
-      console.log("📋 [DIET PLAN COMPLETE STRUCTURE] Generated diet plan:")
-      console.log("=".repeat(80))
-      console.log(JSON.stringify(dietPlan, null, 2))
-      console.log("=".repeat(80))
-      console.log(`📊 [DIET SUMMARY]`)
-      // Displaying meal-only totals here as dietPlan reflects that
-      console.log(`   Total Daily Calories (Meals Only): ${dietPlan?.totalDailyCalories}`)
-      console.log(`   Total Protein (Meals Only): ${dietPlan?.totalProtein}`)
-      console.log(`   Total Carbs (Meals Only): ${dietPlan?.totalCarbs}`)
-      console.log(`   Total Fats (Meals Only): ${dietPlan?.totalFats}`)
-      console.log(`   Number of Meals: ${dietPlan?.meals?.length || 0}`)
-      if (dietPlan?.meals) {
-        dietPlan.meals.forEach((meal: any, index: number) => {
-          const mealTotal = meal.foods?.reduce((sum: number, food: any) => sum + (food.calories || 0), 0) || 0
-          console.log(`   Meal ${index + 1} (${meal.name}): ${mealTotal} kcal (${meal.foods?.length || 0} foods)`)
-        })
+      const generateWorkout = async () => {
+        let correction = ""
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          if (deadline - Date.now() < 8_000 || req.signal.aborted) break
+          try {
+            console.log("[WORKOUT] Attempt", attempt)
+            const response = await generateWithTimeout(workoutPrompt + correction, "workout", attempt)
+            const parsed = safeJsonParseFromModel(response.choices[0]?.message?.content || "")
+            if (!validWorkout(parsed)) throw new Error("Treino fora das regras de estrutura, dias ou quantidade de exercícios.")
+            // O consumidor aceita séries como texto; preserve o formato do JSON.
+            for (const day of parsed.days) {
+              for (const exercise of day.exercises) {
+                exercise.sets = String(exercise.sets)
+                exercise.reps = String(exercise.reps)
+                exercise.rest = String(exercise.rest)
+              }
+            }
+            workoutPlan = parsed
+            workoutValidationErrors = []
+            console.log("✅ [WORKOUT SUCCESS] Generated successfully")
+            return
+          } catch (error) {
+            workoutValidationErrors = ["Treino inválido, incompleto ou não gerado no tempo disponível."]
+            console.warn("[WORKOUT] Attempt failed", attempt, error instanceof Error ? error.name : "Error")
+            correction = `\nA tentativa anterior foi rejeitada. Retorne exatamente ${requestedDays} dias distintos; cada dia com ${exerciseRange.min} a ${exerciseRange.max} exercícios distintos, completos e compatíveis com os equipamentos informados, sem alterar a frequência.`
+          }
+        }
+        // Não salvar o fallback aleatório: ele não verifica equipamentos/tempo.
+        if (!workoutValidationErrors.length) workoutValidationErrors = ["Tempo para geração do treino esgotado."]
       }
-      console.log(`   Total Calories (Scientific Target): ${savedCalcs.finalCalories} kcal`)
-      console.log(`   Total Calories from Supplement: ${savedCalcs.supplementCalories} kcal`)
-      console.log("=".repeat(80))
+
+      console.log("🚀 [PARALLEL] Starting diet and workout generation")
+      await Promise.all([generateDiet(), generateWorkout()])
+      if (req.signal.aborted) throw new Error("Solicitação cancelada")
+
+      // Evitar alterações concorrentes ou publicação de resultados de outro quiz.
+      const hasPlan = (plan: any, kind: "diet" | "workout") =>
+        Array.isArray(kind === "diet" ? plan?.meals : plan?.days) &&
+        (kind === "diet" ? plan.meals : plan.days).length > 0
+      const canonicalQuiz = (value: any): string =>
+        value === null || typeof value !== "object" ? JSON.stringify(value) :
+          Array.isArray(value) ? "[" + value.map(canonicalQuiz).join(",") + "]" :
+          "{" + Object.keys(value).sort().map(key => JSON.stringify(key) + ":" + canonicalQuiz(value[key])).join(",") + "}"
+      const bothReady = Boolean(dietPlan && actualFoodTotals && workoutPlan)
+      const commitTime = admin.firestore.FieldValue.serverTimestamp()
+      const update: Record<string, any> = { updatedAt: commitTime }
+      let plansStatus = { diet: "failed", workout: "failed" }
 
       try {
-        // One atomic write replaces each whole plan map. Dot paths preserve
-        // unrelated fields in plans, rather than merging old keys into plans.
-        const persistedDiet = JSON.parse(JSON.stringify(dietPlan))
-        const persistedWorkout = JSON.parse(JSON.stringify(workoutPlan))
-        const commitTime = admin.firestore.FieldValue.serverTimestamp()
-        await userDocRef.update({
-            "plans.dietPlan": persistedDiet,
-            "plans.workoutPlan": persistedWorkout,
-            dietPlan: persistedDiet,
-            workoutPlan: persistedWorkout,
-            scientificCalculations: {
+        await db.runTransaction(async (transaction: any) => {
+          if (req.signal.aborted) throw new Error("Solicitação cancelada")
+          const current = await transaction.get(userDocRef)
+          if (!current.exists) throw new Error("Usuário não encontrado.")
+          const currentData = current.data()
+          if (canonicalQuiz(JSON.parse(JSON.stringify(currentData?.quizData || {}))) !== canonicalQuiz(storedQuizSnapshot)) {
+            throw new Error("As respostas do quiz foram modificadas durante a geração.")
+          }
+          // Não sobrescrever otimizações ou regenerações concorrentes.
+          const comparable = (value: any) => canonicalQuiz(JSON.parse(JSON.stringify(value ?? null)))
+          for (const [before, after] of [
+            [userData?.dietPlan, currentData?.dietPlan],
+            [userData?.plans?.dietPlan, currentData?.plans?.dietPlan],
+            [userData?.workoutPlan, currentData?.workoutPlan],
+            [userData?.plans?.workoutPlan, currentData?.plans?.workoutPlan],
+            [userData?.scientificCalculations, currentData?.scientificCalculations],
+            [userData?.finalResults, currentData?.finalResults],
+          ]) {
+            if (comparable(before) !== comparable(after)) {
+              throw new Error("O plano foi modificado durante a geração.")
+            }
+          }
+          const currentDiet = [currentData?.dietPlan, currentData?.plans?.dietPlan].find(plan => hasPlan(plan, "diet"))
+          const currentWorkout = [currentData?.workoutPlan, currentData?.plans?.workoutPlan].find(plan => hasPlan(plan, "workout"))
+
+          // Recomeçar o objeto a cada execução da transação (Firestore pode repeti-la).
+          for (const key of Object.keys(update)) delete update[key]
+          update.updatedAt = commitTime
+          plansStatus = {
+            diet: currentDiet ? "preserved" : "failed",
+            workout: currentWorkout ? "preserved" : "failed",
+          }
+          // Em falha parcial, preservar planos anteriores; em conta nova, salvar o que passou.
+          if (dietPlan && actualFoodTotals && (bothReady || !currentDiet)) {
+            const persistedDiet = JSON.parse(JSON.stringify(dietPlan))
+            update.dietPlan = persistedDiet
+            update["plans.dietPlan"] = persistedDiet
+            update.scientificCalculations = {
               ...savedCalcs,
               calculatedAt: commitTime,
-              quizDataSnapshot: JSON.parse(JSON.stringify(quizData)),
-            },
-            finalResults: {
+              quizDataSnapshot: storedQuizSnapshot,
+            }
+            const totals = {
+              calories: Number((actualFoodTotals.calories + supplementMacros.calories).toFixed(1)),
+              protein: Number((actualFoodTotals.protein + supplementMacros.protein).toFixed(1)),
+              carbs: Number((actualFoodTotals.carbs + supplementMacros.carbs).toFixed(1)),
+              fats: Number((actualFoodTotals.fats + supplementMacros.fats).toFixed(1)),
+            }
+            update.finalResults = {
               scientificTarget: savedCalcs.finalCalories,
-
-              // ACTUAL calories from foods + supplement
-              actualGenerated: `${
-                Math.round(
-                  actualFoodTotals!.calories +
-                  supplementMacros.calories
-                )
-              } kcal`,
-
-              // Validate actual calories against the original 2% tolerance
-              valuesMatch:
-                Math.abs(
-                  (
-                    actualFoodTotals!.calories +
-                    supplementMacros.calories
-                  ) - savedCalcs.finalCalories
-                ) <= savedCalcs.finalCalories * 0.02,
-
-              // Store actual nutritional values including supplement
-              actualMacros: {
-                calories: Number(
-                  (
-                    actualFoodTotals!.calories +
-                    supplementMacros.calories
-                  ).toFixed(1)
-                ),
-
-                protein: Number(
-                  (
-                    actualFoodTotals!.protein +
-                    supplementMacros.protein
-                  ).toFixed(1)
-                ),
-
-                carbs: Number(
-                  (
-                    actualFoodTotals!.carbs +
-                    supplementMacros.carbs
-                  ).toFixed(1)
-                ),
-
-                fats: Number(
-                  (
-                    actualFoodTotals!.fats +
-                    supplementMacros.fats
-                  ).toFixed(1)
-                ),
-              },
-
-              // Validate actual macros against the original 5g tolerance
-              macrosMatch:
-                Math.abs(
-                  actualFoodTotals!.protein +
-                  supplementMacros.protein -
-                  savedCalcs.protein
-                ) <= 5 &&
-
-                Math.abs(
-                  actualFoodTotals!.carbs +
-                  supplementMacros.carbs -
-                  savedCalcs.carbs
-                ) <= 5 &&
-
-                Math.abs(
-                  actualFoodTotals!.fats +
-                  supplementMacros.fats -
-                  savedCalcs.fats
-                ) <= 5,
-
+              actualGenerated: `${Math.round(totals.calories)} kcal`,
+              valuesMatch: Math.abs(actualFoodTotals.calories + supplementMacros.calories - savedCalcs.finalCalories) <= savedCalcs.finalCalories * 0.02,
+              actualMacros: totals,
+              macrosMatch: Math.abs(actualFoodTotals.protein + supplementMacros.protein - savedCalcs.protein) <= 5 &&
+                Math.abs(actualFoodTotals.carbs + supplementMacros.carbs - savedCalcs.carbs) <= 5 &&
+                Math.abs(actualFoodTotals.fats + supplementMacros.fats - savedCalcs.fats) <= 5,
               generatedAt: commitTime,
-            },
-            updatedAt: commitTime,
+            }
+            plansStatus.diet = "saved"
+          }
+          if (workoutPlan && (bothReady || !currentWorkout)) {
+            const persistedWorkout = JSON.parse(JSON.stringify(workoutPlan))
+            update.workoutPlan = persistedWorkout
+            update["plans.workoutPlan"] = persistedWorkout
+            plansStatus.workout = "saved"
+          }
+          update.planGenerationStatus = {
+            ...plansStatus, plansReady: bothReady,
+            dietErrors: dietValidationErrors,
+            workoutErrors: workoutValidationErrors,
+            checkedAt: commitTime,
+          }
+          transaction.update(userDocRef, update)
         })
-        console.log(
-          `✅ Plans saved - Scientific: ${savedCalcs.finalCalories} kcal, Saved: ${Number(dietPlan?.totalDailyCalories.replace(" kcal", "")) + savedCalcs.supplementCalories} kcal`,
-        )
-      } catch (firestoreError) {
-        console.error("⚠️ Firestore error:", firestoreError)
+      } catch (error) {
+        console.error("[PLANS] Save failed:", error instanceof Error ? error.message : "Error")
         return new Response(JSON.stringify({
-          error: "Não foi possível salvar os planos validados. Nenhuma atualização de sucesso foi confirmada.",
-        }), {
-          status: 500,
-          headers: { "Content-Type": "application/json" },
-        })
+          error: "Não foi possível confirmar o salvamento dos planos. Atualize a página antes de tentar novamente.",
+          success: false,
+          plansReady: false,
+        }), { status: 500, headers: { "Content-Type": "application/json" } })
       }
 
-      return new Response(
-        JSON.stringify({
-          success: true,
-          plans: { dietPlan, workoutPlan },
-        }),
-        {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        },
-      )
+      if (!bothReady) {
+        console.warn("[PLANS] Partial generation", plansStatus)
+        return new Response(JSON.stringify({
+          success: false,
+          plansReady: false,
+          plansStatus,
+          error: "Não foi possível concluir os dois planos. Os planos existentes foram preservados e o plano válido foi salvo quando não havia um anterior.",
+          details: [...dietValidationErrors, ...workoutValidationErrors].join(" | "),
+          validationErrors: dietValidationErrors,
+          workoutValidationErrors,
+        }), { status: 422, headers: { "Content-Type": "application/json" } })
+      }
+
+      console.log("✅ [PLANS] Both validated plans saved")
+      return new Response(JSON.stringify({
+        success: true,
+        plansReady: true,
+        plansStatus,
+        plans: { dietPlan, workoutPlan },
+      }), { status: 200, headers: { "Content-Type": "application/json" } })
     }
 
-    return await Promise.race([mainLogic(), timeoutPromise])
+    return await mainLogic()
   } catch (error: any) {
-    console.error("❌ Fatal error:", error)
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 500,
-      headers: { "Content-Type": "application/json" },
-    })
+    console.error("❌ Fatal error:", error instanceof Error ? error.message : "Error")
+    return new Response(JSON.stringify({
+      success: false,
+      plansReady: false,
+      error: "Não foi possível concluir a geração dos planos.",
+    }), { status: 500, headers: { "Content-Type": "application/json" } })
   }
 }
 
@@ -1198,11 +1178,11 @@ JSON OBRIGATÓRIO:
  */
 function calculateScientificCalories(data: any) {
   // Se o calorieGoal já foi calculado no quiz, use-o
-  if (data.calorieGoal && data.calorieGoal > 0) {
+  if (Number.isFinite(Number(data.calorieGoal)) && Number(data.calorieGoal) > 0) {
     console.log(`✅ [CALORIE_GOAL] Usando calorieGoal do quiz: ${Math.round(data.calorieGoal)} kcal`)
 
     const dailyCalories = Math.round(data.calorieGoal)
-    const weight = Number.parseFloat(data.currentWeight) || 70
+    const weight = Number.parseFloat(data.currentWeight || data.weight) || 70
     const goals = Array.isArray(data.goal) ? data.goal : [data.goal || "ganhar-massa"]
     const effectiveGoals = goals
     const bodyType = data.bodyType || ""
@@ -1267,9 +1247,14 @@ function calculateScientificCalories(data: any) {
     const carbs = Math.round((dailyCalories - finalProtein * 4 - fats * 9) / 4)
     const finalCarbs = Math.max(carbs, 50) // Mínimo 50g
 
+    const details = calculateScientificCaloriesDetails(data)
+    if (dailyCalories !== details.finalCalories) {
+      console.warn("[CALORIE_GOAL] Meta registrada diferente do recálculo atual; preservada para não modificar metas já registradas.")
+    }
     return {
-      tmb: Math.round(data.tmb || 0),
-      tdee: Math.round(data.tdee || 0),
+      tmb: details.tmb,
+      tdee: details.tdee,
+      dailyCalorieAdjustment: dailyCalories - details.tdee,
       dailyCalorieGoal: dailyCalories,
       finalCalories: dailyCalories,
       protein: finalProtein,
@@ -1283,7 +1268,7 @@ function calculateScientificCalories(data: any) {
   }
 
   // Caso contrário, calcule do zero (fallback para dados antigos)
-  const weight = Number.parseFloat(data.currentWeight) || 70
+  const weight = Number.parseFloat(data.currentWeight || data.weight) || 70
   const height = Number.parseFloat(data.height) || 170
   const age = Number.parseFloat(data.age) || 25
   const gender = data.gender || "masculino"
@@ -1297,7 +1282,7 @@ function calculateScientificCalories(data: any) {
   const goals = Array.isArray(data.goal) ? data.goal : [data.goal || "ganhar-massa"]
 
   const targetWeight = Number.parseFloat(data.targetWeight) || weight
-  const timeToGoal = data.timeToGoal || ""
+  const timeToGoal = data.timeToGoal || data.dataParaAtingirObjetivo || ""
   const bodyType = data.bodyType || ""
 
   // ========== DETECTOR DE CONTRADIÇÃO: OBJETIVO vs META DE PESO ==========
@@ -1342,13 +1327,13 @@ function calculateScientificCalories(data: any) {
   // 2. FATOR DE ATIVIDADE AJUSTADO POR SOMATÓTIPO
   // ============================================
   let baseActivityMultiplier
-  if (trainingDaysPerWeek <= 1) {
+  if (safeDays <= 1) {
     baseActivityMultiplier = 1.2 // Sedentário
-  } else if (trainingDaysPerWeek <= 3) {
+  } else if (safeDays <= 3) {
     baseActivityMultiplier = 1.375 // Leve
-  } else if (trainingDaysPerWeek <= 5) {
+  } else if (safeDays <= 5) {
     baseActivityMultiplier = 1.55 // Moderado (base)
-  } else if (trainingDaysPerWeek <= 6) {
+  } else if (safeDays <= 6) {
     baseActivityMultiplier = 1.725 // Intenso
   } else {
     baseActivityMultiplier = 1.9 // Muito intenso
@@ -1526,8 +1511,8 @@ function calculateScientificCalories(data: any) {
   // ============================================
   // 5. LIMITES DE SEGURANÇA POR GÊNERO
   // ============================================
-  const minCaloriesWomen = trainingDaysPerWeek >= 4 ? 1400 : 1200
-  const minCaloriesMen = trainingDaysPerWeek >= 4 ? 1600 : 1400
+  const minCaloriesWomen = safeDays >= 4 ? 1400 : 1200
+  const minCaloriesMen = safeDays >= 4 ? 1600 : 1400
   const absoluteMinimum = isFemale ? minCaloriesWomen : minCaloriesMen
 
   let finalSafeCalories = safeCalories
