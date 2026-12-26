@@ -3,6 +3,7 @@ import { openai } from "@ai-sdk/openai"
 import { generateText } from "ai"
 import { adminDb } from "@/lib/firebase-admin"
 import { FieldValue } from "firebase-admin/firestore"
+import { extractWorkoutFeedback, workoutFeedbackPrompt, type StructuredWorkoutFeedback } from "@/lib/workout-feedback-contract"
 
 export async function POST(request: NextRequest) {
   try {
@@ -397,7 +398,9 @@ ${photos
 FORMATO OBRIGATÓRIO DA RESPOSTA:
 
 Retorne APENAS um JSON válido, sem markdown,
-preservando exatamente os seguintes campos:
+preservando exatamente os seguintes campos visíveis.
+A única chave adicional permitida é o metadado interno
+workoutFeedback, definido nas instruções ao final:
 
 {
   "pontosFortes": [],
@@ -489,7 +492,7 @@ por que eventuais ajustes fazem sentido.
       console.log("[v0] API: Including", previousPhotos.length, "previous photos for comparison")
     }
 
-    const content: any[] = [{ type: "text", text: systemPrompt }]
+    const content: any[] = [{ type: "text", text: systemPrompt + workoutFeedbackPrompt(workoutPlan) }]
 
     // Add previous photos first (marked as OLD in the prompt)
     if (previousPhotos.length > 0) {
@@ -517,7 +520,7 @@ por que eventuais ajustes fazem sentido.
             content,
           },
         ],
-        maxTokens: 2500,
+        maxTokens: 5000,
         temperature: 0.7,
       })
       text = response.text
@@ -578,6 +581,7 @@ por que eventuais ajustes fazem sentido.
     }
 
     let analysis
+    let workoutFeedback: StructuredWorkoutFeedback | null = null
     try {
       const cleanedText = text
         .trim()
@@ -587,7 +591,9 @@ por que eventuais ajustes fazem sentido.
         .replace(/[^}]*$/, "")
 
       console.log("[v0] API: Cleaned text preview:", cleanedText.substring(0, 200))
-      analysis = JSON.parse(cleanedText)
+      const extracted = extractWorkoutFeedback(JSON.parse(cleanedText), workoutPlan)
+      analysis = extracted.analysis
+      workoutFeedback = extracted.workoutFeedback
       console.log("[v0] API: ✅ Response parsed successfully")
       console.log("[v0] API: Analysis keys:", Object.keys(analysis))
     } catch (parseError) {
@@ -633,6 +639,7 @@ por que eventuais ajustes fazem sentido.
       })),
 
       analysis,
+      ...(workoutFeedback ? { workoutFeedback } : {}),
 
       createdAt: FieldValue.serverTimestamp(),
 
