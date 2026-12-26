@@ -104,7 +104,7 @@ export const calculateScientificCalories = (quizData: any) => {
   // Ajuste metabólico por somatótipo
   let metabolicAdjustment = 1.0
   if (bodyType.toLowerCase() === "ectomorfo") {
-    metabolicAdjustment = isFemale ? 1.12 : 1.15
+    metabolicAdjustment = isFemale ? 1.08 : 1.10
   } else if (bodyType.toLowerCase() === "endomorfo") {
     metabolicAdjustment = isFemale ? 0.92 : 0.95
   }
