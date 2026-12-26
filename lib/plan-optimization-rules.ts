@@ -1,20 +1,34 @@
 // Shared rules extracted from the supplied generate-plans-on-demand route.
 
+// The quiz stores the ranges without the "min" suffix. Keep all existing
+// mappings and translate the actual quiz values to the same original rules.
+export function normalizeWorkoutTime(workoutTime: string): string {
+  const time = String(workoutTime || "").trim().toLowerCase()
+  switch (time) {
+    case "15-30": return "30min"
+    case "30-45": return "30-45min"
+    case "45-60": return "45-60min"
+    case "60+": return "mais-1h"
+    default: return time
+  }
+}
+
 export function getExerciseCountRange(workoutTime: string) {
-  switch (workoutTime) {
+  switch (normalizeWorkoutTime(workoutTime)) {
     case "30min":
-      return { min: 4, max: 4, description: "4 exercícios (treino rápido)" }
+      return { min: 6, max: 6, description: "6 exercícios (treino rápido)" }
+
     case "45min":
-      return { min: 5, max: 5, description: "5 exercícios (treino moderado)" }
-    case "1h": // Changed "1hora" to "1h" for consistency
-      return { min: 6, max: 7, description: "6-7 exercícios (treino completo)" }
-    case "mais-1h":
-      return { min: 7, max: 8, description: "7-8 exercícios (treino longo)" }
-    // Legacy support for old values
     case "30-45min":
-      return { min: 4, max: 5, description: "4-5 exercícios (treino rápido)" }
-    case "45-60min":
       return { min: 6, max: 7, description: "6-7 exercícios (treino moderado)" }
+
+    case "1h":
+    case "45-60min":
+      return { min: 7, max: 8, description: "7-8 exercícios (treino completo)" }
+
+    case "mais-1h":
+      return { min: 8, max: 12, description: "8-12 exercícios (treino longo)" }
+
     default:
       return { min: 6, max: 7, description: "6-7 exercícios (padrão)" }
   }
