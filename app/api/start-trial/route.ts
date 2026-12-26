@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { adminDb, auth, admin } from "@/lib/firebaseAdmin"
 import { Resend } from "resend"
+export const maxDuration = 150
 
 const TRIAL_DAYS = 7
 const DEFAULT_PASSWORD = "Fitgo4l"
@@ -330,20 +331,24 @@ export async function POST(request: NextRequest) {
     // ==========================================
     // 10. GERAR PLANOS AUTOMATICAMENTE
     // ==========================================
-
+    
     const appUrl =
       process.env.APP_URL ||
       process.env.NEXT_PUBLIC_APP_URL ||
       ""
-
+    
     if (appUrl) {
       const controller = new AbortController()
-
+      const generationStartedAt = Date.now()
+    
+      // Permitir tempo suficiente para a geração dos planos
       const timeout = setTimeout(() => {
         controller.abort()
-      }, 12000)
-
+      }, 105000)
+    
       try {
+        console.log("[TRIAL] Iniciando geração automática de planos.")
+    
         const response = await fetch(
           `${appUrl}/api/generate-plans-on-demand`,
           {
@@ -357,7 +362,7 @@ export async function POST(request: NextRequest) {
             signal: controller.signal,
           }
         )
-
+    
         if (!response.ok) {
           console.error(
             "[TRIAL] Erro ao gerar planos:",
@@ -366,19 +371,29 @@ export async function POST(request: NextRequest) {
           )
         } else {
           console.log(
-            "[TRIAL] Solicitação de geração de planos enviada."
+            "[TRIAL] Geração de planos concluída com sucesso."
           )
         }
       } catch (err) {
-        console.error(
-          "[TRIAL] Erro ao gerar planos:",
-          err
-        )
+        if (controller.signal.aborted) {
+          console.error(
+            "[TRIAL] Tempo limite de geração dos planos atingido."
+          )
+        } else {
+          console.error(
+            "[TRIAL] Erro ao gerar planos:",
+            err
+          )
+        }
       } finally {
         clearTimeout(timeout)
+    
+        console.log(
+          "[TRIAL] Tempo de espera pela geração:",
+          `${((Date.now() - generationStartedAt) / 1000).toFixed(1)} segundos`
+        )
       }
     }
-
     // ==========================================
     // 11. ENVIAR EMAIL DE BOAS-VINDAS
     // ==========================================
