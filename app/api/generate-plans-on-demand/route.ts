@@ -462,25 +462,11 @@ export async function POST(req: Request) {
         fats: scientificCalcs.fats,
       })
 
-      // Save scientific calculations to Firebase before AI generation
-      await userDocRef.set(
-        {
-          scientificCalculations: {
-            ...scientificCalcs,
-            calculatedAt: admin.firestore.FieldValue.serverTimestamp(),
-            quizDataSnapshot: JSON.parse(JSON.stringify(quizData)), // Sanitizar quizData removendo valores inválidos
-          },
-        },
-        { merge: true },
-      )
-      console.log("✅ [FIREBASE] Scientific calculations saved to Firebase")
-      console.log(`🔍 [FIREBASE DEBUG] Saved under field: scientificCalculations`)
-
-      // Retrieve the saved calculations for AI prompt
-      const updatedDoc = await userDocRef.get()
-      const savedCalcs = updatedDoc.data()?.scientificCalculations
-      console.log(`🔍 [FIREBASE] Retrieved saved calculations: ${savedCalcs?.finalCalories} kcal`)
-      console.log(`🔍 [FIREBASE DEBUG] Full retrieved data:`, savedCalcs)
+      // Keep the calculated targets local until the validated plans are ready.
+      // This prevents a failed/regenerated AI request from leaving new targets
+      // attached to the previous diet in Firebase.
+      const savedCalcs = scientificCalcs
+      console.log("🔍 [PLAN GENERATION] Calculations ready for the current request")
 
       const mealConfig = getMealCountByGoal(quizData.goal)
       console.log(`🍽️ [MEAL CONFIG] ${mealConfig.count} refeições para objetivo: ${quizData.goal}`)
@@ -1081,14 +1067,21 @@ JSON OBRIGATÓRIO:
       console.log("=".repeat(80))
 
       try {
-        await userDocRef.set(
-          {
-            plans: {
-              dietPlan: JSON.parse(JSON.stringify(dietPlan)), // Sanitizar
-              workoutPlan: JSON.parse(JSON.stringify(workoutPlan)) // Sanitizar
+        // One atomic write replaces each whole plan map. Dot paths preserve
+        // unrelated fields in plans, rather than merging old keys into plans.
+        const persistedDiet = JSON.parse(JSON.stringify(dietPlan))
+        const persistedWorkout = JSON.parse(JSON.stringify(workoutPlan))
+        const commitTime = admin.firestore.FieldValue.serverTimestamp()
+        await userDocRef.update({
+            "plans.dietPlan": persistedDiet,
+            "plans.workoutPlan": persistedWorkout,
+            dietPlan: persistedDiet,
+            workoutPlan: persistedWorkout,
+            scientificCalculations: {
+              ...savedCalcs,
+              calculatedAt: commitTime,
+              quizDataSnapshot: JSON.parse(JSON.stringify(quizData)),
             },
-            dietPlan: JSON.parse(JSON.stringify(dietPlan)), // Sanitizar
-            workoutPlan: JSON.parse(JSON.stringify(workoutPlan)), // Sanitizar
             finalResults: {
               scientificTarget: savedCalcs.finalCalories,
 
@@ -1160,17 +1153,21 @@ JSON OBRIGATÓRIO:
                   savedCalcs.fats
                 ) <= 5,
 
-              generatedAt: admin.firestore.FieldValue.serverTimestamp(),
+              generatedAt: commitTime,
             },
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-          },
-          { merge: true },
-        )
+            updatedAt: commitTime,
+        })
         console.log(
           `✅ Plans saved - Scientific: ${savedCalcs.finalCalories} kcal, Saved: ${Number(dietPlan?.totalDailyCalories.replace(" kcal", "")) + savedCalcs.supplementCalories} kcal`,
         )
       } catch (firestoreError) {
         console.error("⚠️ Firestore error:", firestoreError)
+        return new Response(JSON.stringify({
+          error: "Não foi possível salvar os planos validados. Nenhuma atualização de sucesso foi confirmada.",
+        }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        })
       }
 
       return new Response(
