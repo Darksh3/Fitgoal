@@ -52,8 +52,8 @@ export const calculateWeeksToGoal = (timeToGoal: string): number => {
   }
 }
 
-export const calculateScientificCalories = (quizData: any) => {
-  if (!quizData) return 2200
+export const calculateScientificCaloriesDetails = (quizData: any) => {
+  if (!quizData) return { finalCalories: 2200, tmb: 0, tdee: 0, dailyCalorieAdjustment: 0 }
 
   const weight = Number.parseFloat(quizData.currentWeight || quizData.weight) || 70
   const height = Number.parseFloat(quizData.height) || 170
@@ -230,5 +230,15 @@ export const calculateScientificCalories = (quizData: any) => {
     safeCalories = Math.round(tmb * 1.1)
   }
 
-  return safeCalories
+  return {
+    finalCalories: safeCalories,
+    tmb: Math.round(tmb),
+    tdee: Math.round(tdee),
+    dailyCalorieAdjustment,
+  }
 }
+
+// Preserve o contrato original do quiz (retorna apenas um número).
+export const calculateScientificCalories = (quizData: any): number =>
+  calculateScientificCaloriesDetails(quizData).finalCalories
+
