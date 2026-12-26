@@ -886,6 +886,29 @@ ${quizData.diet === "vegetariano"
 
 REFEIÇÕES (${mealConfig.count}): ${mealConfig.names.join(", ")}
 
+METAS NUTRICIONAIS POR REFEIÇÃO:
+
+${mealConfig.names.map((name, i) => {
+  const distribution = mealConfig.distribution[i]
+
+  return `
+${name}:
+- Calorias: ${Math.round(caloriesForMeals * distribution)} kcal
+- Proteínas: ${(proteinForMeals * distribution).toFixed(1)}g
+- Carboidratos: ${(carbsForMeals * distribution).toFixed(1)}g
+- Gorduras: ${(fatsForMeals * distribution).toFixed(1)}g
+`
+}).join("\n")}
+
+Utilize essas metas por refeição como referência 
+para planejar os alimentos e suas quantidades.
+
+Calcule os valores nutricionais reais de cada alimento.
+
+A soma de todas as refeições deve atingir as metas
+diárias solicitadas, respeitando as tolerâncias estabelecidas.
+
+Não modifique artificialmente os valores nutricionais.
 INSTRUÇÕES CRÍTICAS - DISTRIBUIÇÃO DE MACROS:
 ⚠️ VOCÊ DEVE SEGUIR EXATAMENTE ESTES VALORES CALCULADOS CIENTIFICAMENTE:
 
