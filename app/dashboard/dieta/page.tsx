@@ -14,16 +14,18 @@ import { useRouter } from "next/navigation"
 import type { Meal, DietPlan } from "@/types"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import { FoodAutocomplete } from "@/components/food-autocomplete"
-import { extractFoodMacros, addToMacroCredit, resetMacroCredit, applyMacroCreditToFood, getMacroCreditDisplay, transferMacroCreditToNextMeal } from "@/lib/macroCreditUtils"
+import { addToMacroCredit, transferMacroCreditToNextMeal } from "@/lib/macroCreditUtils"
 import { MacroCreditDisplay } from "@/components/macro-credit-display"
 import { validateAISuggestions } from "@/lib/foodValidation"
+import { calculateScientificCalories } from "@/lib/calorieCalculator"
+import { dietPreferences, formattedNutrition, mealNutrition, nutritionNumber, planNutrition, readNutrition, supplementQuantity, visibleMealFoods, type ManualDietAdjustments } from "@/lib/client-plan-view"
 
 export default function DietPage() {
   const [isHydrated, setIsHydrated] = useState(false)
 
   console.log("[v0] DietPage component rendering")
 
-  const [user] = useAuthState(auth)
+  const [user, authLoading] = useAuthState(auth)
   const [dietPlan, setDietPlan] = useState<DietPlan | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -36,22 +38,10 @@ export default function DietPage() {
   const [recommendedFood, setRecommendedFood] = useState<any>(null)
   const [userPreferences, setUserPreferences] = useState<any>(null)
   const [quizData, setQuizData] = useState<any>(null)
-  const [manualAdjustments, setManualAdjustments] = useState<{
-    addedFoods: Array<{
-      name: string
-      calories: number
-      protein: number
-      carbs: number
-      fats: number
-      mealIndex?: number
-    }>
-    removedFoods: Array<{
-      mealIndex: number
-      foodIndex: number
-      name: string
-      calories: number
-    }>
-  }>({ addedFoods: [], removedFoods: [] })
+  const [manualAdjustments, setManualAdjustments] = useState<ManualDietAdjustments>({ addedFoods: [], removedFoods: [] })
+  const [scientificTarget, setScientificTarget] = useState<number | null>(null)
+  const [loadedUid, setLoadedUid] = useState<string | null>(null)
+  const [needsReview, setNeedsReview] = useState(false)
   const [showAddFoodModal, setShowAddFoodModal] = useState(false)
   const [foodSearchInput, setFoodSearchInput] = useState("")
   const [newFood, setNewFood] = useState({
@@ -74,49 +64,47 @@ export default function DietPage() {
     setIsHydrated(true)
   }, [])
 
+  const saveManualAdjustments = async (changes: ManualDietAdjustments) => {
+    if (!user || auth.currentUser?.uid !== user.uid) throw new Error("Sessão inválida")
+    await updateDoc(doc(db, "users", user.uid), {
+      manualDietAdjustments: changes,
+      "finalResults.valuesMatch": false,
+      "finalResults.macrosMatch": false,
+      updatedAt: new Date().toISOString(),
+    })
+    if (auth.currentUser?.uid === user.uid) {
+      setManualAdjustments(changes)
+      setNeedsReview(true)
+    }
+  }
+
   const handleAddFood = async () => {
-    if (!newFood.name || !newFood.calories) {
-      alert("Nome e calorias são obrigatórios")
+    const values = readNutrition(newFood)
+    if (!newFood.name.trim() || Object.values(values).some(value => value === null) ||
+        !dietPlan?.meals[newFood.mealIndex]) {
+      alert("Informe nome, calorias, proteínas, carboidratos e gorduras válidos para a refeição.")
       return
     }
-
     const foodToAdd = {
       name: newFood.name,
-      calories: Number(newFood.calories),
-      protein: Number(newFood.protein) || 0,
-      carbs: Number(newFood.carbs) || 0,
-      fats: Number(newFood.fats) || 0,
+      calories: values.calories!,
+      protein: values.protein!,
+      carbs: values.carbs!,
+      fats: values.fats!,
       mealIndex: newFood.mealIndex,
     }
-
     const updatedAdjustments = {
       ...manualAdjustments,
-      // Se o alimento foi removido antes, remover de removedFoods
-      removedFoods: manualAdjustments.removedFoods.filter(
-        (removed) => !(removed.name === foodToAdd.name && removed.mealIndex === foodToAdd.mealIndex)
-      ),
       addedFoods: [...manualAdjustments.addedFoods, foodToAdd],
     }
-
-    setManualAdjustments(updatedAdjustments)
-
-    // Reset form
-    setNewFood({ name: "", calories: "", protein: "", carbs: "", fats: "", mealIndex: 0 })
-    setFoodSearchInput("")
-    setShowAddFoodModal(false)
-    if (user) {
-      try {
-        const userDocRef = doc(db, "users", user.uid)
-        await updateDoc(userDocRef, {
-          manualDietAdjustments: updatedAdjustments,
-        })
-      } catch (error) {
-        console.error("Error saving manual adjustments:", error)
-      }
+    try {
+      await saveManualAdjustments(updatedAdjustments)
+      setNewFood({ name: "", calories: "", protein: "", carbs: "", fats: "", mealIndex: 0 })
+      setFoodSearchInput("")
+      setShowAddFoodModal(false)
+    } catch {
+      setError("Não foi possível salvar o alimento. Tente novamente.")
     }
-
-    setNewFood({ name: "", calories: "", protein: "", carbs: "", fats: "", mealIndex: 0 })
-    setShowAddFoodModal(false)
   }
 
   const handleRemoveFood = async (mealIndex: number, foodIndex: number) => {
@@ -128,50 +116,50 @@ export default function DietPage() {
     }
 
     const foodToRemove = dietPlan.meals[mealIndex].foods[foodIndex]
-    const foodMacros = extractFoodMacros(foodToRemove)
+    const foodMacros = readNutrition(foodToRemove)
 
     console.log("[v0] Food to remove:", { foodToRemove, foodMacros, foodIndex })
 
-    // Atualizar a refeição com o macroCredit
-    const updatedMeals = [...(dietPlan?.meals || [])]
-    updatedMeals[mealIndex] = addToMacroCredit(updatedMeals[mealIndex], foodMacros)
+    // Clonar a refeição antes de removê-la; o crédito é registrado separadamente.
+    const updatedMeals = [...dietPlan.meals]
+    const currentMeal = updatedMeals[mealIndex]
+    const mealCopy = {
+      ...currentMeal,
+      foods: [...currentMeal.foods],
+      ...(currentMeal.macroCredit ? { macroCredit: { ...currentMeal.macroCredit } } : {}),
+    }
+    const credited = Object.values(foodMacros).every(value => value !== null)
+      ? addToMacroCredit(mealCopy, {
+          calories: foodMacros.calories!, protein: foodMacros.protein!,
+          carbs: foodMacros.carbs!, fats: foodMacros.fats!,
+        })
+      : mealCopy
+    credited.foods.splice(foodIndex, 1)
+    updatedMeals[mealIndex] = credited
 
-    // Remover o alimento da refeição - usar splice para ser mais direto
-    const removedFoods = updatedMeals[mealIndex].foods.splice(foodIndex, 1)
-    console.log("[v0] Removed foods:", removedFoods, "Remaining:", updatedMeals[mealIndex].foods.length)
-
-    // Atualizar o estado
     const updatedDietPlan = { ...dietPlan, meals: updatedMeals }
-    setDietPlan(updatedDietPlan)
-
     const removedFood = {
       mealIndex,
-      foodIndex: -1, // Usar -1 para indicar que foi removido permanentemente
-      name: typeof foodToRemove === "string" ? foodToRemove : (foodToRemove as any).name || `Alimento ${foodIndex + 1}`,
-      calories: foodMacros.calories,
+      foodIndex: -1, // Já excluído de foods; histórico não é descontado novamente.
+      name: typeof foodToRemove === "string" ? foodToRemove : foodToRemove.name || `Alimento ${foodIndex + 1}`,
+      calories: foodMacros.calories ?? 0,
       macros: foodMacros,
     }
-
     const updatedAdjustments = {
       ...manualAdjustments,
-      removedFoods: [...manualAdjustments.removedFoods, removedFood],
+      removedFoods: [
+        ...manualAdjustments.removedFoods.map(record =>
+          record.mealIndex === mealIndex && record.foodIndex > foodIndex
+            ? { ...record, foodIndex: record.foodIndex - 1 }
+            : record),
+        removedFood,
+      ],
     }
-
-    setManualAdjustments(updatedAdjustments)
-
-    console.log("[v0] Food removed. macroCredit added to meal:", mealIndex, foodMacros)
-
-    // Salvar no Firebase
-    if (user) {
-      try {
-        const userDocRef = doc(db, "users", user.uid)
-        await updateDoc(userDocRef, {
-          manualDietAdjustments: updatedAdjustments,
-          dietPlan: updatedDietPlan,
-        })
-      } catch (error) {
-        console.error("[v0] Erro ao salvar ajustes de dieta:", error)
-      }
+    try {
+      await saveDietPlan(updatedDietPlan, updatedAdjustments)
+    } catch (error) {
+      console.error("[v0] Erro ao salvar ajustes de dieta:", error)
+      setError("Não foi possível remover o alimento. Tente novamente.")
     }
   }
 
@@ -180,8 +168,8 @@ export default function DietPage() {
 
     try {
       const validateNumber = (value: any, fieldName: string): number => {
-        const num = Number(value)
-        if (isNaN(num) || num < 0) {
+        const num = nutritionNumber(value)
+        if (num === null) {
           console.error(`[v0] Invalid ${fieldName}:`, value)
           throw new Error(`Valor inválido para ${fieldName}`)
         }
@@ -202,11 +190,13 @@ export default function DietPage() {
         updatedSupplements[editingFood.foodIndex] = {
           ...updatedSupplements[editingFood.foodIndex],
           name: editingFood.food.name,
-          portion: editingFood.food.quantity || editingFood.food.portion,
+          quantity: editingFood.food.quantity ?? editingFood.food.portion ?? "",
+          portion: editingFood.food.quantity ?? editingFood.food.portion ?? "",
           calories,
           protein,
           carbs,
           fat,
+          fats: fat,
         }
 
         console.log("[v0] Updated supplement:", updatedSupplements[editingFood.foodIndex])
@@ -216,12 +206,17 @@ export default function DietPage() {
           supplements: updatedSupplements,
         }
 
-        setDietPlan(updatedDietPlan)
         await saveDietPlan(updatedDietPlan)
       } else {
         // Edit regular food
         const updatedMeals = [...dietPlan.meals]
-        const meal = updatedMeals[editingFood.mealIndex]
+        const originalMeal = updatedMeals[editingFood.mealIndex]
+        const meal = {
+          ...originalMeal,
+          foods: [...originalMeal.foods],
+          ...(originalMeal.macroCredit ? { macroCredit: { ...originalMeal.macroCredit } } : {}),
+        }
+        updatedMeals[editingFood.mealIndex] = meal
         const originalFood = meal.foods[editingFood.foodIndex]
 
         const calories = validateNumber(editingFood.food.calories, "calorias")
@@ -229,26 +224,18 @@ export default function DietPage() {
         const carbs = validateNumber(editingFood.food.carbs, "carboidratos")
         const fats = validateNumber(editingFood.food.fats, "gorduras")
 
-        // Calculate the difference in macros (for macro credit)
-        const originalMacros = extractFoodMacros(originalFood)
-        const macrosDifference = {
-          calories: originalMacros.calories - calories,
-          protein: originalMacros.protein - protein,
-          carbs: originalMacros.carbs - carbs,
-          fats: originalMacros.fats - fats,
-        }
-
-        console.log("[v0] Macros difference (original - new):", macrosDifference)
-
-        // If any macro was reduced, add the difference to macroCredit
-        if (
-          macrosDifference.calories > 0 ||
-          macrosDifference.protein > 0 ||
-          macrosDifference.carbs > 0 ||
-          macrosDifference.fats > 0
-        ) {
-          console.log("[v0] Adding macro credit due to quantity reduction:", macrosDifference)
-          updatedMeals[editingFood.mealIndex] = addToMacroCredit(meal, macrosDifference)
+        // Só derive crédito quando os valores originais forem conhecidos.
+        const originalMacros = readNutrition(originalFood)
+        if (Object.values(originalMacros).every(value => value !== null)) {
+          const difference = {
+            calories: Math.max(0, originalMacros.calories! - calories),
+            protein: Math.max(0, originalMacros.protein! - protein),
+            carbs: Math.max(0, originalMacros.carbs! - carbs),
+            fats: Math.max(0, originalMacros.fats! - fats),
+          }
+          if (Object.values(difference).some(value => value > 0)) {
+            updatedMeals[editingFood.mealIndex] = addToMacroCredit(meal, difference)
+          }
         }
 
         // Update the food with new values
@@ -265,8 +252,9 @@ export default function DietPage() {
           }
         } else {
           // Update existing object
+          const existingFood = updatedMeal.foods[editingFood.foodIndex]
           updatedMeal.foods[editingFood.foodIndex] = {
-            ...updatedMeal.foods[editingFood.foodIndex],
+            ...(typeof existingFood === "object" ? existingFood : {}),
             name: editingFood.food.name,
             quantity: editingFood.food.quantity,
             calories,
@@ -284,7 +272,6 @@ export default function DietPage() {
           meals: updatedMeals,
         }
 
-        setDietPlan(updatedDietPlan)
         await saveDietPlan(updatedDietPlan)
       }
 
@@ -296,287 +283,99 @@ export default function DietPage() {
     }
   }
 
-  const calculateAdjustedTotals = (originalTotals: any) => {
-    let adjustedCalories = 0
-    let adjustedProtein = 0
-    let adjustedCarbs = 0
-    let adjustedFats = 0
-
-    if (dietPlan?.supplements && Array.isArray(dietPlan.supplements)) {
-      dietPlan.supplements.forEach((supplement: any) => {
-        adjustedCalories += Number(supplement.calories) || 0
-        adjustedProtein += Number(supplement.protein) || 0
-        adjustedCarbs += Number(supplement.carbs) || 0
-        adjustedFats += Number(supplement.fat) || 0
-      })
-    }
-
-    // Calculate totals from actual diet plan meals - sum individual foods
-    if (dietPlan?.meals) {
-      dietPlan.meals.forEach((meal: any, mealIndex: number) => {
-        let mealCalories = 0
-        let mealProtein = 0
-        let mealCarbs = 0
-        let mealFats = 0
-
-        // Always try to sum from individual foods first for accuracy
-        if (Array.isArray(meal.foods)) {
-          meal.foods.forEach((food: any, foodIndex: number) => {
-            let foodCalories = 0
-            let foodProtein = 0
-            let foodCarbs = 0
-            let foodFats = 0
-
-            if (typeof food === "object" && food.calories) {
-              // Extract number from various formats: "190 kcal", "190", 190
-              const caloriesStr = food.calories.toString()
-              const match = caloriesStr.match(/(\d+(?:\.\d+)?)/)
-              if (match) {
-                foodCalories = Number.parseFloat(match[1])
-              }
-
-              if (food.protein) {
-                const proteinMatch = food.protein.toString().match(/(\d+(?:\.\d+)?)/)
-                if (proteinMatch) foodProtein = Number.parseFloat(proteinMatch[1])
-              }
-              if (food.carbs) {
-                const carbsMatch = food.carbs.toString().match(/(\d+(?:\.\d+)?)/)
-                if (carbsMatch) foodCarbs = Number.parseFloat(carbsMatch[1])
-              }
-              if (food.fats) {
-                const fatsMatch = food.fats.toString().match(/(\d+(?:\.\d+)?)/)
-                if (fatsMatch) foodFats = Number.parseFloat(fatsMatch[1])
-              }
-            } else if (typeof food === "string") {
-              // Extract from string format like "Aveia 150g - 190 kcal"
-              const match = food.match(/(\d+(?:\.\d+)?)\s*kcal/i)
-              if (match) {
-                foodCalories = Number.parseFloat(match[1])
-              }
-            }
-
-            if (!isNaN(foodCalories) && foodCalories > 0) {
-              mealCalories += foodCalories
-              mealProtein += foodProtein
-              mealCarbs += foodCarbs
-              mealFats += foodFats
-              console.log(
-                `[v0] Food ${foodIndex} in meal ${mealIndex}: ${foodCalories} kcal, P:${foodProtein}g, C:${foodCarbs}g, F:${foodFats}g`,
-              )
-            }
-          })
-        }
-
-        // Only use meal.calories as fallback if no food calories found
-        if (mealCalories === 0 && meal.calories) {
-          const caloriesStr = meal.calories.toString()
-          const match = caloriesStr.match(/(\d+(?:\.\d+)?)/)
-          if (match) {
-            mealCalories = Number.parseFloat(match[1])
-            console.log(`[v0] Using meal.calories fallback for meal ${mealIndex}: ${mealCalories} kcal`)
-          }
-        }
-
-        adjustedCalories += mealCalories
-        console.log(`[v0] Meal ${mealIndex} total: ${mealCalories} kcal`)
-
-        if (mealProtein > 0 || mealCarbs > 0 || mealFats > 0) {
-          adjustedProtein += mealProtein
-          adjustedCarbs += mealCarbs
-          adjustedFats += mealFats
-        } else if (meal.macros) {
-          adjustedProtein += Number.parseFloat(meal.macros.protein?.match(/(\d+\.?\d*)/)?.[1] || "0")
-          adjustedCarbs += Number.parseFloat(meal.macros.carbs?.match(/(\d+\.?\d*)/)?.[1] || "0")
-          adjustedFats += Number.parseFloat(meal.macros.fats?.match(/(\d+\.?\d*)/)?.[1] || "0")
-        } else if (mealCalories > 0) {
-          // Estimate macros from calories using standard ratios
-          const estimatedProtein = (mealCalories * 0.25) / 4 // 25% protein
-          const estimatedCarbs = (mealCalories * 0.45) / 4 // 45% carbs
-          const estimatedFats = (mealCalories * 0.3) / 9 // 30% fats
-          adjustedProtein += estimatedProtein
-          adjustedCarbs += estimatedCarbs
-          adjustedFats += estimatedFats
-          console.log(
-            `[v0] Estimated macros for meal ${mealIndex}: P:${estimatedProtein.toFixed(1)}g, C:${estimatedCarbs.toFixed(1)}g, F:${estimatedFats.toFixed(1)}g`,
-          )
-        }
-      })
-    }
-
-    // Add manually added foods
-    manualAdjustments.addedFoods.forEach((food) => {
-      adjustedCalories += food.calories
-      adjustedProtein += food.protein
-      adjustedCarbs += food.carbs
-      adjustedFats += food.fats
-    })
-
-    // Subtract removed foods (estimate macros from calories if not available)
-    manualAdjustments.removedFoods.forEach((food) => {
-      adjustedCalories -= food.calories
-      // For removed foods, we only have calories, so we need to estimate macros
-      const estimatedProtein = (food.calories * 0.25) / 4 // 25% protein
-      const estimatedCarbs = (food.calories * 0.45) / 4 // 45% carbs
-      const estimatedFats = (food.calories * 0.3) / 9 // 30% fats
-      adjustedProtein -= estimatedProtein
-      adjustedCarbs -= estimatedCarbs
-      adjustedFats -= estimatedFats
-    })
-
-    console.log("[v0] Final adjusted totals:", { adjustedCalories, adjustedProtein, adjustedCarbs, adjustedFats })
-
-    return {
-      calories: `${Math.round(adjustedCalories)}`,
-      protein: `${Math.round(adjustedProtein)}g`,
-      carbs: `${Math.round(adjustedCarbs)}g`,
-      fats: `${Math.round(adjustedFats)}g`,
-    }
-  }
-
-  const calculateMealCalories = (meal: Meal) => {
-    if (!meal || !Array.isArray(meal.foods)) return "0 kcal"
-
-    let totalCalories = 0
-
-    meal.foods.forEach((food: any) => {
-      let foodCalories = 0
-
-      if (typeof food === "object" && food.calories) {
-        const caloriesStr = food.calories.toString()
-        const match = caloriesStr.match(/(\d+(?:\.\d+)?)/)
-        if (match) {
-          foodCalories = Number.parseFloat(match[1])
-        }
-      } else if (typeof food === "string") {
-        const match = food.match(/(\d+(?:\.\d+)?)\s*kcal/i)
-        if (match) {
-          foodCalories = Number.parseFloat(match[1])
-        }
-      }
-
-      if (!isNaN(foodCalories) && foodCalories > 0) {
-        totalCalories += foodCalories
-      }
-    })
-
-    // Add manually added foods for this meal
-    manualAdjustments.addedFoods.forEach((food) => {
-      if (food.mealIndex === meal && food.calories > 0) {
-        totalCalories += food.calories
-      }
-    })
-
-    // Subtract removed foods for this meal
-    manualAdjustments.removedFoods.forEach((food) => {
-      if (food.mealIndex === meal && food.calories > 0) {
-        totalCalories -= food.calories
-      }
-    })
-
-    return totalCalories > 0 ? `${Math.round(totalCalories)} kcal` : "0 kcal"
-  }
+  const calculateMealCalories = (meal: Meal, mealIndex: number) =>
+    formattedNutrition(mealNutrition(meal, mealIndex, manualAdjustments)).calories
 
   useEffect(() => {
-    console.log("[v0] useEffect triggered, user:", !!user, "isHydrated:", isHydrated)
-    if (user && isHydrated) {
-      const fetchDietPlan = async () => {
-        console.log("[v0] Starting fetchDietPlan")
-        try {
-          const userDocRef = doc(db, "users", user.uid)
-          const userDocSnap = await getDoc(userDocRef)
-
-          console.log("[v0] User doc exists:", userDocSnap.exists())
-
-          if (userDocSnap.exists()) {
-            const userData = userDocSnap.data()
-            if (userData.manualDietAdjustments) {
-              setManualAdjustments(userData.manualDietAdjustments)
-            }
-
-            if (userData.quizData) {
-              setQuizData(userData.quizData)
-            }
-
-            setUserPreferences({
-              allergies: userData.quizData?.allergyDetails || userData.allergyDetails,
-              dietType: userData.quizData?.dietPreferences || userData.dietPreferences,
-              goal: userData.quizData?.goal || userData.goal,
-            })
-
-            if (userData.dietPlan) {
-              setDietPlan(userData.dietPlan as DietPlan)
-            } else {
-              console.log("[v0] No diet plan in users collection, checking leads")
-              const leadsDocRef = doc(db, "leads", user.uid)
-              const leadsDocSnap = await getDoc(leadsDocRef)
-
-              if (leadsDocSnap.exists()) {
-                const leadsData = leadsDocSnap.data()
-                console.log("[v0] Leads data loaded:", {
-                  hasQuizData: !!leadsData.quizData,
-                  hasDietPlan: !!leadsData.dietPlan,
-                })
-
-                if (leadsData.quizData && !quizData) {
-                  setQuizData(leadsData.quizData)
-                }
-
-                if (!userPreferences) {
-                  setUserPreferences({
-                    allergies: leadsData.quizData?.allergyDetails || leadsData.allergyDetails,
-                    dietType: leadsData.quizData?.dietPreferences || leadsData.dietPreferences,
-                    goal: leadsData.quizData?.goal || leadsData.goal,
-                  })
-                }
-
-                if (leadsData.dietPlan) {
-                  setDietPlan(leadsData.dietPlan as DietPlan)
-                } else {
-                  setError("Nenhum plano de dieta encontrado. Tente regenerar os planos.")
-                }
-              } else {
-                console.log("[v0] No leads doc found")
-                setError("Nenhum plano de dieta encontrado. Tente regenerar os planos.")
-              }
-            }
-          } else {
-            console.log("[v0] User doc does not exist")
-            setError("Dados do usuário não encontrados")
+    if (!isHydrated || authLoading) return
+    setLoadedUid(null)
+    setDietPlan(null)
+    setQuizData(null)
+    setUserPreferences(null)
+    setManualAdjustments({ addedFoods: [], removedFoods: [] })
+    setScientificTarget(null)
+    setNeedsReview(false)
+    setError(null)
+    if (!user) {
+      setLoading(false)
+      return
+    }
+    let cancelled = false
+    const uid = user.uid
+    const stillCurrent = () => !cancelled && auth.currentUser?.uid === uid
+    const fetchDietPlan = async () => {
+      setLoading(true)
+      try {
+        const userDocSnap = await getDoc(doc(db, "users", uid))
+        if (!stillCurrent()) return
+        const userData = userDocSnap.data()
+        const valid = (plan: any) => Array.isArray(plan?.meals) && plan.meals.length > 0
+        let selected = [userData?.dietPlan, userData?.plans?.dietPlan].find(valid)
+        let quiz = userData?.quizData
+        let profile = userData || {}
+        if (!selected || !quiz) {
+          const leadDoc = await getDoc(doc(db, "leads", uid))
+          if (!stillCurrent()) return
+          const lead = leadDoc.data()
+          if (!selected) selected = [lead?.dietPlan, lead?.plans?.dietPlan].find(valid)
+          if (!quiz) {
+            quiz = lead?.quizData
+            profile = lead || profile
           }
-        } catch (err) {
-          console.error("[v0] Error fetching diet plan:", err)
-          setError("Erro ao carregar o plano de dieta")
-        } finally {
-          console.log("[v0] fetchDietPlan completed, setting loading to false")
+        }
+        setQuizData(quiz || null)
+        setUserPreferences(dietPreferences(quiz, profile))
+        setDietPlan(selected || null)
+        const adjustments = userData?.manualDietAdjustments
+        if (adjustments) setManualAdjustments({
+          addedFoods: Array.isArray(adjustments.addedFoods) ? adjustments.addedFoods : [],
+          removedFoods: Array.isArray(adjustments.removedFoods) ? adjustments.removedFoods : [],
+        })
+        setScientificTarget(nutritionNumber(userData?.scientificCalculations?.finalCalories) ??
+          nutritionNumber(userData?.finalResults?.scientificTarget) ?? nutritionNumber(quiz?.calorieGoal))
+        setNeedsReview(userData?.finalResults?.valuesMatch === false || userData?.finalResults?.macrosMatch === false)
+        if (!selected) setError("Nenhum plano de dieta encontrado. Tente gerar a dieta novamente.")
+      } catch (err) {
+        if (!stillCurrent()) return
+        console.error("[v0] Error fetching diet plan:", err)
+        setError("Erro ao carregar o plano de dieta")
+      } finally {
+        if (stillCurrent()) {
+          setLoadedUid(uid)
           setLoading(false)
         }
       }
-
-      fetchDietPlan()
-    } else if (isHydrated && !user) {
-      setLoading(false)
     }
-  }, [user, isHydrated])
+    fetchDietPlan()
+    return () => { cancelled = true }
+  }, [user, isHydrated, authLoading])
 
-  if (!isHydrated) {
+  if (!isHydrated || authLoading || (user && loadedUid !== user.uid)) {
     return null
   }
 
+  if (!user) return <ProtectedRoute><div /></ProtectedRoute>
+
   console.log("[v0] About to render, loading:", loading, "error:", error)
 
-  const saveDietPlan = async (updatedDietPlan: DietPlan) => {
-    if (!user) return
-
+  const saveDietPlan = async (updatedDietPlan: DietPlan, changes?: ManualDietAdjustments) => {
+    if (!user || auth.currentUser?.uid !== user.uid) throw new Error("Sessão inválida")
     try {
-      console.log("[v0] Saving updated diet plan to Firestore:", updatedDietPlan)
-
       const userDocRef = doc(db, "users", user.uid)
+      // A edição manual não equivale a uma nova validação da IA.
+      // Sincronize os dois espelhos em uma escrita e invalide o resultado da geração.
       await updateDoc(userDocRef, {
         dietPlan: updatedDietPlan,
+        "plans.dietPlan": updatedDietPlan,
+        "finalResults.valuesMatch": false,
+        "finalResults.macrosMatch": false,
         updatedAt: new Date().toISOString(),
+        ...(changes ? { manualDietAdjustments: changes } : {}),
       })
-
-      console.log("[v0] Diet plan saved successfully")
+      if (auth.currentUser?.uid !== user.uid) return
+      setDietPlan(updatedDietPlan)
+      if (changes) setManualAdjustments(changes)
+      setNeedsReview(true)
       setError(null)
     } catch (error) {
       console.error("[v0] Error saving diet plan:", error)
@@ -584,36 +383,48 @@ export default function DietPage() {
     }
   }
 
-  const updateSavedValuesWithScientificCalculation = async () => {
-    if (!user || !quizData) return
-
+  const generatePlans = async () => {
+    if (!user) return
+    setLoading(true)
+    setError(null)
     try {
-      console.log("[v0] Regenerating diet with scientific calculation...")
-      setLoading(true)
-
       const response = await fetch("/api/generate-plans-on-demand", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Authorization: `Bearer ${await user.getIdToken()}`,
         },
-        body: JSON.stringify({
-          userId: user.uid,
-          forceRegenerate: true,
-        }),
+        body: JSON.stringify({ userId: user.uid, forceRegenerate: true, scope: "diet" }),
       })
-
-      if (response.ok) {
-        console.log("[v0] Diet regenerated successfully with scientific values")
+      const result = await response.json().catch(() => null)
+      if (auth.currentUser?.uid !== user.uid) return
+      if ((response.ok && result?.success) || result?.plansStatus?.diet === "saved") {
         window.location.reload()
       } else {
-        setError("Erro ao regenerar dieta com valores científicos. Tente novamente.")
+        const preserved = result?.plansStatus?.diet === "preserved"
+        setError(preserved
+          ? "Não foi possível validar a nova dieta. Sua dieta anterior foi preservada."
+          : result?.error || "Não foi possível gerar uma dieta validada. Tente novamente.")
       }
-    } catch (error) {
-      console.error("[v0] Error regenerating diet:", error)
-      setError("Erro ao regenerar dieta. Tente novamente.")
+    } catch (err) {
+      console.error("[v0] Error regenerating diet:", err)
+      setError("Erro ao gerar dieta. Tente novamente.")
     } finally {
       setLoading(false)
     }
+  }
+
+  const updateSavedValuesWithScientificCalculation = generatePlans
+
+  // Reject incomplete or placeholder AI results. Nutritional validity of manual edits
+  // still remains unconfirmed until a new server review.
+  const canUseReturnedFood = (food: unknown): boolean => {
+    if (typeof food !== "object" || food === null) return false
+    const item = food as { name?: unknown; quantity?: unknown }
+    return typeof item.name === "string" && item.name.trim().length > 0 &&
+      !/^alimento (?:substituto|principal|complementar)$/i.test(item.name.trim()) &&
+      typeof item.quantity === "string" && /\d/.test(item.quantity) &&
+      Object.values(readNutrition(food)).every(value => value !== null)
   }
 
   const handleReplaceMeal = async (mealIndex: number) => {
@@ -626,15 +437,11 @@ export default function DietPage() {
       const currentMeal = dietPlan.meals[mealIndex]
       console.log("[v0] Current meal to replace:", currentMeal)
 
-      // Calculate target macros from current meal
-      const targetMacros = {
-        calories: Number.parseInt(currentMeal.calories?.match(/(\d+)/)?.[1] || "0"),
-        protein: Number.parseFloat(currentMeal.macros?.protein?.match(/(\d+\.?\d*)/)?.[1] || "0"),
-        carbs: Number.parseFloat(currentMeal.macros?.carbs?.match(/(\d+\.?\d*)/)?.[1] || "0"),
-        fats: Number.parseFloat(currentMeal.macros?.fats?.match(/(\d+\.?\d*)/)?.[1] || "0"),
+      const targetMacros = mealNutrition(currentMeal, mealIndex)
+      if (Object.values(targetMacros).some(value => value === null)) {
+        setError("Os dados nutricionais desta refeição estão incompletos. Gere uma dieta validada antes de substituir.")
+        return
       }
-
-      console.log("[v0] Target macros calculated:", targetMacros)
 
       const token = await user.getIdToken()
       console.log("[v0] Got user token, making API call...")
@@ -662,6 +469,12 @@ export default function DietPage() {
         console.log("[v0] API response result:", result)
 
         if (result.success && result.substitution?.newMeal) {
+          const returnedMeal = result.substitution.newMeal
+          if (!Array.isArray(returnedMeal.foods) || !returnedMeal.foods.length ||
+              returnedMeal.foods.some((food: unknown) => !canUseReturnedFood(food))) {
+            setError("A IA não retornou alimentos e quantidades válidos. A refeição foi preservada.")
+            return
+          }
           // Update the diet plan with the new meal
           const updatedMeals = [...dietPlan.meals]
           updatedMeals[mealIndex] = {
@@ -674,9 +487,11 @@ export default function DietPage() {
             meals: updatedMeals,
           }
 
-          setDietPlan(updatedDietPlan)
-
-          await saveDietPlan(updatedDietPlan)
+          await saveDietPlan(updatedDietPlan, {
+            ...manualAdjustments,
+            removedFoods: manualAdjustments.removedFoods.filter(record =>
+              record.mealIndex !== mealIndex || record.foodIndex < 0),
+          })
 
           console.log("[v0] Meal replacement completed successfully")
         } else {
@@ -706,18 +521,18 @@ export default function DietPage() {
       const currentFood = dietPlan.meals[mealIndex].foods[foodIndex]
       const currentMeal = dietPlan.meals[mealIndex]
 
-      // Extract calories from food if available
-      let foodCalories = 0
-      if (typeof currentFood === "object" && currentFood.calories) {
-        foodCalories = Number.parseInt(currentFood.calories.toString().match(/(\d+)/)?.[1] || "0")
+      const original = readNutrition(currentFood)
+      if (Object.values(original).some(value => value === null)) {
+        setError("O alimento não possui macros completos. Gere uma dieta validada antes de substituir.")
+        return
       }
-
-      // Estimate macros for individual food (simplified)
+      // O crédito é uma meta de revisão da IA, nunca um preenchimento de macros.
+      const credit = currentMeal.macroCredit
       const targetMacros = {
-        calories: foodCalories || 100, // Default estimate
-        protein: (foodCalories * 0.2) / 4, // Rough estimate
-        carbs: (foodCalories * 0.5) / 4,
-        fats: (foodCalories * 0.3) / 9,
+        calories: original.calories! + Math.max(0, credit?.calories || 0),
+        protein: original.protein! + Math.max(0, credit?.protein || 0),
+        carbs: original.carbs! + Math.max(0, credit?.carbs || 0),
+        fats: original.fats! + Math.max(0, credit?.fats || 0),
       }
 
       const token = await user.getIdToken()
@@ -761,20 +576,13 @@ export default function DietPage() {
             result.substitution.substitutes = validation.validFoods
           }
 
-          // Use the first substitute (could add UI to let user choose)
-          let newFood = result.substitution.substitutes[0]
-
-          // Criar cópia dos alimentos para atualizar
-          const updatedMeals = [...dietPlan.meals]
-          
-          // Aplicar macroCredit ao novo alimento
-          const currentMealWithCredit = updatedMeals[mealIndex]
-          if (currentMealWithCredit.macroCredit) {
-            newFood = applyMacroCreditToFood(newFood, currentMealWithCredit.macroCredit)
-            console.log("[v0] macroCredit applied to new food:", currentMealWithCredit.macroCredit)
+          const newFood = result.substitution.substitutes.find(canUseReturnedFood)
+          if (!newFood) {
+            setError("A IA não retornou um substituto com valores e quantidade válidos. Nenhuma alteração foi feita.")
+            return
           }
-
-          // Update the diet plan with the new food
+          const values = readNutrition(newFood)
+          const updatedMeals = [...dietPlan.meals]
           updatedMeals[mealIndex] = {
             ...updatedMeals[mealIndex],
             foods: [
@@ -782,12 +590,11 @@ export default function DietPage() {
               newFood,
               ...updatedMeals[mealIndex].foods.slice(foodIndex + 1),
             ],
-            // Reseta o macroCredit após usar
             macroCredit: {
-              calories: 0,
-              protein: 0,
-              carbs: 0,
-              fats: 0,
+              calories: Math.max(0, targetMacros.calories - values.calories!),
+              protein: Math.max(0, targetMacros.protein - values.protein!),
+              carbs: Math.max(0, targetMacros.carbs - values.carbs!),
+              fats: Math.max(0, targetMacros.fats - values.fats!),
             },
           }
 
@@ -795,8 +602,6 @@ export default function DietPage() {
             ...dietPlan,
             meals: updatedMeals,
           }
-
-          setDietPlan(updatedDietPlan)
 
           await saveDietPlan(updatedDietPlan)
 
@@ -884,13 +689,13 @@ export default function DietPage() {
       const result = await response.json()
       console.log("[v0] Add-food API response:", result)
 
-      if (result.success && result.canAdd && result.food) {
+      if (result.success && result.canAdd && canUseReturnedFood(result.food)) {
         // NÃO adicionar automaticamente - apenas mostrar mensagem de sucesso
         const newFood = result.food
         
         setRecommendedFood(newFood)
         setAddFoodMessage({
-          text: `✓ Esse alimento se encaixa na sua dieta!\n\nRecomendado: ${newFood.quantity || '1 porção'} de ${newFood.name}`,
+          text: `✓ Sugestão de alimento gerada. Confira as quantidades e os macros antes de confirmar.\n\nRecomendado: ${newFood.quantity || '1 porção'} de ${newFood.name}`,
           type: "success",
         })
 
@@ -926,15 +731,18 @@ export default function DietPage() {
       const mealIndex = addingFood.mealIndex
       const updatedMeals = [...dietPlan.meals]
 
-      // Adicionar o alimento recomendado
-      updatedMeals[mealIndex].foods.push(recommendedFood)
-
-      // Resetar macroCredit após usar
-      updatedMeals[mealIndex].macroCredit = {
-        calories: 0,
-        protein: 0,
-        carbs: 0,
-        fats: 0,
+      if (!canUseReturnedFood(recommendedFood)) return
+      const previous = updatedMeals[mealIndex]
+      const values = readNutrition(recommendedFood)
+      updatedMeals[mealIndex] = {
+        ...previous,
+        foods: [...previous.foods, recommendedFood],
+        macroCredit: {
+          calories: Math.max(0, (previous.macroCredit?.calories || 0) - values.calories!),
+          protein: Math.max(0, (previous.macroCredit?.protein || 0) - values.protein!),
+          carbs: Math.max(0, (previous.macroCredit?.carbs || 0) - values.carbs!),
+          fats: Math.max(0, (previous.macroCredit?.fats || 0) - values.fats!),
+        },
       }
 
       const updatedDietPlan = {
@@ -942,7 +750,6 @@ export default function DietPage() {
         meals: updatedMeals,
       }
 
-      setDietPlan(updatedDietPlan)
       await saveDietPlan(updatedDietPlan)
 
       console.log("[v0] Food included in meal:", recommendedFood)
@@ -975,8 +782,12 @@ export default function DietPage() {
 
     try {
       const updatedMeals = [...dietPlan.meals]
-      const currentMeal = updatedMeals[mealIndex]
-      const targetMeal = updatedMeals[targetMealIndex]
+      const copy = (meal: Meal) => ({
+        ...meal,
+        ...(meal.macroCredit ? { macroCredit: { ...meal.macroCredit } } : {}),
+      })
+      const currentMeal = copy(updatedMeals[mealIndex])
+      const targetMeal = updatedMeals[targetMealIndex] && copy(updatedMeals[targetMealIndex])
 
       if (!targetMeal) {
         alert("Refeição alvo inválida")
@@ -993,48 +804,9 @@ export default function DietPage() {
       updatedMeals[targetMealIndex] = updatedTargetMeal
 
       const updatedDietPlan = { ...dietPlan, meals: updatedMeals }
-      setDietPlan(updatedDietPlan)
-
-      // Salvar no Firebase
-      if (user) {
-        await updateDoc(doc(db, "users", user.uid), {
-          dietPlan: updatedDietPlan,
-        })
-        console.log("[v0] macroCredit transferred to meal", targetMealIndex, "and saved to Firebase")
-      }
+      await saveDietPlan(updatedDietPlan)
     } catch (error) {
       console.error("[v0] Error transferring macroCredit:", error)
-    }
-  }
-
-  const generatePlans = async () => {
-    if (!user) return
-
-    setLoading(true)
-    setError(null)
-
-    try {
-      const response = await fetch("/api/generate-plans-on-demand", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          userId: user.uid,
-          forceRegenerate: true,
-        }),
-      })
-
-      if (response.ok) {
-        window.location.reload()
-      } else {
-        setError("Erro ao regenerar planos. Tente novamente.")
-      }
-    } catch (err) {
-      console.error("[v0] Error regenerating plans:", err)
-      setError("Erro ao regenerar planos. Tente novamente.")
-    } finally {
-      setLoading(false)
     }
   }
 
@@ -1042,434 +814,9 @@ export default function DietPage() {
     router.push("/dashboard/quiz")
   }
 
-  const calculateTotalMacros = (meals: Meal[]) => {
-    if (!Array.isArray(meals) || meals.length === 0) {
-      return { calories: "0", protein: "0g", carbs: "0g", fats: "0g" }
-    }
-
-    let totalCalories = 0
-    let totalProtein = 0
-    let totalCarbs = 0
-    let totalFats = 0
-
-    if (dietPlan?.supplements && Array.isArray(dietPlan.supplements)) {
-      dietPlan.supplements.forEach((supplement: any) => {
-        totalCalories += Number(supplement.calories) || 0
-        totalProtein += Number(supplement.protein) || 0
-        totalCarbs += Number(supplement.carbs) || 0
-        totalFats += Number(supplement.fat) || 0
-      })
-    }
-
-    meals.forEach((meal, mealIndex) => {
-      if (meal && typeof meal === "object") {
-        let mealCalories = 0
-        let mealProtein = 0
-        let mealCarbs = 0
-        let mealFats = 0
-
-        // Always try to sum from individual foods first for accuracy
-        if (Array.isArray(meal.foods)) {
-          meal.foods.forEach((food, foodIndex) => {
-            let foodCalories = 0
-            let foodProtein = 0
-            let foodCarbs = 0
-            let foodFats = 0
-
-            if (typeof food === "object" && food.calories) {
-              // Extract number from various formats: "190 kcal", "190", 190
-              const caloriesStr = food.calories.toString()
-              const match = caloriesStr.match(/(\d+(?:\.\d+)?)/)
-              if (match) {
-                foodCalories = Number.parseFloat(match[1])
-              }
-
-              if (food.protein) {
-                const proteinMatch = food.protein.toString().match(/(\d+(?:\.\d+)?)/)
-                if (proteinMatch) foodProtein = Number.parseFloat(proteinMatch[1])
-              }
-              if (food.carbs) {
-                const carbsMatch = food.carbs.toString().match(/(\d+(?:\.\d+)?)/)
-                if (carbsMatch) foodCarbs = Number.parseFloat(carbsMatch[1])
-              }
-              if (food.fats) {
-                const fatsMatch = food.fats.toString().match(/(\d+(?:\.\d+)?)/)
-                if (fatsMatch) foodFats = Number.parseFloat(fatsMatch[1])
-              }
-            } else if (typeof food === "string") {
-              // Extract from string format like "Aveia 150g - 190 kcal"
-              const match = food.match(/(\d+(?:\.\d+)?)\s*kcal/i)
-              if (match) {
-                foodCalories = Number.parseFloat(match[1])
-              }
-            }
-
-            if (!isNaN(foodCalories) && foodCalories > 0) {
-              mealCalories += foodCalories
-              mealProtein += foodProtein
-              mealCarbs += foodCarbs
-              mealFats += foodFats
-              console.log(
-                `[v0] Food ${foodIndex} in meal ${mealIndex}: ${foodCalories} kcal, P:${foodProtein}g, C:${foodCarbs}g, F:${foodFats}g`,
-              )
-            }
-          })
-        }
-
-        // Only use meal.calories as fallback if no food calories found
-        if (mealCalories === 0 && meal.calories) {
-          const caloriesStr = meal.calories.toString()
-          const match = caloriesStr.match(/(\d+(?:\.\d+)?)/)
-          if (match) {
-            mealCalories = Number.parseFloat(match[1])
-            console.log(`[v0] Using meal.calories fallback for meal ${mealIndex}: ${mealCalories} kcal`)
-          }
-        }
-
-        totalCalories += mealCalories
-        console.log(`[v0] Meal ${mealIndex} total: ${mealCalories} kcal`)
-
-        if (mealProtein > 0 || mealCarbs > 0 || mealFats > 0) {
-          totalProtein += mealProtein
-          totalCarbs += mealCarbs
-          totalFats += mealFats
-        } else if (meal.macros && typeof meal.macros === "object") {
-          const extractMacro = (macroValue: any) => {
-            if (!macroValue) return 0
-            const match = macroValue.toString().match(/(\d+(?:\.\d+)?)/)
-            return match ? Number.parseFloat(match[1]) : 0
-          }
-
-          totalProtein += extractMacro(meal.macros.protein)
-          totalCarbs += extractMacro(meal.macros.carbs)
-          totalFats += extractMacro(meal.macros.fats)
-        } else if (mealCalories > 0) {
-          // Estimate macros from calories using standard ratios
-          const estimatedProtein = (mealCalories * 0.25) / 4 // 25% protein
-          const estimatedCarbs = (mealCalories * 0.45) / 4 // 45% carbs
-          const estimatedFats = (mealCalories * 0.3) / 9 // 30% fats
-          totalProtein += estimatedProtein
-          totalCarbs += estimatedCarbs
-          totalFats += estimatedFats
-          console.log(
-            `[v0] Estimated macros for meal ${mealIndex}: P:${estimatedProtein.toFixed(1)}g, C:${estimatedCarbs.toFixed(1)}g, F:${estimatedFats.toFixed(1)}g`,
-          )
-        }
-      }
-    })
-
-    console.log("[v0] Final calculated totals:", { totalCalories, totalProtein, totalCarbs, totalFats })
-
-    return {
-      calories: totalCalories > 0 ? `${Math.round(totalCalories)}` : "0",
-      protein: totalProtein > 0 ? `${Math.round(totalProtein)}g` : "0g",
-      carbs: totalCarbs > 0 ? `${Math.round(totalCarbs)}g` : "0g",
-      fats: totalFats > 0 ? `${Math.round(totalFats)}g` : "0g",
-    }
-  }
-
-  const calculateScientificCalories = (quizData: any) => {
-    if (!quizData) return 2200
-
-    const weight = Number.parseFloat(quizData.currentWeight) || 70
-    const height = Number.parseFloat(quizData.height) || 170
-    const age = Number.parseFloat(quizData.age) || 25
-    const gender = quizData.gender || "masculino"
-    const trainingDaysPerWeek = quizData.trainingDaysPerWeek || 5
-    const goals = Array.isArray(quizData.goal) ? quizData.goal : [quizData.goal || "ganhar-massa"]
-
-    const targetWeight = Number.parseFloat(quizData.targetWeight) || weight
-    const timeToGoal = quizData.timeToGoal || ""
-    const bodyType = quizData.bodyType || ""
-
-    const isFemale = gender.toLowerCase().includes("fem") || gender.toLowerCase().includes("mulher")
-
-    // TMB (Mifflin-St Jeor)
-    let tmb
-    if (isFemale) {
-      tmb = 10 * weight + 6.25 * height - 5 * age - 161
-    } else {
-      tmb = 10 * weight + 6.25 * height - 5 * age + 5
-    }
-
-    // Fator de atividade base
-    let baseActivityMultiplier
-    if (trainingDaysPerWeek <= 1) {
-      baseActivityMultiplier = 1.2
-    } else if (trainingDaysPerWeek <= 3) {
-      baseActivityMultiplier = 1.375
-    } else if (trainingDaysPerWeek <= 5) {
-      baseActivityMultiplier = 1.55
-    } else if (trainingDaysPerWeek <= 6) {
-      baseActivityMultiplier = 1.725
-    } else {
-      baseActivityMultiplier = 1.9
-    }
-
-    // Ajuste do fator de atividade por somatótipo
-    let activityMultiplier = baseActivityMultiplier
-    if (bodyType.toLowerCase() === "ectomorfo") {
-      activityMultiplier = baseActivityMultiplier * 1.05
-    } else if (bodyType.toLowerCase() === "endomorfo") {
-      activityMultiplier = baseActivityMultiplier * 0.95
-    }
-
-    let tdee = tmb * activityMultiplier
-
-    // Ajuste metabólico por somatótipo
-    let metabolicAdjustment = 1.0
-    if (bodyType.toLowerCase() === "ectomorfo") {
-      metabolicAdjustment = isFemale ? 1.12 : 1.15
-    } else if (bodyType.toLowerCase() === "endomorfo") {
-      metabolicAdjustment = isFemale ? 0.92 : 0.95
-    }
-
-    tdee = tdee * metabolicAdjustment
-
-    // Ajuste calórico baseado no objetivo
-    let dailyCalorieAdjustment = 0
-    const weightDifference = targetWeight - weight
-
-    if (weightDifference < -0.5) {
-      // Perda de peso
-      const weightToLose = Math.abs(weightDifference)
-      if (timeToGoal && weightToLose > 0) {
-        const weeksToGoal = calculateWeeksToGoal(timeToGoal)
-        if (weeksToGoal > 0) {
-          const weeklyWeightChange = weightToLose / weeksToGoal
-          let maxWeeklyLoss
-          if (bodyType.toLowerCase() === "ectomorfo") {
-            maxWeeklyLoss = Math.min(weeklyWeightChange, 0.5)
-          } else if (bodyType.toLowerCase() === "endomorfo") {
-            maxWeeklyLoss = Math.min(weeklyWeightChange, 1.0)
-          } else {
-            maxWeeklyLoss = Math.min(weeklyWeightChange, 0.75)
-          }
-          dailyCalorieAdjustment = -Math.round((maxWeeklyLoss * 7700) / 7)
-          const maxDeficit = isFemale
-            ? bodyType.toLowerCase() === "endomorfo"
-              ? -700
-              : -600
-            : bodyType.toLowerCase() === "endomorfo"
-              ? -900
-              : -800
-          dailyCalorieAdjustment = Math.max(dailyCalorieAdjustment, maxDeficit)
-        } else {
-          dailyCalorieAdjustment =
-            bodyType.toLowerCase() === "ectomorfo" ? -400 : bodyType.toLowerCase() === "endomorfo" ? -600 : -500
-        }
-      } else {
-        dailyCalorieAdjustment =
-          bodyType.toLowerCase() === "ectomorfo" ? -400 : bodyType.toLowerCase() === "endomorfo" ? -600 : -500
-      }
-    } else if (weightDifference > 0.5) {
-      // Ganho de peso
-      const weightToGain = weightDifference
-      if (timeToGoal && weightToGain > 0) {
-        const weeksToGoal = calculateWeeksToGoal(timeToGoal)
-        if (weeksToGoal > 0) {
-          const weeklyWeightChange = weightToGain / weeksToGoal
-          let maxWeeklyGain
-          if (bodyType.toLowerCase() === "ectomorfo") {
-            maxWeeklyGain = Math.min(weeklyWeightChange, 0.75)
-          } else if (bodyType.toLowerCase() === "endomorfo") {
-            maxWeeklyGain = Math.min(weeklyWeightChange, 0.4)
-          } else {
-            maxWeeklyGain = Math.min(weeklyWeightChange, 0.5)
-          }
-          dailyCalorieAdjustment = Math.round((maxWeeklyGain * 7700) / 7)
-          const maxSurplus =
-            bodyType.toLowerCase() === "ectomorfo"
-              ? isFemale
-                ? 700
-                : 850
-              : bodyType.toLowerCase() === "endomorfo"
-                ? isFemale
-                  ? 400
-                  : 500
-                : isFemale
-                  ? 500
-                  : 600
-          dailyCalorieAdjustment = Math.min(dailyCalorieAdjustment, maxSurplus)
-        } else {
-          dailyCalorieAdjustment =
-            bodyType.toLowerCase() === "ectomorfo"
-              ? isFemale
-                ? 600
-                : 700
-              : bodyType.toLowerCase() === "endomorfo"
-                ? isFemale
-                  ? 300
-                  : 400
-                : isFemale
-                  ? 400
-                  : 500
-        }
-      } else {
-        dailyCalorieAdjustment =
-          bodyType.toLowerCase() === "ectomorfo"
-            ? isFemale
-              ? 600
-              : 700
-            : bodyType.toLowerCase() === "endomorfo"
-              ? isFemale
-                ? 300
-                : 400
-              : isFemale
-                ? 400
-                : 500
-      }
-    } else {
-      // Manutenção/Recomposição
-      if (goals.includes("perder-peso") || goals.includes("emagrecer")) {
-        dailyCalorieAdjustment = bodyType.toLowerCase() === "endomorfo" ? -400 : -300
-      } else if (goals.includes("ganhar-massa") || goals.includes("ganhar-peso")) {
-        dailyCalorieAdjustment =
-          bodyType.toLowerCase() === "ectomorfo" ? 400 : bodyType.toLowerCase() === "endomorfo" ? 200 : 300
-      }
-    }
-
-    const finalCalories = Math.round(tdee + dailyCalorieAdjustment)
-    let safeCalories = finalCalories
-
-    // Limites de segurança
-    const minCaloriesWomen = trainingDaysPerWeek >= 4 ? 1400 : 1200
-    const minCaloriesMen = trainingDaysPerWeek >= 4 ? 1600 : 1400
-    const absoluteMinimum = isFemale ? minCaloriesWomen : minCaloriesMen
-
-    if (safeCalories < absoluteMinimum) {
-      safeCalories = absoluteMinimum
-    }
-
-    if (safeCalories < tmb * 1.1) {
-      safeCalories = Math.round(tmb * 1.1)
-    }
-
-    return safeCalories
-  }
-
-  const calculateWeeksToGoal = (timeToGoal: string): number => {
-    try {
-      let goalDate: Date
-
-      if (timeToGoal.includes(" de ")) {
-        const monthMap: { [key: string]: number } = {
-          jan: 0,
-          fev: 1,
-          mar: 2,
-          abr: 3,
-          mai: 4,
-          jun: 5,
-          jul: 6,
-          ago: 7,
-          set: 8,
-          out: 9,
-          nov: 10,
-          dez: 11,
-        }
-
-        const parts = timeToGoal.split(" de ")
-        if (parts.length === 3) {
-          const day = Number.parseInt(parts[0])
-          const monthStr = parts[1].toLowerCase().substring(0, 3)
-          const year = Number.parseInt(parts[2])
-          const month = monthMap[monthStr]
-
-          if (!isNaN(day) && !isNaN(year) && month !== undefined) {
-            goalDate = new Date(year, month, day)
-          } else {
-            return 0
-          }
-        } else {
-          return 0
-        }
-      } else {
-        goalDate = new Date(timeToGoal)
-      }
-
-      const currentDate = new Date()
-      const timeDifferenceMs = goalDate.getTime() - currentDate.getTime()
-
-      if (isNaN(timeDifferenceMs) || timeDifferenceMs <= 0) {
-        return 0
-      }
-
-      const weeksToGoal = Math.max(1, timeDifferenceMs / (1000 * 60 * 60 * 24 * 7))
-      return Math.round(weeksToGoal)
-    } catch (error) {
-      console.error("Error calculating weeks to goal:", error)
-      return 0
-    }
-  }
-
-  const displayTotals = (() => {
-    // Always use calculated totals from actual meals for accuracy
-    const calculatedTotals = calculateTotalMacros(dietPlan?.meals || [])
-    const adjustedTotals = calculateAdjustedTotals(calculatedTotals)
-
-    // If we have calculated values, use them
-    if (adjustedTotals.calories !== "0") {
-      return {
-        calories: `${adjustedTotals.calories} kcal`,
-        protein: adjustedTotals.protein,
-        carbs: adjustedTotals.carbs,
-        fats: adjustedTotals.fats,
-      }
-    }
-
-    // Fallback to saved values only if no calculated values
-    return {
-      calories: (() => {
-        if (dietPlan?.totalDailyCalories && dietPlan.totalDailyCalories !== "0") {
-          return dietPlan.totalDailyCalories.includes("kcal")
-            ? dietPlan.totalDailyCalories
-            : `${dietPlan.totalDailyCalories} kcal`
-        }
-
-        if (quizData) {
-          const scientificCalories = calculateScientificCalories(quizData)
-          return `${scientificCalories} kcal`
-        }
-
-        if (dietPlan?.calories && dietPlan.calories !== "0" && dietPlan.calories !== "0 kcal") {
-          return dietPlan.calories.includes("kcal") ? dietPlan.calories : `${dietPlan.calories} kcal`
-        }
-        return "Dados não disponíveis"
-      })(),
-      protein: (() => {
-        if (dietPlan?.totalProtein && dietPlan.totalProtein !== "0g" && dietPlan.totalProtein !== "0") {
-          return dietPlan.totalProtein.includes("g") ? dietPlan.totalProtein : `${dietPlan.totalProtein}g`
-        }
-        if (dietPlan?.protein && dietPlan.protein !== "0g" && dietPlan.protein !== "0") {
-          return dietPlan.protein.includes("g") ? dietPlan.protein : `${dietPlan.protein}g`
-        }
-        return "Dados não disponíveis"
-      })(),
-      carbs: (() => {
-        if (dietPlan?.totalCarbs && dietPlan.totalCarbs !== "0g" && dietPlan.totalCarbs !== "0") {
-          return dietPlan.totalCarbs.includes("g") ? dietPlan.totalCarbs : `${dietPlan.totalCarbs}g`
-        }
-        if (dietPlan?.carbs && dietPlan.carbs !== "0g" && dietPlan.carbs !== "0") {
-          return dietPlan.carbs.includes("g") ? dietPlan.carbs : `${dietPlan.carbs}g`
-        }
-        return "Dados não disponíveis"
-      })(),
-      fats: (() => {
-        if (dietPlan?.totalFats && dietPlan.totalFats !== "0g" && dietPlan.totalFats !== "0") {
-          return dietPlan.totalFats.includes("g") ? dietPlan.totalFats : `${dietPlan.totalFats}g`
-        }
-        if (dietPlan?.fats && dietPlan.fats !== "0g" && dietPlan.fats !== "0") {
-          return dietPlan.fats.includes("g") ? dietPlan.fats : `${dietPlan.fats}g`
-        }
-        return "Dados não disponíveis"
-      })(),
-    }
-  })()
-
-  const calculatedTotals = calculateTotalMacros(dietPlan?.meals || [])
-  const adjustedTotals = calculateAdjustedTotals(calculatedTotals)
-
-  console.log("[v0] About to render, loading:", loading, "error:", error)
+  const calculatedTotals = formattedNutrition(planNutrition(dietPlan))
+  const adjustedTotals = formattedNutrition(planNutrition(dietPlan, manualAdjustments))
+  const displayTotals = adjustedTotals
 
   const downloadDietPDF = async () => {
     if (!dietPlan) return
@@ -1753,24 +1100,42 @@ export default function DietPage() {
             </div>
           </div>
 
+          ${Array.isArray(dietPlan.supplements) && dietPlan.supplements.length > 0
+            ? '<div class="meal"><div class="meal-header"><div class="meal-title">Suplementação registrada</div></div><div class="meal-foods">' +
+              dietPlan.supplements.map(supplement => {
+                const nutrition = formattedNutrition(readNutrition(supplement))
+                const clean = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+                return '<div class="food-item"><div class="food-info"><div class="food-name">' +
+                  clean(supplement.name) + '</div><div class="food-quantity">' + clean(supplementQuantity(supplement)) +
+                  '</div><div class="food-macros">P: ' + nutrition.protein + ' | C: ' + nutrition.carbs + ' | G: ' + nutrition.fats +
+                  '</div></div><div class="food-calories">' + nutrition.calories + '</div></div>'
+              }).join("") + '</div></div>'
+            : ""}
+
           ${dietPlan.meals
             .map((meal, index) => {
               if (!meal || typeof meal !== "object") return ""
+              const displayedFoods = [
+                ...visibleMealFoods(meal.foods, index, manualAdjustments.removedFoods).map(item => item.food),
+                ...manualAdjustments.addedFoods.filter(food => food.mealIndex === index).map(food => ({
+                  ...food, quantity: "Quantidade não informada",
+                })),
+              ]
 
               return `
             <div class="meal">
               <div class="meal-header">
                 <div class="meal-info">
                   <div class="meal-title">🍴 ${meal.name || "Refeição " + (index + 1)}</div>
-                  <div class="meal-calories">${meal.calories || "0 kcal"}</div>
+                  <div class="meal-calories">${calculateMealCalories(meal, index)}</div>
                 </div>
                 <div class="meal-time">⏰ ${meal.time || "Horário não definido"}</div>
               </div>
               
               <div class="meal-foods">
                 ${
-                  Array.isArray(meal.foods) && meal.foods.length > 0
-                    ? meal.foods
+                  displayedFoods.length > 0
+                    ? displayedFoods
                         .map((food) => {
                           let foodName = ""
                           let foodQuantity = ""
@@ -1947,133 +1312,6 @@ export default function DietPage() {
     }
   }
 
-  const calculateTotals = (meals: any[]) => {
-    console.log("[v0] Calculating totals for meals:", meals)
-
-    if (!meals || !Array.isArray(meals) || meals.length === 0) {
-      return { calories: "0", protein: "0g", carbs: "0g", fats: "0g" }
-    }
-
-    let totalCalories = 0
-    let totalProtein = 0
-    let totalCarbs = 0
-    let totalFats = 0
-
-    if (dietPlan?.supplements && Array.isArray(dietPlan.supplements)) {
-      dietPlan.supplements.forEach((supplement: any) => {
-        totalCalories += Number(supplement.calories) || 0
-        totalProtein += Number(supplement.protein) || 0
-        totalCarbs += Number(supplement.carbs) || 0
-        totalFats += Number(supplement.fat) || 0
-      })
-    }
-
-    meals.forEach((meal, mealIndex) => {
-      if (meal && typeof meal === "object") {
-        let mealCalories = 0
-        let mealProtein = 0
-        let mealCarbs = 0
-        let mealFats = 0
-
-        // Always try to sum from individual foods first for accuracy
-        if (Array.isArray(meal.foods)) {
-          meal.foods.forEach((food, foodIndex) => {
-            let foodCalories = 0
-            let foodProtein = 0
-            let foodCarbs = 0
-            let foodFats = 0
-
-            if (typeof food === "object" && food.calories) {
-              // Extract number from various formats: "190 kcal", "190", 190
-              const caloriesStr = food.calories.toString()
-              const match = caloriesStr.match(/(\d+(?:\.\d+)?)/)
-              if (match) {
-                foodCalories = Number.parseFloat(match[1])
-              }
-
-              if (food.protein) {
-                const proteinMatch = food.protein.toString().match(/(\d+(?:\.\d+)?)/)
-                if (proteinMatch) foodProtein = Number.parseFloat(proteinMatch[1])
-              }
-              if (food.carbs) {
-                const carbsMatch = food.carbs.toString().match(/(\d+(?:\.\d+)?)/)
-                if (carbsMatch) foodCarbs = Number.parseFloat(carbsMatch[1])
-              }
-              if (food.fats) {
-                const fatsMatch = food.fats.toString().match(/(\d+(?:\.\d+)?)/)
-                if (fatsMatch) foodFats = Number.parseFloat(fatsMatch[1])
-              }
-            } else if (typeof food === "string") {
-              // Extract from string format like "Aveia 150g - 190 kcal"
-              const match = food.match(/(\d+(?:\.\d+)?)\s*kcal/i)
-              if (match) {
-                foodCalories = Number.parseFloat(match[1])
-              }
-            }
-
-            if (!isNaN(foodCalories) && foodCalories > 0) {
-              mealCalories += foodCalories
-              mealProtein += foodProtein
-              mealCarbs += foodCarbs
-              mealFats += foodFats
-              console.log(
-                `[v0] Food ${foodIndex} in meal ${mealIndex}: ${foodCalories} kcal, P:${foodProtein}g, C:${foodCarbs}g, F:${foodFats}g`,
-              )
-            }
-          })
-        }
-
-        // Only use meal.calories as fallback if no food calories found
-        if (mealCalories === 0 && meal.calories) {
-          const caloriesStr = meal.calories.toString()
-          const match = caloriesStr.match(/(\d+(?:\.\d+)?)/)
-          if (match) {
-            mealCalories = Number.parseFloat(match[1])
-            console.log(`[v0] Using meal.calories fallback for meal ${mealIndex}: ${mealCalories} kcal`)
-          }
-        }
-
-        totalCalories += mealCalories
-        console.log(`[v0] Meal ${mealIndex} total: ${mealCalories} kcal`)
-
-        if (mealProtein > 0 || mealCarbs > 0 || mealFats > 0) {
-          totalProtein += mealProtein
-          totalCarbs += mealCarbs
-          totalFats += mealFats
-        } else if (meal.macros && typeof meal.macros === "object") {
-          const extractMacro = (macroValue: any) => {
-            if (!macroValue) return 0
-            const match = macroValue.toString().match(/(\d+(?:\.\d+)?)/)
-            return match ? Number.parseFloat(match[1]) : 0
-          }
-
-          totalProtein += extractMacro(meal.macros.protein)
-          totalCarbs += extractMacro(meal.macros.carbs)
-          totalFats += extractMacro(meal.macros.fats)
-        } else if (mealCalories > 0) {
-          // Estimate macros from calories using standard ratios
-          const estimatedProtein = (mealCalories * 0.25) / 4 // 25% protein
-          const estimatedCarbs = (mealCalories * 0.45) / 4 // 45% carbs
-          const estimatedFats = (mealCalories * 0.3) / 9 // 30% fats
-          totalProtein += estimatedProtein
-          totalCarbs += estimatedCarbs
-          totalFats += estimatedFats
-          console.log(
-            `[v0] Estimated macros for meal ${mealIndex}: P:${estimatedProtein.toFixed(1)}g, C:${estimatedCarbs.toFixed(1)}g, F:${estimatedFats.toFixed(1)}g`,
-          )
-        }
-      }
-    })
-
-    console.log("[v0] Final calculated totals:", { totalCalories, totalProtein, totalCarbs, totalFats })
-
-    return {
-      calories: totalCalories > 0 ? `${Math.round(totalCalories)}` : "0",
-      protein: totalProtein > 0 ? `${Math.round(totalProtein)}g` : "0g",
-      carbs: totalCarbs > 0 ? `${Math.round(totalCarbs)}g` : "0g",
-      fats: totalCarbs > 0 ? `${Math.round(totalCarbs)}g` : "0g",
-    }
-  }
 
   return (
     <ProtectedRoute>
@@ -2128,7 +1366,7 @@ export default function DietPage() {
                 size="sm"
                 className="mt-2 border-yellow-300 dark:border-yellow-700 text-yellow-700 dark:text-yellow-300 hover:bg-yellow-100 dark:hover:bg-yellow-900/30 bg-transparent"
               >
-                Regenerar Planos com Cálculos Científicos
+                Gerar Dieta Novamente
               </Button>
             </div>
           )}
@@ -2150,6 +1388,12 @@ export default function DietPage() {
             </div>
           )}
 
+          {dietPlan && needsReview && (
+            <div className="mb-4 p-3 rounded border border-yellow-300 text-yellow-700 dark:text-yellow-300">
+              A dieta foi modificada ou não está confirmada. Os valores mostrados são a soma dos alimentos registrados; novas otimizações precisam de revisão.
+            </div>
+          )}
+
           {dietPlan && (
             <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-6">
               <Card>
@@ -2157,9 +1401,9 @@ export default function DietPage() {
                   <CardTitle>Calorias Reais</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <p className="text-2xl font-bold text-blue-600">{calculatedTotals.calories} kcal</p>
+                  <p className="text-2xl font-bold text-blue-600">{adjustedTotals.calories}</p>
                   {(manualAdjustments.addedFoods.length > 0 || manualAdjustments.removedFoods.length > 0) && (
-                    <p className="text-xs text-gray-500 mt-1">(Original: {calculatedTotals.calories} kcal)</p>
+                    <p className="text-xs text-gray-500 mt-1">(Plano sem ajustes sobrepostos: {calculatedTotals.calories})</p>
                   )}
                 </CardContent>
               </Card>
@@ -2168,14 +1412,10 @@ export default function DietPage() {
                   <CardTitle>Calorias Recomendadas</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  {quizData?.calorieGoal ? (
-                    <p className="text-2xl font-bold text-purple-600">
-                      {Math.round(quizData.calorieGoal - 50)} - {Math.round(quizData.calorieGoal + 50)} kcal
-                    </p>
-                  ) : (
-                    <p className="text-2xl font-bold text-gray-400">—</p>
-                  )}
-                  <p className="text-xs text-gray-500 mt-1">Meta: {quizData?.calorieGoal ? Math.round(quizData.calorieGoal) : "—"} kcal</p>
+                  <p className="text-2xl font-bold text-purple-600">
+                    {scientificTarget === null ? "—" : `${scientificTarget} kcal`}
+                  </p>
+                  <p className="text-xs text-gray-500 mt-1">Meta registrada do plano</p>
                 </CardContent>
               </Card>
               <Card>
@@ -2217,11 +1457,17 @@ export default function DietPage() {
 
               {(manualAdjustments.addedFoods.length > 0 || manualAdjustments.removedFoods.length > 0) && (
                 <StyledButton
-                  onClick={() => setManualAdjustments({ addedFoods: [], removedFoods: [] })}
+                  onClick={async () => {
+                    if (!user || !window.confirm("Limpar ajustes sobrepostos? Alimentos já removidos ou editados não serão recriados.")) return
+                    const empty = { addedFoods: [], removedFoods: [] }
+                    try {
+                      await saveManualAdjustments(empty)
+                    } catch { setError("Não foi possível limpar os ajustes.") }
+                  }}
                   variant="outline"
                 >
                   <RotateCcw className="h-4 w-4 mr-2" />
-                  Resetar Alterações
+                  Limpar Ajustes Sobrepostos
                 </StyledButton>
               )}
             </div>
@@ -2425,7 +1671,7 @@ export default function DietPage() {
                 </div>
 
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-4">
-                  💡 A IA analisará se o alimento encaixa nos macros da sua refeição
+                  💡 A IA sugerirá uma porção. Confira os totais; ajustes manuais não equivalem a uma dieta revalidada.
                 </p>
               </div>
             </div>
@@ -2588,7 +1834,7 @@ export default function DietPage() {
                           <div className="flex justify-between items-start mb-3">
                             <div className="flex-1">
                               <h3 className="font-bold text-lg text-gray-900 dark:text-white">{supplement.name}</h3>
-                              <p className="text-sm text-gray-600 dark:text-gray-300">{supplement.portion}</p>
+                              <p className="text-sm text-gray-600 dark:text-gray-300">{supplementQuantity(supplement)}</p>
                             </div>
                             <div className="flex items-center gap-2">
                               <div className="text-right">
@@ -2604,11 +1850,11 @@ export default function DietPage() {
                                     isSupplement: true,
                                     food: {
                                       name: supplement.name,
-                                      quantity: supplement.portion,
+                                      quantity: supplementQuantity(supplement),
                                       calories: supplement.calories,
                                       protein: supplement.protein,
                                       carbs: supplement.carbs,
-                                      fats: supplement.fat,
+                                      fats: readNutrition(supplement).fats,
                                     },
                                   })
                                 }
@@ -2641,7 +1887,7 @@ export default function DietPage() {
                             </div>
                             <div className="text-center p-2 bg-green-50 dark:bg-green-900/20 rounded">
                               <p className="text-xs text-gray-600 dark:text-gray-300">Gorduras</p>
-                              <p className="text-sm font-bold text-green-600 dark:text-green-400">{supplement.fat}g</p>
+                              <p className="text-sm font-bold text-green-600 dark:text-green-400">{formattedNutrition(readNutrition(supplement)).fats}</p>
                             </div>
                           </div>
 
@@ -2670,14 +1916,7 @@ export default function DietPage() {
                   return null
                 }
 
-                const filteredFoods = Array.isArray(meal.foods)
-                  ? meal.foods.filter(
-                      (_, foodIndex) =>
-                        !manualAdjustments.removedFoods.some(
-                          (removed) => removed.mealIndex === index && removed.foodIndex === foodIndex,
-                        ),
-                    )
-                  : []
+                const filteredFoods = visibleMealFoods(meal.foods, index, manualAdjustments.removedFoods)
 
                 const manualFoodsForMeal = manualAdjustments.addedFoods.filter((food) => food.mealIndex === index)
 
@@ -2696,7 +1935,7 @@ export default function DietPage() {
                               {meal.name || `Refeição ${index + 1}`}
                             </h3>
                             <p className="text-sm text-gray-500 dark:text-gray-400">
-                              {filteredFoods.length + manualFoodsForMeal.length} alimentos • {calculateMealCalories(meal)}
+                              {filteredFoods.length + manualFoodsForMeal.length} alimentos • {calculateMealCalories(meal, index)}
                             </p>
                           </div>
                         </div>
@@ -2720,17 +1959,7 @@ export default function DietPage() {
                         />
                         
                         {filteredFoods.length > 0 ? (
-                          filteredFoods.map((food, foodIndex) => {
-                            // Calcular o índice original na lista meal.foods
-                            // Usando uma busca linear porque indexOf pode retornar duplicatas
-                            let originalIndex = foodIndex
-                            for (let i = 0; i < meal.foods.length; i++) {
-                              if (meal.foods[i] === food) {
-                                originalIndex = i
-                                break
-                              }
-                            }
-
+                          filteredFoods.map(({ food, originalIndex }, foodIndex) => {
                             let foodName = ""
                             let foodQuantity = ""
                             let foodCalories = ""
@@ -2917,14 +2146,15 @@ export default function DietPage() {
                                 </p>
                               </div>
                               <Button
-                                onClick={() => {
+                                onClick={async () => {
                                   const updatedAdjustments = {
                                     ...manualAdjustments,
                                     addedFoods: manualAdjustments.addedFoods.filter(
-                                      (_, idx) => !(manualAdjustments.addedFoods.indexOf(manualFood) === idx),
+                                      (_, idx) => manualAdjustments.addedFoods.indexOf(manualFood) !== idx,
                                     ),
                                   }
-                                  setManualAdjustments(updatedAdjustments)
+                                  try { await saveManualAdjustments(updatedAdjustments) }
+                                  catch { setError("Não foi possível remover o ajuste.") }
                                 }}
                                 variant="outline"
                                 size="sm"

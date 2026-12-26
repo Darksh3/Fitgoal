@@ -1,0 +1,64 @@
+// Synthetic test doubles; never contact external services.
+export const state = {
+  data: {}, writes: [], prompts: [], models: [], invalidDiet: false, invalidWorkout: false, mutateBeforeCommit: false, throwModel: false, adjustmentResponse:null, adjustmentLogs:[],
+}
+export function reset(data = {}, options={}) {
+  Object.assign(state, {data: structuredClone(data), writes: [], prompts: [], models: [], invalidDiet:false, invalidWorkout:false, mutateBeforeCommit:false, throwModel:false, adjustmentResponse:null, adjustmentLogs:[]}, options)
+}
+export const auth = { async verifyIdToken(token, revocation) {
+  if (token !== "test-user") throw new Error("invalid token")
+  if (!revocation) throw new Error("missing revocation guard")
+  return {uid:"u1"}
+}}
+export const NextResponse = Response
+export const admin = { firestore: { FieldValue: { serverTimestamp() { return "test-time" } } } }
+export const calculateScientificCaloriesDetails = q => ({ finalCalories: q.calorieGoal, tmb: 1300, tdee: 1900 })
+function snap() { return {exists:true, data:()=>structuredClone(state.data)} }
+const ref = { get:async()=>snap(), collection: name => ({ add:async payload=>state.adjustmentLogs.push(structuredClone(payload)) }) }
+export const adminDb = {
+ collection:(name)=>({doc(uid){ if(name!=="users"||uid!=="u1") throw new Error("wrong ref"); return ref }}),
+ async runTransaction(fn) {
+  if(state.mutateBeforeCommit) state.data.quizData = {...state.data.quizData, concurrentTest:true}
+  const updates=[]
+  await fn({get:async()=>snap(),update:(ref,update)=>updates.push(structuredClone(update))})
+  for(const update of updates) {
+   state.writes.push(update)
+   for(const [k,v] of Object.entries(update)) {
+    const keys=k.split("."); let obj=state.data
+    for(const key of keys.slice(0,-1)) obj=obj[key] ||= {}
+    obj[keys.at(-1)]=v
+   }
+  }
+ }
+}
+function modelResult(data) { return {choices:[{message:{content:JSON.stringify(data)}}]} }
+export default class OpenAI {
+ chat = { completions: { create:async (cfg,opt) => {
+  const p=cfg.messages.at(-1).content
+  state.prompts.push(p)
+  state.models.push(cfg.model)
+  if(state.throwModel || opt?.signal?.aborted) throw new Error("model denied")
+  const isGoal=p.includes("METAS NUTRICIONAIS EXCLUSIVAS")
+  const isWorkout=!isGoal&&cfg.messages[0].content.includes("treinamento")
+  if(isWorkout){
+   if(state.invalidWorkout) return modelResult({days:[]})
+   const n=+p.match(/Crie EXATAMENTE (\d+) dias/)[1]
+   return modelResult({days:Array.from({length:n},(_,i)=>({day:"Dia "+(i+1),title:"Treino",focus:"Grupo",duration:"30 minutos",exercises:Array.from({length:6},(_,j)=>({name:"Exercício "+j,sets:3,reps:"8-12",rest:"60s",description:"Teste"}))}))})
+  }
+  if(state.invalidDiet) return modelResult({meals:[]})
+  const re=isGoal?/- Calorias: ([\d.]+) kcal\/dia\n- Proteínas: ([\d.]+)g\n- Carboidratos: ([\d.]+)g\n- Gorduras: ([\d.]+)g/:/   - Calorias: ([\d.]+) kcal\n   - Proteína: ([\d.]+)g\n   - Carboidratos: ([\d.]+)g\n   - Gorduras: ([\d.]+)g/
+  const m=p.match(re)
+  if(!m) throw new Error("could not parse targets")
+  const count=isGoal?5:+p.match(/REFEIÇÕES \((\d+)\):/)[1]
+  const [,calories,protein,carbs,fats]=m.map(Number)
+  return modelResult({meals:Array.from({length:count},(_,i)=>({name:"Refeição "+(i+1),time:"12:00",foods:[{name:"Alimento sintético",quantity:"100g",calories:calories/count,protein:protein/count,carbs:carbs/count,[isGoal?"fat":"fats"]:fats/count}]}))})
+ } } }
+}
+
+export const openai = model => model
+export async function generateText(cfg) {
+  state.prompts.push(cfg.prompt)
+  state.models.push(cfg.model)
+  if (state.throwModel) throw new Error("model denied")
+  return { text: typeof state.adjustmentResponse === "string" ? state.adjustmentResponse : JSON.stringify(state.adjustmentResponse) }
+}

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import Stripe from "stripe"
 import { adminDb, admin } from "@/lib/firebaseAdmin"
+import { generatePlansForAuthorizedUser } from "@/lib/server-plan-generation"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -131,11 +132,7 @@ export async function POST(request: NextRequest) {
 
             if (userId) {
                       try {
-                                  await fetch(`${process.env.NEXT_PUBLIC_URL}/api/generate-plans-on-demand`, {
-                                                method: "POST",
-                                                headers: { "Content-Type": "application/json" },
-                                                body: JSON.stringify({ userId }),
-                                  })
+                                  await generatePlansForAuthorizedUser(userId, request.signal)
                                   console.log("[stripe-webhook] Geração de planos acionada para userId:", userId)
                       } catch (err) {
                                   console.error("[stripe-webhook] Erro ao acionar geração de planos:", err)
@@ -160,3 +157,4 @@ export async function POST(request: NextRequest) {
 export async function GET() {
     return NextResponse.json({ status: "stripe webhook active" }, { status: 200 })
 }
+

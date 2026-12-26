@@ -257,10 +257,9 @@ export default function TrialPage() {
               </div>
 
               <div className="bg-lime-500/10 border border-lime-500/30 rounded-lg p-4">
-                <p className="text-lime-400 text-sm font-semibold mb-1">Senha de acesso (padrão):</p>
+                <p className="text-lime-400 text-sm font-semibold mb-1">Acesso individual:</p>
                 <div className="flex items-center justify-between bg-slate-900 rounded p-3">
-                  <code className="text-white font-mono text-lg tracking-wider">{activationResult.tempPassword}</code>
-                  <button onClick={() => navigator.clipboard.writeText(activationResult.tempPassword!)} className="text-slate-400 hover:text-white text-xs ml-4">Copiar</button>
+                  <p className="text-slate-200 text-sm">O usuário usa sua senha pessoal ou a opção “Esqueceu a senha?” para criá-la. Senhas não são exibidas no painel.</p>
                 </div>
                 <p className="text-slate-400 text-xs mt-2">Acesse a conta do cliente antes de enviar o email para verificar se está tudo certo.</p>
               </div>
@@ -301,3 +300,4 @@ export default function TrialPage() {
     </ProtectedAdminRoute>
   )
 }
+

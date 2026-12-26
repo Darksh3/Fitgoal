@@ -63,11 +63,6 @@ export default function CheckoutPage() {
   const [isComplementosOnly, setIsComplementosOnly] = useState(false)
 
   // ========== TRIAL STATE ==========
-  const [isTrial, setIsTrial] = useState(false)
-  const [trialForm, setTrialForm] = useState({ name: "", email: "", phone: "" })
-  const [trialLoading, setTrialLoading] = useState(false)
-  const [trialError, setTrialError] = useState<string | null>(null)
-  const [trialSuccess, setTrialSuccess] = useState(false)
   // ==================================
 
   // Rastrear InitiateCheckout apenas uma vez por sessão (quando a página de checkout carrega)
@@ -189,7 +184,10 @@ export default function CheckoutPage() {
 
     // Verificar se é trial gratuito
     const isTrialParam = searchParams.get("trial") === "true"
-    setIsTrial(isTrialParam)
+    if (isTrialParam) {
+      router.replace("/trial")
+      return
+    }
 
     // Verificar se é checkout somente de complementos
     const isComplementosOnlyParam = searchParams.get("complementosOnly") === "true"
@@ -210,7 +208,7 @@ export default function CheckoutPage() {
         console.error("[v0] CHECKOUT - Erro ao parsear bumps:", error)
       }
     }
-  }, [searchParams])
+  }, [searchParams, router])
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth!, async (currentUser) => {
@@ -292,23 +290,7 @@ export default function CheckoutPage() {
     prefillFromProfile()
   }, [])
 
-  // Pre-fill trial form with quiz data when trial=true
-  useEffect(() => {
-    if (!isTrial) return
-    if (typeof window !== "undefined") {
-      const quizDataStr = localStorage.getItem("quizData")
-      if (quizDataStr) {
-        try {
-          const quizData = JSON.parse(quizDataStr)
-          setTrialForm({
-            name: quizData.name || "",
-            email: quizData.email || "",
-            phone: quizData.phone || "",
-          })
-        } catch (e) {}
-      }
-    }
-  }, [isTrial])
+
 
   // Real-time payment listener - PIX only
   useEffect(() => {
@@ -623,32 +605,7 @@ export default function CheckoutPage() {
     }
   }, [success, router, pixData?.paymentId, user?.uid])
 
-  // ========== SUBMETER TRIAL ==========
-  const handleTrialSubmit = async () => {
-    if (!trialForm.name.trim()) { setTrialError("Nome é obrigatório"); return }
-    if (!trialForm.email.trim()) { setTrialError("Email é obrigatório"); return }
-    if (!trialForm.phone.replace(/\D/g, "")) { setTrialError("Telefone é obrigatório"); return }
-    setTrialLoading(true)
-    setTrialError(null)
-    try {
-      const stored = typeof window !== "undefined" ? localStorage.getItem("quizData") : null
-      const uid = stored ? JSON.parse(stored).uid : undefined
-      const res = await fetch("/api/start-trial", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: trialForm.email, name: trialForm.name, phone: trialForm.phone, uid }),
-      })
-      const json = await res.json()
-      if (!res.ok) { setTrialError(json.error || "Erro ao ativar trial. Tente novamente."); return }
-      setTrialSuccess(true)
-      setTimeout(() => { router.push("/auth") }, 3000)
-    } catch (err) {
-      setTrialError("Erro de conexão. Tente novamente.")
-    } finally {
-      setTrialLoading(false)
-    }
-  }
-  // =====================================
+
 
   // Boleto screen
   if (boletoData) {

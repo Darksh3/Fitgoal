@@ -5,6 +5,8 @@ import { Resend } from "resend"
 import sgMail from "@sendgrid/mail"
 import { sendPurchaseEvent } from "@/lib/meta-conversions-api"
 import { sendTikTokPurchaseEvent } from "@/lib/tiktok-events-api"
+import { requireUser } from "@/lib/require-user"
+import { generatePlansForAuthorizedUser } from "@/lib/server-plan-generation"
 
 // ==================== HELPERS ====================
 async function getLeadDoc(adminDb: any, ids: Array<string | null | undefined>) {
@@ -396,26 +398,14 @@ export async function POST(req: Request) {
     }
 
     if (!plansAlreadyGenerated && clientUidFromSource) {
-      console.log("[v0] Gerando planos pois não foram encontrados planos recentes...")
-
-      // NÃO ESPERAR pela geração de planos - fazer em background
-      fetch(`${process.env.NEXT_PUBLIC_URL}/api/generate-plans-on-demand`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: clientUidFromSource }),
-      })
-        .then((response) => {
-          if (response.ok) {
-            console.log("[v0] Planos gerados com sucesso em background")
-          } else {
-            console.error("[v0] Erro ao gerar planos em background")
-          }
-        })
-        .catch((error) => {
-          console.error("[v0] Erro na chamada de geração de planos em background:", error)
-        })
-
-      console.log("[v0] Continuando checkout sem esperar geração de planos...")
+      const identity = await requireUser(req, clientUidFromSource)
+      if (!(identity instanceof Response)) {
+        void generatePlansForAuthorizedUser(identity.uid, req.signal)
+          .then(response => console.log("[CHECKOUT] Status geração:", response.status))
+          .catch(() => console.warn("[CHECKOUT] Geração pendente; retomar no painel."))
+      } else {
+        console.log("[CHECKOUT] Geração pendente para a sessão autenticada do painel.")
+      }
     }
 
     // A geração de planos é feita pelo generate-plans-on-demand que já foi chamado acima
@@ -847,3 +837,4 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Erro interno do servidor." }, { status: 500 })
   }
 }
+

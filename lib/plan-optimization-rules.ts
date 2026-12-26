@@ -93,7 +93,73 @@ export function parseNutritionNumber(value: unknown): number | null {
   return null
 }
 
-// Calculate and validate the actual nutritional values
+// The UI/Firestore contract permits quantities such as "150g", "1/2 xícara"
+// and "1 unidade média". Do not turn household measures into grams here:
+// that requires a food-specific, verified reference.
+function hasValidFoodQuantity(name: string, value: unknown): boolean {
+  if (typeof value === "number") return Number.isFinite(value) && value > 0
+  if (typeof value !== "string") return false
+
+  const text = value.normalize("NFKC").normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\u2044/g, "/")
+    .replace(/\u2212/g, "-")
+    .trim().toLowerCase()
+  if (!text || /(?:^|[\s(])-\s*\d/.test(text)) return false
+
+  // Preserve the existing rule for free salad. The nutrients must still be
+  // explicitly present and internally coherent; no values are inferred.
+  const normalizedName = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  const isFreeSalad = /\b(salada|folhas|alface|rucula|agriao|chicoria|escarola|repolho)\b/.test(normalizedName)
+  if (isFreeSalad && /^(?:a vontade|a gosto|livre|porcao livre|quanto desejar)(?:\s*\([^)]*\))?$/.test(text)) return true
+
+  const amountWords: Record<string, string> = {
+    um: "1", uma: "1", dois: "2", duas: "2", tres: "3", quatro: "4", cinco: "5",
+    seis: "6", sete: "7", oito: "8", nove: "9", dez: "10", meio: "0.5", meia: "0.5",
+  }
+  const amountText = text.replace(/^(?:(?:~|≃|≈)\s*|aprox(?:imadamente)?\.?\s+|cerca de\s+)/, "")
+    .replace(/^[a-z]+(?=\s)/, word => amountWords[word] ?? word)
+
+  function hasRecognizableMeasure(suffix: string): boolean {
+    const trimmed = suffix.trim()
+    if (!trimmed) return true // Existing records also use plain numbers.
+    if (/^(?:g|gr|gramas?|kg|mg|ml|l|litros?|un|und|unids?|unidades?|porcao|porcoes|colher(?:es)?|xicaras?|copos?|canecas?|tigelas?|pratos?|fatias?|pedacos?|postas?|files?|conchas?|punhados?|pitadas?|dosadores?|scoops?|doses?|medidas?|barras?|pacotes?|latas?|tacas?|potes?|potinhos?|garrafas?|caixas?|envelopes?|raminhos?|folhas?|dentes?|rodelas?|cubos?|tabletes?|palitos?|gominhos?|gomos?|talos?|ramos?)\b/.test(trimmed) || /^c\.?\s*de?\s*(?:sopa|cha)\b/.test(trimmed) || /^c\.?\s*(?:sopa|cha)\b/.test(trimmed)) return true
+    // "2 ovos" and "1 banana média" are countable when the named food
+    // matches the unit. The arbitrary prose at the end is not a measurement.
+    const first = trimmed.match(/^[a-z]+/)?.[0]
+    if (!first) return false
+    const foods = normalizedName.match(/[a-z]+/g) || []
+    return foods.some(word => word.length >= 3 &&
+      (word === first || `${word}s` === first || word === `${first}s`))
+  }
+
+  // Parse fractions before decimal/integer amounts, including mixed fractions.
+  const match = amountText.match(/^(?:(\d+)\s+)?(\d+)\s*\/\s*(\d+)(?=$|\s|[a-z])/)
+  if (match) {
+    const numerator = Number(match[2])
+    const denominator = Number(match[3])
+    const whole = Number(match[1] || 0)
+    return Number.isFinite(whole + numerator / denominator) && denominator > 0 && whole + numerator / denominator > 0 &&
+      hasRecognizableMeasure(amountText.slice(match[0].length))
+  }
+  const decimal = amountText.match(/^(\d+(?:[.,]\d+)?)(?=$|\s|[a-z])/)
+  if (!decimal) return false
+  const amount = Number(decimal[1].replace(",", "."))
+  return Number.isFinite(amount) && amount > 0 && hasRecognizableMeasure(amountText.slice(decimal[0].length))
+}
+
+// Gross arithmetic sanity check only. A food's measured energy can differ
+// from 4/4/9 estimates due to fibre, rounding and composition conventions.
+// A generous allowance preserves such foods and small portions. Passing this
+// check is NOT verification of the nutrients/quantity against a food database.
+function hasPlausibleFoodEnergy(values: NutritionTotals): boolean {
+  const macroEnergy = values.protein * 4 + values.carbs * 4 + values.fats * 9
+  if (!Number.isFinite(macroEnergy)) return false
+  const tolerance = Math.max(15, Math.max(values.calories, macroEnergy) * 0.35)
+  return Math.abs(values.calories - macroEnergy) <= tolerance
+}
+
+// Calculate and validate the reported nutritional values (not their provenance).
 export function validateAndCalculateDiet(
   parsed: any,
   expectedMealCount: number,
@@ -150,6 +216,11 @@ export function validateAndCalculateDiet(
 
   // Calculate every meal from its foods
   parsed.meals.forEach((meal: any, mealIndex: number) => {
+    if (!meal || typeof meal !== "object" || Array.isArray(meal) ||
+        typeof meal.name !== "string" || !meal.name.trim()) {
+      errors.push(`Nome ou estrutura inválida na refeição ${mealIndex + 1}.`)
+      return
+    }
     if (!Array.isArray(meal.foods) || meal.foods.length === 0) {
       errors.push(
         `Refeição ${mealIndex + 1} não possui alimentos válidos.`
@@ -169,9 +240,7 @@ export function validateAndCalculateDiet(
         !food ||
         typeof food.name !== "string" ||
         !food.name.trim() ||
-        food.quantity === undefined ||
-        food.quantity === null ||
-        !String(food.quantity).trim()
+        !hasValidFoodQuantity(food.name, food.quantity)
       ) {
         errors.push(
           `Alimento inválido na refeição ${mealIndex + 1}, item ${foodIndex + 1}.`
@@ -195,6 +264,13 @@ export function validateAndCalculateDiet(
       if (invalidValues) {
         errors.push(
           `Valores nutricionais inválidos: ${food.name}, refeição ${mealIndex + 1}.`
+        )
+        return
+      }
+
+      if (!hasPlausibleFoodEnergy(foodValues)) {
+        errors.push(
+          `Energia incoerente com os macros informados: ${food.name}, refeição ${mealIndex + 1}.`
         )
         return
       }

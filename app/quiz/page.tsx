@@ -749,6 +749,9 @@ export default function QuizPage() {
       return false
     }
 
+    const session = auth.currentUser
+    if (!session || session.uid !== userId) return false
+
     try {
       // Salva quizData no Firestore (coleção users)
       const userDocRef = doc(db, "users", userId)
@@ -774,7 +777,6 @@ export default function QuizPage() {
           leadSource: "quiz_completion",
           completedAt: new Date().toISOString(),
           status: "quiz_completed",
-          hasPaid: false,
           imc: data.imc, // Agora vem do quizData
           imcClassification: data.imcClassification, // Agora vem do quizData
           primaryGoals: data.goal,
@@ -805,16 +807,19 @@ export default function QuizPage() {
         )
       }, 120000) // 120 segundos
 
-      const response = await fetch("/api/generate-plans-on-demand", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId: userId, // Only pass userId, API will fetch quiz data from Firestore
-        }),
-        signal: controller.signal,
-      })
-
-      clearTimeout(timeoutId)
+      const response = await (async () => {
+        try {
+          if (auth.currentUser?.uid !== session.uid) throw new Error("Sessão alterada")
+          return await fetch("/api/generate-plans-on-demand", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${await session.getIdToken()}` },
+            body: JSON.stringify({ userId: session.uid, scope: "both" }),
+            signal: controller.signal,
+          })
+        } finally {
+          clearTimeout(timeoutId)
+        }
+      })()
 
       if (response.ok) {
         const result = await response.json()

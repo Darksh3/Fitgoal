@@ -1,0 +1,230 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  getExerciseCountRange,
+  getMealCountByGoal,
+  parseNutritionNumber,
+  validateAndCalculateDiet,
+} from '../lib/plan-optimization-rules.ts'
+import {
+  dietPreferences, formattedNutrition, mealNutrition, nutritionNumber,
+  planNutrition, readNutrition, readUserCache, supplementQuantity,
+  visibleMealFoods, writeUserCache,
+} from '../lib/client-plan-view.ts'
+import { foodFromCatalog, verifiedFoodCatalog } from '../lib/verified-food-catalog.ts'
+
+// Synthetic fixtures for arithmetic/contract tests only, not nutritional
+// recommendations or real food composition values. No Firebase/OpenAI calls.
+const totals = { calories: 1000, protein: 50, carbs: 100, fats: 400 / 9 }
+const fixture = () => ({
+  meals: Array.from({ length: 4 }, (_, i) => ({
+    name: `Refeição ${i + 1}`,
+    totalCalories: 9999,
+    foods: [{ name: `Alimento sintético ${i + 1}`, quantity: '100g',
+      calories: 250, protein: 12.5, carbs: 25, fats: 100 / 9 }],
+  })),
+})
+const validate = plan => validateAndCalculateDiet(plan, 4, totals)
+
+test('soma valores dos alimentos e substitui apenas totalCalories da refeição', () => {
+  const plan = fixture()
+  plan.meals[0].foods[0].protein = '12,5'
+  const result = validate(plan)
+  assert.equal(result.isValid, true)
+  assert.deepEqual(result.totals, totals)
+  assert.deepEqual(plan.meals.map(m => m.totalCalories), [250, 250, 250, 250])
+  assert.equal(plan.meals[0].foods[0].quantity, '100g')
+  assert.equal(plan.meals[0].foods[0].protein, 12.5)
+})
+
+test('mantém tolerância diária original: ±2% e ±5g', () => {
+  for (const [key, limit] of [['calories', 20], ['protein', 5], ['carbs', 5], ['fats', 5]]) {
+    for (const sign of [-1, 1]) {
+      const plan = fixture()
+      plan.meals[0].foods[0][key] += limit * sign
+      assert.equal(validate(plan).isValid, true, `${key} ${sign * limit}`)
+      const rejected = fixture()
+      rejected.meals[0].foods[0][key] += (limit + 0.01) * sign
+      assert.equal(validate(rejected).isValid, false, `${key} ${sign * (limit + 0.01)}`)
+    }
+  }
+})
+
+for (const [name, mutate] of [
+  ['contagem incorreta', p => p.meals.pop()],
+  ['refeição nula', p => { p.meals[0] = null }],
+  ['refeição sem nome', p => { delete p.meals[0].name }],
+  ['nome em branco', p => { p.meals[0].name = ' ' }],
+  ['refeição vazia', p => { p.meals[0].foods = [] }],
+  ['alimento nulo', p => { p.meals[0].foods[0] = null }],
+  ['alimento sem nome', p => { delete p.meals[0].foods[0].name }],
+  ['macro negativo', p => { p.meals[0].foods[0].protein = -1 }],
+  ['sufixo inválido em valor nutricional', p => { p.meals[0].foods[0].protein = '12.5g' }],
+  ['macro ausente', p => { delete p.meals[0].foods[0].fats }],
+  ['calorias incoerentes compensadas entre alimentos', p => {
+    p.meals[0].foods[0].calories = 0
+    p.meals[1].foods[0].calories = 500
+  }],
+]) {
+  test(`rejeita ${name} sem exceção ou dieta fabricada`, () => {
+    const plan = fixture()
+    mutate(plan)
+    const result = validate(plan)
+    assert.equal(result.isValid, false)
+    assert.ok(result.errors.length > 0)
+  })
+}
+
+for (const quantity of [0, -100, '0g', '-100g', '−100g', '- 1 colher', 'sem quantidade',
+  '100 desconhecido', '1/0 xícara', '0/2 xícara', '', null, {}, 'à vontade']) {
+  test(`rejeita quantidade não mensurável: ${JSON.stringify(quantity)}`, () => {
+    const plan = fixture()
+    plan.meals[0].foods[0].quantity = quantity
+    assert.equal(validate(plan).isValid, false)
+  })
+}
+
+for (const quantity of [100, '100', '100g', '150 g (cozido)', '1,5 xícara',
+  '1/2 xícara', '1 1/2 xícara', '½ xícara', 'uma porção', 'meia xícara',
+  'aprox. 100 g', '2 colheres de sopa', '1 scoop', '1 c. de sopa', '1 unidade média']) {
+  test(`preserva quantidade válida: ${JSON.stringify(quantity)}`, () => {
+    const plan = fixture()
+    plan.meals[0].foods[0].quantity = quantity
+    assert.equal(validate(plan).isValid, true)
+    assert.equal(plan.meals[0].foods[0].quantity, quantity)
+  })
+}
+
+test('aceita contagem do alimento nomeado (ex: 2 ovos)', () => {
+  const plan = fixture()
+  Object.assign(plan.meals[0].foods[0], { name: 'Ovo cozido', quantity: '2 ovos' })
+  assert.equal(validate(plan).isValid, true)
+})
+
+test('preserva salada livre sem inferir nutrientes nem liberar porções de outros alimentos', () => {
+  const plan = fixture()
+  Object.assign(plan.meals[0].foods[0], { name: 'Salada de folhas', quantity: 'à vontade (sem tempero)' })
+  const foodBefore = structuredClone(plan.meals[0].foods[0])
+  assert.equal(validate(plan).isValid, true)
+  assert.deepEqual(plan.meals[0].foods[0], foodBefore)
+  delete plan.meals[0].foods[0].protein
+  assert.equal(validate(plan).isValid, false)
+})
+
+test('tolera diferença moderada por fibra/arredondamento sem modificar números', () => {
+  const plan = fixture()
+  plan.meals[0].foods[0].calories = 180
+  plan.meals[1].foods[0].calories = 320
+  assert.equal(validate(plan).isValid, true)
+  assert.equal(plan.meals[0].foods[0].calories, 180)
+  assert.equal(plan.meals[1].foods[0].calories, 320)
+})
+
+test('não certifica composição real: valor matematicamente coerente ainda precisa de fonte', () => {
+  const plan = fixture()
+  plan.meals[0].foods[0].name = 'Alimento propositalmente sem referência externa'
+  assert.equal(validate(plan).isValid, true)
+})
+
+test('o validador continua aceitando todos os 20 registros existentes do catálogo', () => {
+  for (const record of verifiedFoodCatalog) {
+    for (const grams of [1, 50, 60]) {
+      const food = foodFromCatalog(record, grams)
+      const actual = { calories: food.calories, protein: food.protein, carbs: food.carbs, fats: food.fats }
+      const result = validateAndCalculateDiet({ meals: [{ name: 'fixture', foods: [food] }] }, 1, actual)
+      assert.equal(result.isValid, true, `${record.id}, ${grams}g: ${result.errors.join('; ')}`)
+    }
+  }
+})
+
+test('conversão de tipos e finitude', () => {
+  assert.equal(parseNutritionNumber('4,5'), 4.5)
+  for (const value of ['4g', '', null, Infinity, NaN]) assert.equal(parseNutritionNumber(value), null)
+})
+
+for (const [duration, min, max] of [['15-30', 6, 6], ['30-45', 6, 7], ['45-60', 7, 8], ['60+', 8, 12]]) {
+  test(`mantém quantidade de exercícios para ${duration}`, () => {
+    const actual = getExerciseCountRange(duration)
+    assert.equal(actual.min, min)
+    assert.equal(actual.max, max)
+  })
+}
+
+for (const [goal, count] of [['ganhar-massa', 5], ['perder-peso', 4], [['ganhar-massa', 'perder-peso'], 5]]) {
+  test(`mantém configuração de refeições para ${JSON.stringify(goal)}`, () => {
+    const config = getMealCountByGoal(goal)
+    assert.equal(config.count, count)
+    assert.equal(config.names.length, count)
+    assert.ok(Math.abs(config.distribution.reduce((a, b) => a + b, 0) - 1) < 1e-10)
+  })
+}
+
+test('interface lê gordura antiga e atual, sem somar aliases duas vezes', () => {
+  const values = { calories: 100, protein: 10, carbs: 10, fat: 2 }
+  assert.equal(readNutrition(values).fats, 2)
+  assert.equal(readNutrition({ ...values, fats: 3 }).fats, 3)
+  assert.equal(readNutrition({ ...values, fats: 0 }).fats, 0)
+  assert.equal(supplementQuantity({ quantity: '30g', portion: 'dose' }), '30g')
+  assert.equal(supplementQuantity({ portion: 'dose' }), 'dose')
+})
+
+test('interface não exibe zero fabricado para nutrientes legados desconhecidos', () => {
+  const legacy = readNutrition('Alimento antigo: 120 kcal')
+  assert.equal(legacy.calories, 120)
+  assert.equal(legacy.protein, null)
+  assert.equal(legacy.carbs, null)
+  assert.equal(legacy.fats, null)
+  assert.equal(formattedNutrition(legacy).protein, 'Dados não disponíveis')
+  assert.equal(nutritionNumber('12,5 g'), 12.5)
+  assert.equal(nutritionNumber('-1'), null)
+  assert.equal(nutritionNumber('0g'), 0)
+})
+
+const viewFood = (name, calories = 100) => ({ name, calories, protein: 10, carbs: 10, fats: 2 })
+test('soma suplemento no resultado visível exatamente uma vez, para formatos antigos/novos', () => {
+  for (const supplement of [{ calories: 50, protein: 5, carbs: 3, fat: 1 }, { calories: 50, protein: 5, carbs: 3, fats: 1 }]) {
+    const plan = { meals: [{ foods: [viewFood('A')] }], supplements: [supplement] }
+    assert.deepEqual(planNutrition(plan), { calories: 150, protein: 15, carbs: 13, fats: 3 })
+    assert.deepEqual(planNutrition({ ...plan, supplements: [] }), { calories: 100, protein: 10, carbs: 10, fats: 2 })
+  }
+})
+
+test('foodIndex negativo indica remoção física já contabilizada, e o overlay mantém índice original', () => {
+  const meal = { foods: [viewFood('A'), viewFood('B', 200), viewFood('C', 300)] }
+  const removedFoods = [{ mealIndex: 0, foodIndex: -1, name: 'removido', calories: 100 }, { mealIndex: 0, foodIndex: 1, name: 'B', calories: 200 }]
+  assert.deepEqual(visibleMealFoods(meal.foods, 0, removedFoods).map(f => f.originalIndex), [0, 2])
+  const actual = mealNutrition(meal, 0, { removedFoods, addedFoods: [{ ...viewFood('D', 50), mealIndex: 0 }] })
+  assert.equal(actual.calories, 450)
+  assert.equal(actual.protein, 30)
+})
+
+test('overlay antigo com nome incompatível não apaga alimento substituído', () => {
+  const foods = [viewFood('Novo alimento')]
+  const stale = [{ mealIndex: 0, foodIndex: 0, name: 'Alimento antigo', calories: 100 }]
+  assert.equal(visibleMealFoods(foods, 0, stale).length, 1)
+})
+
+test('sem dieta disponível, todos os valores são desconhecidos, não metas presumidas', () => {
+  for (const plan of [null, undefined, { meals: [] }]) {
+    assert.deepEqual(planNutrition(plan), { calories: null, protein: null, carbs: null, fats: null })
+  }
+})
+
+test('cache antigo só é aceito no quiz com UID explícito igual, e cache novo é isolado', () => {
+  const map = new Map()
+  const storage = { getItem: key => map.get(key) || null, setItem: (key, value) => map.set(key, value) }
+  map.set('quizData', JSON.stringify({ uid: 'a', goal: 'fixture' }))
+  assert.deepEqual(readUserCache(storage, 'a', 'quizData'), { uid: 'a', goal: 'fixture' })
+  assert.equal(readUserCache(storage, 'b', 'quizData'), null)
+  map.set('dietPlan', JSON.stringify({ type: 'fixture-global' }))
+  assert.equal(readUserCache(storage, 'a', 'dietPlan'), null)
+  writeUserCache(storage, 'a', 'dietPlan', { type: 'fixture-scoped' })
+  assert.deepEqual(readUserCache(storage, 'a', 'dietPlan'), { type: 'fixture-scoped' })
+  assert.equal(readUserCache(storage, 'b', 'dietPlan'), null)
+})
+
+test('visualização das preferências usa campos de quiz e perfil sem misturar fontes', () => {
+  const quiz = { allergyDetails: 'fixture-A', diet: 'fixture-D', foodPreferences: { fruits: ['fixture'] }, letMadMusclesChoose: true, goal: ['fixture-G'] }
+  const result = dietPreferences(quiz, { allergyDetails: 'fixture-B', goal: 'fixture-legacy' })
+  assert.deepEqual(result, { allergies: 'fixture-A', dietType: 'fixture-D', foodPreferences: { fruits: ['fixture'] }, letMadMusclesChoose: true, goal: ['fixture-G'] })
+})
