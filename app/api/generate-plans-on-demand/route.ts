@@ -1645,13 +1645,14 @@ function calculateScientificCalories(data: any) {
   let tdee = tmb * activityMultiplier
 
   // ============================================
+  // ============================================
   // 3. AJUSTE METABÓLICO POR SOMATÓTIPO
   // ============================================
   let metabolicAdjustment = 1.0
-
+  
   if (bodyType.toLowerCase() === "ectomorfo") {
-    // Ectomorfo: +12-15% (metabolismo rápido)
-    metabolicAdjustment = isFemale ? 1.12 : 1.15
+    // Ectomorfo: +8% mulheres e +10% homens
+    metabolicAdjustment = isFemale ? 1.08 : 1.10
     console.log(
       `🔥 [ECTOMORFO ${isFemale ? "F" : "M"}] Ajuste metabólico: +${((metabolicAdjustment - 1) * 100).toFixed(0)}%`,
     )
