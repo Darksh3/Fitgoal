@@ -1517,7 +1517,26 @@ export async function POST(request: NextRequest) {
     if (error instanceof OptimizationError) {
       return NextResponse.json({ success: false, error: error.message, code: error.code }, { status: error.status })
     }
-    console.error("[OPTIMIZATION] Request failed:", error instanceof Error ? error.name : "Unknown")
+    const diagnostic = error as {
+  name?: string
+  constructor?: { name?: string }
+  status?: number
+  code?: string
+  type?: string
+  stack?: string
+}
+
+console.error("[OPTIMIZATION] Request failed:", {
+  name: diagnostic?.name,
+  errorClass: diagnostic?.constructor?.name,
+  status: diagnostic?.status,
+  code: diagnostic?.code,
+  type: diagnostic?.type,
+  stack: diagnostic?.stack
+    ?.split("\n")
+    .slice(1, 6)
+    .join("\n"),
+})
     return NextResponse.json({ success: false, error: "Não foi possível concluir a otimização. O plano não foi alterado." }, { status: 500 })
   }
 }
