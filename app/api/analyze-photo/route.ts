@@ -216,6 +216,8 @@ export async function POST(request: NextRequest) {
 - Quando o protocolo estiver adequado, explique por que
   ele deve ser mantido.
     
+    `
+
     console.log("[v0] API: Starting AI analysis")
 
     if (!process.env.OPENAI_API_KEY) {
