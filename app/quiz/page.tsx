@@ -828,70 +828,8 @@ export default function QuizPage() {
           statusText: response.statusText,
           error: errorData,
         })
-        console.warn("generateAndSavePlan: Falha na chamada da API, usando planos mock.")
-        // Fallback para planos mock se a API falhar, e salva-os diretamente aqui
-        const mockDietPlan = {
-          title: "Plano de Dieta Básico (Mock)",
-          calories: "2000 kcal",
-          protein: "150g",
-          carbs: "200g",
-          fats: "70g",
-          meals: [
-            { name: "Café da Manhã", time: "08:00", foods: ["Aveia com frutas e proteína"], calories: "400 kcal" },
-            {
-              name: "Almoço",
-              time: "13:00",
-              foods: ["Frango grelhado com arroz integral e legumes"],
-              calories: "600 kcal",
-            },
-            { name: "Jantar", time: "19:00", foods: ["Salmão com batata doce e salada"], calories: "500 kcal" },
-            { name: "Lanche 1", time: "10:30", foods: ["Iogurte grego com nuts"], calories: "200 kcal" },
-            { name: "Lanche 2", time: "16:00", foods: ["Frutas com pasta de amendoim"], calories: "300 kcal" },
-          ],
-        }
-        const mockWorkoutPlan = {
-          days: [
-            {
-              day: "Segunda",
-              title: "Treino de Peito e Tríceps (Mock)",
-              focus: "Força",
-              duration: "45-60 min",
-              exercises: [
-                {
-                  name: "Supino Reto",
-                  sets: "3",
-                  reps: "8-12",
-                  rest: "60s",
-                  description: "Deite-se no banco, segure a barra e empurre para cima.",
-                },
-              ],
-            },
-            {
-              day: "Terça",
-              title: "Cardio Leve (Mock)",
-              focus: "Resistência",
-              duration: "30 min",
-              exercises: [
-                {
-                  name: "Corrida na Esteira",
-                  sets: "1",
-                  reps: "30 min",
-                  rest: "0s",
-                  description: "Corra em ritmo moderado na esteira.",
-                },
-              ],
-            },
-          ],
-        }
-        await setDoc(
-          userDocRef,
-          { dietPlan: mockDietPlan, workoutPlan: mockWorkoutPlan, planGeneratedAt: new Date().toISOString() },
-          { merge: true },
-        )
-        console.log(
-          "generateAndSavePlan: Planos mock salvos no Firestore devido a falha da API para o usuário:",
-          userId,
-        )
+        console.warn("generateAndSavePlan: A geração falhou. Mantendo os planos existentes.")
+        return false
       }
       return true
     } catch (error) {
