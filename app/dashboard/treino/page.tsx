@@ -152,89 +152,21 @@ export default function TreinoPage() {
     return 5
   }
 
-  const detectAndCleanInconsistentData = async (data: any, currentUserEmail: string) => {
-    const hasInconsistentData =
-      (data.quizData?.email && data.quizData.email !== currentUserEmail) ||
-      (data.workoutPlan?.email && data.workoutPlan.email !== currentUserEmail) ||
-      (data.quizData?.name && data.quizData.name.toLowerCase().includes("nathalia")) ||
-      (data.workoutPlan?.name && data.workoutPlan.name.toLowerCase().includes("nathalia"))
-
-    if (hasInconsistentData) {
-      console.log("[TREINO] 🚨 INCONSISTENT DATA DETECTED!")
-      console.log("  Current user email:", currentUserEmail)
-      console.log("  Quiz data email:", data.quizData?.email)
-      console.log("  Quiz data name:", data.quizData?.name)
-      console.log("  Workout plan email:", data.workoutPlan?.email)
-      console.log("  Workout plan name:", data.workoutPlan?.name)
-
-      // Clear all local storage
-      localStorage.clear()
-      sessionStorage.clear()
-
-      // Force cleanup via API
-      try {
-        const cleanupResponse = await fetch("/api/cleanup-user", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: currentUserEmail }),
-        })
-
-        if (cleanupResponse.ok) {
-          console.log("[TREINO] ✅ Cleanup completed successfully")
-          // Force page reload to start fresh
-          window.location.reload()
-          return true
-        }
-      } catch (error) {
-        console.error("[TREINO] ❌ Cleanup failed:", error)
-      }
-    }
-
-    return false
-  }
-
-  const syncUserData = async (firestoreData: UserData) => {
+  // O documento consultado é identificado pelo UID autenticado. E-mail vazio
+  // (sessão anônima convertida em conta) não prova que os dados são de outra pessoa.
+  // Nunca acione uma exclusão no servidor apenas por uma comparação de e-mails/nomes.
+  const syncUserData = (firestoreData: UserData) => {
     if (typeof window === "undefined") return firestoreData
-
     try {
-      const localStorageData = localStorage.getItem("quizData")
-      if (localStorageData) {
-        const localQuizData = JSON.parse(localStorageData)
-        const firestoreQuizData = (firestoreData as any).quizData || firestoreData
-
-        // Check for discrepancies in training frequency
-        if (firestoreQuizData && localQuizData.trainingDaysPerWeek !== firestoreQuizData.trainingDaysPerWeek) {
-          console.log("[TREINO] Frequency mismatch detected:")
-          console.log("  localStorage:", localQuizData.trainingDaysPerWeek)
-          console.log("  Firestore:", firestoreQuizData.trainingDaysPerWeek)
-
-          // Update localStorage with Firestore data
-          const updatedLocalData = { ...localQuizData, ...firestoreQuizData }
-          localStorage.setItem("quizData", JSON.stringify(updatedLocalData))
-          console.log("[TREINO] localStorage updated with Firestore data")
-        }
-
-        // Check for name discrepancies
-        if (firestoreQuizData && localQuizData.name !== firestoreQuizData.name) {
-          console.log("[TREINO] Name mismatch detected:")
-          console.log("  localStorage:", localQuizData.name)
-          console.log("  Firestore:", firestoreQuizData.name)
-
-          const updatedLocalData = { ...localQuizData, ...firestoreQuizData }
-          localStorage.setItem("quizData", JSON.stringify(updatedLocalData))
-          console.log("[TREINO] Name synchronized from Firestore")
-        }
+      if (firestoreData.quizData) {
+        // Substitua o cache antigo; não misture campos de outra conta.
+        localStorage.setItem("quizData", JSON.stringify(firestoreData.quizData))
       } else {
-        const firestoreQuizData = (firestoreData as any).quizData
-        if (firestoreQuizData) {
-          console.log("[TREINO] Creating localStorage from Firestore data")
-          localStorage.setItem("quizData", JSON.stringify(firestoreQuizData))
-        }
+        localStorage.removeItem("quizData")
       }
     } catch (error) {
       console.error("[TREINO] Error syncing data:", error)
     }
-
     return firestoreData
   }
 
@@ -245,9 +177,6 @@ export default function TreinoPage() {
       setIsRegenerating(true)
       console.log("[DASHBOARD] Calling generate-plans-on-demand API...")
 
-      localStorage.clear()
-      sessionStorage.clear()
-
       const response = await fetch("/api/generate-plans-on-demand", {
         method: "POST",
         headers: {
@@ -257,18 +186,22 @@ export default function TreinoPage() {
           userId: user.uid,
           email: user.email,
           forceRegenerate: true,
-          cleanupFirst: true, // New parameter to force cleanup
         }),
       })
 
-      if (response.ok) {
-        console.log("[DASHBOARD] Plans generated successfully, refreshing user data...")
+      const result = await response.json().catch(() => null)
+      if (response.ok && result?.success) {
+        window.location.reload()
+      } else if (result?.plansStatus?.workout === "saved") {
+        alert("Seu treino foi gerado. A dieta ainda não passou pela validação.")
         window.location.reload()
       } else {
-        console.error("[DASHBOARD] Failed to generate plans:", response.status, response.statusText)
+        alert(result?.error || "Não foi possível gerar os planos agora. Tente novamente.")
+        console.error("[TREINO] Failed to generate plans:", response.status)
       }
     } catch (error) {
       console.error("[DASHBOARD] Erro ao gerar planos:", error)
+      alert("Não foi possível concluir a solicitação. Atualize a página antes de tentar novamente.")
     } finally {
       setIsRegenerating(false)
     }
@@ -581,23 +514,19 @@ export default function TreinoPage() {
 
           let data: UserData = {}
 
-          if (leadsDoc.exists()) {
-            data.quizData = leadsDoc.data()
-          }
+          const leadData = leadsDoc.exists() ? leadsDoc.data() : null
+          const storedData = userDoc.exists() ? userDoc.data() : null
+          // Prioridade para o mesmo documento utilizado pela geração e otimização.
+          data.quizData = storedData?.quizData || leadData?.quizData || leadData || undefined
 
-          if (userDoc.exists()) {
-            const userData = userDoc.data()
-            if (userData.workoutPlan) {
-              data.workoutPlan = userData.workoutPlan
-            }
+          const directPlan = storedData?.workoutPlan
+          const nestedPlan = storedData?.plans?.workoutPlan
+          if (Array.isArray(directPlan?.days) && directPlan.days.length) {
+            data.workoutPlan = directPlan
+          } else if (Array.isArray(nestedPlan?.days) && nestedPlan.days.length) {
+            data.workoutPlan = nestedPlan
           }
-
-          const needsCleanup = await detectAndCleanInconsistentData(data, user.email || "")
-          if (needsCleanup) {
-            return
-          }
-
-          data = await syncUserData(data)
+          data = syncUserData(data)
           setUserData(data)
 
           // Calculate and set training frequency
@@ -645,9 +574,15 @@ export default function TreinoPage() {
             <p className="text-gray-600 dark:text-gray-400 mb-6">
               Parece que você ainda não tem um plano de treino personalizado.
             </p>
-            <Button onClick={() => router.push("/quiz")} className="mt-4">
-              Fazer Quiz Gratuito
-            </Button>
+            {userData?.quizData ? (
+              <Button onClick={generatePlans} disabled={isRegenerating} className="mt-4">
+                {isRegenerating ? "Gerando planos..." : "Tentar gerar os planos novamente"}
+              </Button>
+            ) : (
+              <Button onClick={() => router.push("/quiz")} className="mt-4">
+                Fazer Quiz Gratuito
+              </Button>
+            )}
           </div>
         </div>
       </ProtectedRoute>
