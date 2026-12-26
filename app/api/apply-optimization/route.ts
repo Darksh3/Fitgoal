@@ -17,7 +17,13 @@ import { FOOD_CATALOG_VERSION, allowedFoodsForDiet, foodFromCatalog } from "@/li
 export const runtime = "nodejs"
 
 type Area = "dieta" | "treino"
-type Proposal = { supported: boolean; layout: unknown; partial?: boolean }
+type Proposal = { supported: boolean; layout: unknown; partial?: boolean; kind?: "syncDietMirror" }
+type DietMirror = {
+  source: "dietPlan" | "plans.dietPlan"
+  direct: any
+  nested: any
+}
+const DIET_MIRROR_VERSION = "diet-mirror-v4"
 type ApprovedTarget = {
   kind: "reviewedNutritionTarget"
   uid: string
@@ -202,11 +208,26 @@ function baseData(uid: string, userData: any, photo: any, area: Area) {
   const planKey = area === "dieta" ? "dietPlan" : "workoutPlan"
   const direct = userData[planKey]
   const nested = userData.plans?.[planKey]
-  if (direct && nested && !same(direct, nested)) {
+  const snapshot = photo.currentPlansSnapshot?.[planKey]
+  let plan = direct ?? nested
+  let dietMirror: DietMirror | null = null
+  if (area === "dieta" && !same(direct ?? null, nested ?? null)) {
+    // Select only a version actually used in this evaluation. Never prefer
+    // a copy because it happened to exist first, or because totals look close.
+    const directMatches = direct != null && snapshot != null && same(direct, snapshot)
+    const nestedMatches = nested != null && snapshot != null && same(nested, snapshot)
+    if (!directMatches && !nestedMatches) {
+      throw new OptimizationError("Nenhuma das duas versões da dieta corresponde à avaliação atual. Faça uma nova avaliação do plano correto.", 409, "STALE_ANALYSIS")
+    }
+    if (userData.plans != null && (typeof userData.plans !== "object" || Array.isArray(userData.plans))) {
+      throw new OptimizationError("A estrutura dos planos registrados precisa ser revisada antes da sincronização.", 409, "PLAN_MISMATCH")
+    }
+    plan = directMatches ? direct : nested
+    dietMirror = { source: directMatches ? "dietPlan" : "plans.dietPlan", direct: direct ?? null, nested: nested ?? null }
+  } else if (area === "treino" && direct && nested && !same(direct, nested)) {
     throw new OptimizationError("As versões do plano estão divergentes. Revise o plano antes de otimizar.", 409, "PLAN_MISMATCH")
   }
-  const plan = direct ?? nested
-  if (!plan || !photo.currentPlansSnapshot?.[planKey] || !same(plan, photo.currentPlansSnapshot[planKey])) {
+  if (!plan || !snapshot || !same(plan, snapshot)) {
     throw new OptimizationError("O plano mudou desde esta avaliação. Faça uma nova análise corporal.", 409, "STALE_ANALYSIS")
   }
   const q = userData.quizData ?? {}
@@ -240,7 +261,10 @@ function baseData(uid: string, userData: any, photo: any, area: Area) {
     ...(area === "dieta" ? { finalResults: userData.finalResults, scientificCalculations: userData.scientificCalculations } :
       { workoutProfile, trainingDays: q.trainingDays, trainingDaysPerWeek: q.trainingDaysPerWeek }),
   })
-  return { plan, q, profile, suggestions: suggestions as string[], revision, planKey }
+  // In a divergent case the selected copy must also reproduce the registered
+  // totals and targets, including supplementation. The preview never writes.
+  if (dietMirror) validatedDiet(plan, q, userData, photo)
+  return { plan, q, profile, suggestions: suggestions as string[], revision, planKey, dietMirror }
 }
 
 function numberOrReview(value: unknown): number {
@@ -311,7 +335,7 @@ function validatedDiet(plan: any, q: any, userData: any, photo: any) {
     return review("A dieta atual não passou pela validação original. Nenhuma alteração foi efetuada.")
   }
   const actual = validation.totals
-  if (nutrients.some(k => typeof f.actualMacros?.[k] !== "number" ||
+  if (nutrients.some(k => typeof f.actualMacros?.[k] !== "number" || !Number.isFinite(f.actualMacros[k]) ||
       Math.abs(Number((actual[k] + supplement[k]).toFixed(1)) - f.actualMacros[k]) > 0.0001)) {
     review("Os totais registrados divergem dos alimentos e suplementos do plano atual.")
   }
@@ -330,7 +354,46 @@ function selectedDietTargets(base: ReturnType<typeof baseData>, userData: any, p
 
 function previewRevision(base: ReturnType<typeof baseData>, photo: any, area: Area): string {
   return area === "dieta" ? digest({ base: base.revision, approvedTarget: photo.approvedNutritionTarget?.token ?? null,
-    catalogVersion: FOOD_CATALOG_VERSION }) : digest({ base: base.revision, workoutVersion: WORKOUT_OPTIMIZATION_VERSION })
+    catalogVersion: FOOD_CATALOG_VERSION, mirrorVersion: DIET_MIRROR_VERSION,
+    mirror: base.dietMirror ? { source: base.dietMirror.source,
+      direct: digest(base.dietMirror.direct), nested: digest(base.dietMirror.nested) } : null,
+  }) : digest({ base: base.revision, workoutVersion: WORKOUT_OPTIMIZATION_VERSION })
+}
+
+// Explain both copies explicitly, instead of silently deciding which one the
+// client intended to keep. The source must match the snapshot and actuals.
+function dietMirrorChanges(base: ReturnType<typeof baseData>, userData: any, photo: any): string[] {
+  const mirror = base.dietMirror
+  if (!mirror) return review("As versões da dieta já estão sincronizadas.")
+  const validation = validatedDiet(base.plan, base.q, userData, photo)
+  const other = mirror.source === "dietPlan" ? mirror.nested : mirror.direct
+  const otherLabel = mirror.source === "dietPlan" ? "plans.dietPlan" : "dietPlan"
+  let otherValid = false
+  if (other) {
+    try { validatedDiet(other, base.q, userData, photo); otherValid = true }
+    catch { /* Only for display: this copy could not be validated. */ }
+  }
+  const describe = (plan: any) => {
+    if (!plan) return "Versão ausente."
+    if (!Array.isArray(plan.meals)) return "Estrutura de refeições indisponível."
+    const meals = plan.meals.slice(0, 20).map((m: any, idx: number) => {
+      const foods = Array.isArray(m?.foods) ? m.foods.slice(0, 30).map((f: any) =>
+        typeof f === "string" ? f.slice(0, 200) : `${String(f?.name ?? "Alimento sem identificação").slice(0, 150)} (${String(f?.quantity ?? "quantidade não informada").slice(0, 80)})`) : []
+      return `${String(m?.name ?? "Refeição " + (idx + 1)).slice(0, 120)}: ${foods.join("; ")}`
+    })
+    const supplements = Array.isArray(plan.supplements) ? plan.supplements.slice(0, 10).map((f: any) =>
+      `${String(f?.name ?? "Suplemento").slice(0, 120)} (${String(f?.quantity ?? "quantidade não informada").slice(0, 80)})`).join("; ") : "não informado"
+    return meals.join("\n") + "\nSuplementação: " + (supplements || "nenhuma")
+  }
+  const actual = validation.f.actualMacros
+  const target = userData.scientificCalculations
+  return [
+    "O FitGoal encontrou duas cópias diferentes da dieta. Nesta etapa, nenhuma recomendação da IA será aplicada. Confirme apenas se deseja manter a versão usada na avaliação.",
+    `Versão a preservar: ${mirror.source} (corresponde à avaliação e passou pela validação nutricional).\n${describe(base.plan)}`,
+    `Totais registrados validados, incluindo suplementação quando indicada: ${actual.calories} kcal; P ${actual.protein}g; C ${actual.carbs}g; G ${actual.fats}g.\nMetas registradas: ${target.finalCalories} kcal; P ${target.protein}g; C ${target.carbs}g; G ${target.fats}g.`,
+    `Outra versão (${otherLabel}): ${other ? otherValid ? "também está dentro dos valores registrados, mas não é a mesma versão avaliada. Não há como determinar automaticamente qual é mais recente." : "não passou pela conferência com os totais e metas registrados." : "ausente."}\n${describe(other)}`,
+    "Após confirmar, as duas cópias terão o conteúdo da versão avaliada. As versões anteriores serão preservadas em um registro de recuperação. Calorias, metas, suplementos e treino não serão recalculados. Depois, solicite a adesão ao feedback novamente.",
+  ]
 }
 
 function dietItems(plan: any) {
@@ -950,6 +1013,7 @@ export async function POST(request: NextRequest) {
         const u = await transaction.get(adminDb.collection("users").doc(owner))
         const userData = u.data()
         const base = baseData(owner, userData, photo, "dieta")
+        if (base.dietMirror) throw new OptimizationError("Sincronize as duas versões da dieta antes de aprovar uma nova meta.", 409, "DIET_SYNC_REQUIRED")
         const original = validatedDiet(base.plan, base.q, userData, photo)
         mealTargetsFromReviewedTotal(body.target, original.supplement)
         // A professional supplies the new daily totals after individualized
@@ -976,6 +1040,13 @@ export async function POST(request: NextRequest) {
       const userData = u.data()
       const photo = p.data()
       const base = baseData(uid, userData, photo, area)
+      if (area === "dieta" && base.dietMirror) {
+        const changes = dietMirrorChanges(base, userData, photo)
+        const proposal: Proposal = { supported: true, layout: [], kind: "syncDietMirror" }
+        const proposalToken = seal({ uid, photoId, area, revision: previewRevision(base, photo, area),
+          expiresAt: Date.now() + 10 * 60 * 1000, proposal })
+        return NextResponse.json({ success: true, status: "preview", kind: "syncDietMirror", proposalToken, changes, partial: false })
+      }
       const proposal = await propose(area, base, userData, photo, uid, photoId)
       const result = area === "dieta"
         ? applyDietLayout(proposal.layout, base, userData, photo, uid, photoId)
@@ -1001,6 +1072,30 @@ export async function POST(request: NextRequest) {
         throw new OptimizationError("O plano mudou após a prévia. Solicite uma nova.", 409, "STALE_PREVIEW")
       }
       if (signed.expiresAt < Date.now()) throw new OptimizationError("A prévia expirou.", 409, "PREVIEW_EXPIRED")
+      if (signed.proposal.kind === "syncDietMirror") {
+        if (area !== "dieta" || !base.dietMirror) throw new OptimizationError("A sincronização não corresponde mais ao plano. Prepare uma nova prévia.", 409, "STALE_PREVIEW")
+        // Re-check all macros, profile and both copies in the transaction.
+        const mirror = base.dietMirror
+        validatedDiet(base.plan, base.q, userData, photo)
+        const repairId = digest({ uid, photoId, revision: signed.revision })
+        const backupRef = userRef.collection("dietMirrorRepairs").doc(repairId)
+        // The backup lives outside the user document to avoid duplicating the
+        // two full plans in an already large document.
+        transaction.set(backupRef, {
+          photoId, source: mirror.source, repairedAt: FieldValue.serverTimestamp(),
+          previousDietPlan: mirror.direct, previousNestedDietPlan: mirror.nested,
+          finalResults: userData.finalResults,
+        })
+        transaction.update(userRef, {
+          dietPlan: base.plan, "plans.dietPlan": base.plan,
+          lastDietMirrorRepair: { photoId, repairId, source: mirror.source, repairedAt: FieldValue.serverTimestamp() },
+          updatedAt: FieldValue.serverTimestamp(),
+        })
+        transaction.update(photoRef, { dietMirrorRepairedAt: FieldValue.serverTimestamp(), dietMirrorRepairId: repairId })
+        // Synchronization is NOT an optimization and does not consume the feedback.
+        return { syncOnly: true as const, dietPlan: base.plan, workoutPlan: userData.workoutPlan ?? userData.plans?.workoutPlan ?? null }
+      }
+      if (area === "dieta" && base.dietMirror) throw new OptimizationError("Sincronize a dieta antes de aplicar ajustes.", 409, "DIET_SYNC_REQUIRED")
       const result = area === "dieta"
         ? applyDietLayout(signed.proposal.layout, base, userData, photo, uid, photoId)
         : applyWorkoutLayout(signed.proposal.layout, base.plan, base.q)
@@ -1037,12 +1132,16 @@ export async function POST(request: NextRequest) {
         ...(result.reviewedTarget ? { "nutritionTargetRequest.status": "applied" } : {}),
       })
       return {
+        syncOnly: false as const,
         dietPlan: area === "dieta" ? result.candidate : previousPlans.dietPlan,
         workoutPlan: area === "treino" ? result.candidate : previousPlans.workoutPlan,
       }
     })
+    const { syncOnly, ...plans } = updatedPlans
+    if (syncOnly) return NextResponse.json({ success: true, status: "synced",
+      message: "Versões da dieta sincronizadas. Clique novamente em Aderir feedback à dieta para preparar as mudanças.", updatedPlans: plans })
     return NextResponse.json({ success: true, status: "applied",
-      message: "Alterações confirmadas e aplicadas ao plano.", updatedPlans })
+      message: "Alterações confirmadas e aplicadas ao plano.", updatedPlans: plans })
   } catch (error) {
     if (error instanceof OptimizationError) {
       return NextResponse.json({ success: false, error: error.message, code: error.code }, { status: error.status })
