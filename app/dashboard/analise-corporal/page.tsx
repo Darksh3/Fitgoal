@@ -25,6 +25,16 @@ import {
   X,
 } from "lucide-react"
 
+type OptimizationArea = "dieta" | "treino"
+
+type OptimizationPreview = {
+  photoId: string
+  area: OptimizationArea
+  proposalToken: string
+  changes: string[]
+  partial: boolean
+}
+
 interface ProgressPhoto {
   id: string
   userId: string
@@ -157,6 +167,9 @@ interface ProgressPhoto {
   batchAnalysis?: boolean
   batchPhotoCount?: number
   currentPlansSnapshot?: any
+  nutritionTargetRequest?: { status: "pending" | "approved" | "applied" }
+  optimizationApplied?: boolean
+  optimizationAppliedAreas?: Partial<Record<OptimizationArea, { appliedAt: string; partial?: boolean }>>
   comparison?: {
     evolucaoGeral: string
     melhorias: string[]
@@ -186,14 +199,13 @@ export default function AnaliseCorporalPage() {
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [isComparing, setIsComparing] = useState(false)
   const [quizData, setQuizData] = useState<any>(null)
-  const [isApplyingOptimization, setIsApplyingOptimization] = useState<string | null>(null)
-  const [optimizationSuccess, setOptimizationSuccess] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState("upload")
+  const [optimizationBusy, setOptimizationBusy] = useState<{ key: string; action: "preview" | "apply" | "review" } | null>(null)
+  const [optimizationPreview, setOptimizationPreview] = useState<OptimizationPreview | null>(null)
+  const [optimizationMessages, setOptimizationMessages] = useState<Record<string, string>>({})
+  const [localAppliedOptimizations, setLocalAppliedOptimizations] = useState<Record<string, boolean>>({})
+  const [localReviewRequests, setLocalReviewRequests] = useState<Record<string, boolean>>({})
 
-  const [dietOptimizationSuccess, setDietOptimizationSuccess] = useState<string | null>(null)
-  const [workoutOptimizationSuccess, setWorkoutOptimizationSuccess] = useState<string | null>(null)
-  const [isApplyingDiet, setIsApplyingDiet] = useState<string | null>(null)
-  const [isApplyingWorkout, setIsApplyingWorkout] = useState<string | null>(null)
 
   const [expandedAnalysis, setExpandedAnalysis] = useState<string | null>(null)
   const [currentAnalysis, setCurrentAnalysis] = useState<any>(null)
@@ -273,91 +285,175 @@ export default function AnaliseCorporalPage() {
     }
   }, [user])
 
-  const handleApplyOptimization = async (photoId: string, optimizations: any) => {
-    if (!user) return
-
-    setIsApplyingOptimization(photoId)
+  const requestOptimizationPreview = async (photoId: string, area: OptimizationArea) => {
+    if (!user || optimizationBusy) return
+    const key = `${photoId}:${area}`
+    setOptimizationBusy({ key, action: "preview" })
+    setOptimizationPreview(null)
+    setOptimizationMessages(previous => ({ ...previous, [key]: "" }))
     try {
+      const token = await user.getIdToken()
       const response = await fetch("/api/apply-optimization", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId: user.uid,
-          optimizations,
-          photoId,
-        }),
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action: "preview", photoId, area }),
       })
-
       const result = await response.json()
-      if (result.success) {
-        setOptimizationSuccess(photoId)
-        setTimeout(() => setOptimizationSuccess(null), 3000)
+      if (!response.ok || !result.success || result.status !== "preview" ||
+          typeof result.proposalToken !== "string" || !Array.isArray(result.changes)) {
+        throw new Error(result.error || "Não foi possível preparar a otimização.")
       }
+      setOptimizationPreview({ photoId, area, proposalToken: result.proposalToken,
+        changes: result.changes, partial: result.partial === true })
     } catch (error) {
-      console.error("Error applying optimization:", error)
+      setOptimizationMessages(previous => ({
+        ...previous, [key]: error instanceof Error ? error.message : "Não foi possível preparar a otimização.",
+      }))
     } finally {
-      setIsApplyingOptimization(null)
+      setOptimizationBusy(null)
     }
   }
 
-  const handleApplyDietOptimization = async (photoId: string, dietOptimization: any) => {
-    if (!user || !dietOptimization) return
-
-    setIsApplyingDiet(photoId)
+  const confirmOptimization = async (preview: OptimizationPreview) => {
+    if (!user || optimizationBusy) return
+    const key = `${preview.photoId}:${preview.area}`
+    setOptimizationBusy({ key, action: "apply" })
+    setOptimizationMessages(previous => ({ ...previous, [key]: "" }))
     try {
+      const token = await user.getIdToken()
       const response = await fetch("/api/apply-optimization", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId: user.uid,
-          optimizations: {
-            dieta: dietOptimization,
-            treino: { necessaria: false, mudancas: [], justificativa: "" },
-          },
-          photoId,
-        }),
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action: "apply", photoId: preview.photoId, area: preview.area,
+          proposalToken: preview.proposalToken }),
       })
-
       const result = await response.json()
-      if (result.success) {
-        setDietOptimizationSuccess(photoId)
-        setTimeout(() => setDietOptimizationSuccess(null), 3000)
+      if (!response.ok || !result.success || result.status !== "applied") {
+        throw new Error(result.error || "Não foi possível aplicar a otimização.")
       }
+      setLocalAppliedOptimizations(previous => ({ ...previous, [key]: true }))
+      setOptimizationPreview(null)
+      setOptimizationMessages(previous => ({ ...previous, [key]: "Alterações aplicadas ao plano com sucesso." }))
     } catch (error) {
-      console.error("Error applying diet optimization:", error)
+      setOptimizationPreview(null)
+      setOptimizationMessages(previous => ({
+        ...previous, [key]: error instanceof Error ? error.message : "Não foi possível aplicar a otimização.",
+      }))
     } finally {
-      setIsApplyingDiet(null)
+      setOptimizationBusy(null)
     }
   }
 
-  const handleApplyWorkoutOptimization = async (photoId: string, workoutOptimization: any) => {
-    if (!user || !workoutOptimization) return
-
-    setIsApplyingWorkout(photoId)
+  const requestNutritionReview = async (photoId: string) => {
+    if (!user || optimizationBusy) return
+    const key = `${photoId}:dieta`
+    setOptimizationBusy({ key, action: "review" })
+    setOptimizationPreview(null)
+    setOptimizationMessages(previous => ({ ...previous, [key]: "" }))
     try {
+      const token = await user.getIdToken()
       const response = await fetch("/api/apply-optimization", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId: user.uid,
-          optimizations: {
-            dieta: { necessaria: false, mudancas: [], justificativa: "" },
-            treino: workoutOptimization,
-          },
-          photoId,
-        }),
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action: "requestNutritionReview", photoId, area: "dieta" }),
       })
-
       const result = await response.json()
-      if (result.success) {
-        setWorkoutOptimizationSuccess(photoId)
-        setTimeout(() => setWorkoutOptimizationSuccess(null), 3000)
+      if (!response.ok || !result.success || result.status !== "review_requested") {
+        throw new Error(result.error || "Não foi possível registrar a solicitação.")
       }
+      setLocalReviewRequests(previous => ({ ...previous, [photoId]: true }))
+      setOptimizationMessages(previous => ({ ...previous, [key]: result.message }))
     } catch (error) {
-      console.error("Error applying workout optimization:", error)
+      setOptimizationMessages(previous => ({
+        ...previous, [key]: error instanceof Error ? error.message : "Não foi possível registrar a solicitação.",
+      }))
     } finally {
-      setIsApplyingWorkout(null)
+      setOptimizationBusy(null)
     }
+  }
+
+  const renderFeedbackOptimization = (photo: ProgressPhoto, area: OptimizationArea) => {
+    const key = `${photo.id}:${area}`
+    const applied = Boolean(photo.optimizationAppliedAreas?.[area] || localAppliedOptimizations[key])
+    const legacyApplied = photo.optimizationApplied && !photo.optimizationAppliedAreas
+    const preview = optimizationPreview?.photoId === photo.id && optimizationPreview?.area === area
+      ? optimizationPreview : null
+    const busy = optimizationBusy?.key === key
+    const message = optimizationMessages[key]
+    if (applied || legacyApplied) {
+      return (
+        <p className="text-sm font-medium text-green-700 dark:text-green-400 flex items-center gap-2 mt-3">
+          <CheckCircle className="h-4 w-4" />
+          {applied ? "Alterações aplicadas" : "Avaliação antiga já marcada como otimizada"}
+        </p>
+      )
+    }
+
+    return (
+      <div className="space-y-2 mt-3">
+        {!preview && (
+          <Button
+            size="sm"
+            onClick={() => requestOptimizationPreview(photo.id, area)}
+            disabled={Boolean(optimizationBusy)}
+            className={area === "dieta" ? "w-full bg-green-600 hover:bg-green-700 text-white" :
+              "w-full bg-blue-600 hover:bg-blue-700 text-white"}
+          >
+            {busy && optimizationBusy?.action === "preview" ? "Preparando alterações..." : area === "dieta" ?
+              "Aderir feedback à dieta" : "Aderir feedback ao treino"}
+          </Button>
+        )}
+        {preview && (
+          <div className="space-y-3 p-3 rounded-lg border bg-background text-foreground">
+            <p className="text-sm font-semibold">Prévia das alterações</p>
+            <p className="text-xs text-muted-foreground">
+              Somente as alterações abaixo serão aplicadas. As demais sugestões exigem nova análise ou revisão.
+              {preview.partial ? " Esta prévia contempla apenas parte do feedback." : ""}
+            </p>
+            <div className="space-y-2 max-h-64 overflow-y-auto">
+              {preview.changes.map((change, index) => (
+                <p key={index} className="text-sm whitespace-pre-wrap border-b pb-2 break-words">{change}</p>
+              ))}
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Button size="sm" variant="outline" className="flex-1"
+                disabled={Boolean(optimizationBusy)} onClick={() => setOptimizationPreview(null)}>
+                Cancelar
+              </Button>
+              <Button size="sm" className="flex-1" disabled={Boolean(optimizationBusy)}
+                onClick={() => confirmOptimization(preview)}>
+                {busy ? "Aplicando..." : "Confirmar alterações"}
+              </Button>
+            </div>
+          </div>
+        )}
+        {area === "dieta" && !preview && (
+          <div className="space-y-1">
+            {photo.nutritionTargetRequest?.status === "approved" ? (
+              <div className="space-y-2">
+                <p className="text-xs text-green-700 dark:text-green-400">
+                  Meta revisada disponível: prepare uma nova prévia antes de confirmar.
+                </p>
+                <Button variant="outline" size="sm" className="w-full"
+                  disabled={Boolean(optimizationBusy)} onClick={() => requestNutritionReview(photo.id)}>
+                  {busy && optimizationBusy?.action === "review" ? "Registrando..." : "Solicitar nova revisão"}
+                </Button>
+              </div>
+            ) : photo.nutritionTargetRequest?.status === "pending" || localReviewRequests[photo.id] ? (
+              <p className="text-xs text-muted-foreground">
+                Solicitação de revisão registrada, aguardando avaliação profissional.
+              </p>
+            ) : (
+              <Button variant="outline" size="sm" className="w-full"
+                disabled={Boolean(optimizationBusy)} onClick={() => requestNutritionReview(photo.id)}>
+                {busy && optimizationBusy?.action === "review" ? "Registrando..." : "Solicitar revisão das metas nutricionais"}
+              </Button>
+            )}
+          </div>
+        )}
+        {message && <p role="status" className="text-sm text-amber-700 dark:text-amber-300">{message}</p>}
+      </div>
+    )
   }
 
   const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -968,27 +1064,9 @@ export default function AnaliseCorporalPage() {
                                 ),
                               )}
                             </ul>
-                            <Button
-                              onClick={() =>
-                                handleApplyDietOptimization("current", currentAnalysis.otimizacoesSugeridas.dieta)
-                              }
-                              disabled={isApplyingDiet === "current"}
-                              className="w-full bg-yellow-600 hover:bg-yellow-700"
-                            >
-                              {isApplyingDiet === "current" ? (
-                                <>
-                                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
-                                  Aplicando...
-                                </>
-                              ) : dietOptimizationSuccess === "current" ? (
-                                <>
-                                  <CheckCircle className="h-4 w-4 mr-2" />
-                                  Aplicado com Sucesso!
-                                </>
-                              ) : (
-                                "Aderir Alterações na Minha Dieta"
-                              )}
-                            </Button>
+                            <p className="text-xs text-muted-foreground">
+                              Para aderir às sugestões, utilize uma avaliação em lote no histórico.
+                            </p>
                           </div>
                         )}
 
@@ -1005,27 +1083,9 @@ export default function AnaliseCorporalPage() {
                                 ),
                               )}
                             </ul>
-                            <Button
-                              onClick={() =>
-                                handleApplyWorkoutOptimization("current", currentAnalysis.otimizacoesSugeridas.treino)
-                              }
-                              disabled={isApplyingWorkout === "current"}
-                              className="w-full bg-red-600 hover:bg-red-700"
-                            >
-                              {isApplyingWorkout === "current" ? (
-                                <>
-                                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
-                                  Aplicando...
-                                </>
-                              ) : workoutOptimizationSuccess === "current" ? (
-                                <>
-                                  <CheckCircle className="h-4 w-4 mr-2" />
-                                  Aplicado com Sucesso!
-                                </>
-                              ) : (
-                                "Aderir Alterações no Meu Treino"
-                              )}
-                            </Button>
+                            <p className="text-xs text-muted-foreground">
+                              Para aderir às sugestões, utilize uma avaliação em lote no histórico.
+                            </p>
                           </div>
                         )}
                       </div>
@@ -1366,6 +1426,7 @@ export default function AnaliseCorporalPage() {
                                             </li>
                                           ))}
                                         </ul>
+                                        {renderFeedbackOptimization(photo, "treino")}
                                       </div>
                                     )}
 
@@ -1383,6 +1444,7 @@ export default function AnaliseCorporalPage() {
                                             </li>
                                           ))}
                                         </ul>
+                                        {renderFeedbackOptimization(photo, "dieta")}
                                       </div>
                                     )}
                                 </div>
