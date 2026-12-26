@@ -198,7 +198,7 @@ export async function POST(request: NextRequest) {
     Os campos booleanos devem indicar se existe necessidade
     fundamentada de revisão do plano, e não autorização
     para aplicar mudanças automaticamente.
-    `
+    
     DIRETRIZES DE QUALIDADE DO FEEDBACK:
 
 - Seja crítico, honesto, técnico e direto.
