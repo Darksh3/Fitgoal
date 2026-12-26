@@ -15,6 +15,7 @@ import {
 import { FOOD_CATALOG_VERSION, allowedFoodsForDiet, foodFromCatalog } from "@/lib/verified-food-catalog"
 
 export const runtime = "nodejs"
+export const maxDuration = 120
 
 type Area = "dieta" | "treino"
 type Proposal = { supported: boolean; layout: unknown; partial?: boolean; kind?: "syncDietMirror"; coverage?: WorkoutCoverage[] }
@@ -1097,7 +1098,7 @@ Para cada recommendation, retorne exatamente um registro com seu ID original; es
 JSON: {"reviews":[{"id":"r1","choices":[{"id":"c1","reason":"por que esta alteração atende especificamente à recomendação"}],"reason":"o que é possível e o que não é possível atender"}]}.
 Não escreva novos exercícios, operações, dias, séries ou IDs. Busque cobrir todas as partes aplicáveis de cada recomendação e todos os dias indicados, não apenas a primeira troca. Priorize substituições e redistribuição do volume quando a duração não permite adicionar. Reduzir peito/tríceps significa reduzir estímulo direto, não trocar supino por outro supino com as mesmas séries. Foco lateral/posterior não significa deltoide anterior. Core em mais dias significa utilizar dias já existentes, não aumentar frequência semanal. Não aumente volume ou séries + número de exercícios por dia. Mantenha a divisão, limites, grupos musculares presentes, descanso, repetições, equipamento e não duplique exercícios. Não prescreva aumento de carga nem diagnostique pela foto. Não invente alterações só para preencher a lista. Se não houver escolha pertinente, choices:[] e motivo claro. Descreva limites com honestidade.`
   if (!process.env.OPENAI_API_KEY) throw new OptimizationError("Serviço de IA indisponível.", 503, "AI_NOT_CONFIGURED")
-  const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 20_000, maxRetries: 0 })
+  const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 45_000, maxRetries: 0 })
   const ask = async (role: string, data: unknown): Promise<any> => {
     const response = await openai.chat.completions.create({
       model: "gpt-4o-mini", temperature: 0.1, max_tokens: 4500, response_format: { type: "json_object" },
@@ -1529,6 +1530,8 @@ export async function POST(request: NextRequest) {
 console.error("[OPTIMIZATION] Request failed:", {
   name: diagnostic?.name,
   errorClass: diagnostic?.constructor?.name,
+  sTimeout: error instanceof OpenAI.APIConnectionTimeoutError,
+  isConnectionError: error instanceof OpenAI.APIConnectionError,
   status: diagnostic?.status,
   code: diagnostic?.code,
   type: diagnostic?.type,
