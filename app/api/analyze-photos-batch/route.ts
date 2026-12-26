@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
         realTotalCalories += Number(supplement.calories) || 0
         realTotalProtein += Number(supplement.protein) || 0
         realTotalCarbs += Number(supplement.carbs) || 0
-        realTotalFats += Number(supplement.fat) || 0
+        realTotalFats += Number(supplement.fats) || 0
       })
     }
 
