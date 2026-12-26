@@ -33,6 +33,7 @@ type OptimizationPreview = {
   proposalToken: string
   changes: string[]
   partial: boolean
+  kind?: "syncDietMirror"
 }
 
 interface ProgressPhoto {
@@ -304,7 +305,8 @@ export default function AnaliseCorporalPage() {
         throw new Error(result.error || "Não foi possível preparar a otimização.")
       }
       setOptimizationPreview({ photoId, area, proposalToken: result.proposalToken,
-        changes: result.changes, partial: result.partial === true })
+        changes: result.changes, partial: result.partial === true,
+        kind: result.kind === "syncDietMirror" ? "syncDietMirror" : undefined })
     } catch (error) {
       setOptimizationMessages(previous => ({
         ...previous, [key]: error instanceof Error ? error.message : "Não foi possível preparar a otimização.",
@@ -328,12 +330,17 @@ export default function AnaliseCorporalPage() {
           proposalToken: preview.proposalToken }),
       })
       const result = await response.json()
-      if (!response.ok || !result.success || result.status !== "applied") {
+      const expectedStatus = preview.kind === "syncDietMirror" ? "synced" : "applied"
+      if (!response.ok || !result.success || result.status !== expectedStatus) {
         throw new Error(result.error || "Não foi possível aplicar a otimização.")
       }
-      setLocalAppliedOptimizations(previous => ({ ...previous, [key]: true }))
       setOptimizationPreview(null)
-      setOptimizationMessages(previous => ({ ...previous, [key]: "Alterações aplicadas ao plano com sucesso." }))
+      if (result.status === "synced") {
+        setOptimizationMessages(previous => ({ ...previous, [key]: result.message || "Dieta sincronizada. Clique novamente em Aderir feedback à dieta para preparar as mudanças." }))
+      } else {
+        setLocalAppliedOptimizations(previous => ({ ...previous, [key]: true }))
+        setOptimizationMessages(previous => ({ ...previous, [key]: "Alterações aplicadas ao plano com sucesso." }))
+      }
     } catch (error) {
       setOptimizationPreview(null)
       setOptimizationMessages(previous => ({
@@ -405,9 +412,11 @@ export default function AnaliseCorporalPage() {
         )}
         {preview && (
           <div className="space-y-3 p-3 rounded-lg border bg-background text-foreground">
-            <p className="text-sm font-semibold">Prévia das alterações</p>
+            <p className="text-sm font-semibold">{preview.kind === "syncDietMirror" ? "Sincronizar versões da dieta" : "Prévia das alterações"}</p>
             <p className="text-xs text-muted-foreground">
-              Somente as alterações abaixo serão aplicadas. As demais sugestões exigem nova análise ou revisão.
+              {preview.kind === "syncDietMirror"
+                ? "Confira as duas versões antes de confirmar qual será preservada. Esta etapa não adere ao feedback nem altera metas."
+                : "Somente as alterações abaixo serão aplicadas. As demais sugestões exigem nova análise ou revisão."}
               {preview.partial ? " Esta prévia contempla apenas parte do feedback." : ""}
             </p>
             <div className="space-y-2 max-h-64 overflow-y-auto">
@@ -422,7 +431,7 @@ export default function AnaliseCorporalPage() {
               </Button>
               <Button size="sm" className="flex-1" disabled={Boolean(optimizationBusy)}
                 onClick={() => confirmOptimization(preview)}>
-                {busy ? "Aplicando..." : "Confirmar alterações"}
+                {busy ? "Aplicando..." : preview.kind === "syncDietMirror" ? "Confirmar sincronização" : "Confirmar alterações"}
               </Button>
             </div>
           </div>
