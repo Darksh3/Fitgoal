@@ -337,6 +337,8 @@ export async function POST(request: NextRequest) {
       process.env.NEXT_PUBLIC_APP_URL ||
       ""
     
+    let plansReady = false
+    let plansStatus: { diet: string; workout: string } = { diet: "unknown", workout: "unknown" }
     if (appUrl) {
       const controller = new AbortController()
       const generationStartedAt = Date.now()
@@ -363,16 +365,19 @@ export async function POST(request: NextRequest) {
           }
         )
     
-        if (!response.ok) {
-          console.error(
-            "[TRIAL] Erro ao gerar planos:",
-            response.status,
-            await response.text()
-          )
+        const result = await response.json().catch(() => null)
+        plansReady = response.ok && result?.success === true && result?.plansReady === true
+        if (result?.plansStatus) {
+          plansStatus = {
+            diet: String(result.plansStatus.diet || "unknown"),
+            workout: String(result.plansStatus.workout || "unknown"),
+          }
+        }
+
+        if (!plansReady) {
+          console.warn("[TRIAL] Trial ativo, geração dos planos não concluída:", response.status, plansStatus)
         } else {
-          console.log(
-            "[TRIAL] Geração de planos concluída com sucesso."
-          )
+          console.log("[TRIAL] Geração dos dois planos confirmada.")
         }
       } catch (err) {
         if (controller.signal.aborted) {
@@ -394,6 +399,8 @@ export async function POST(request: NextRequest) {
         )
       }
     }
+    if (!appUrl) console.warn("[TRIAL] APP_URL ausente; geração não iniciada.")
+
     // ==========================================
     // 11. ENVIAR EMAIL DE BOAS-VINDAS
     // ==========================================
@@ -407,7 +414,7 @@ export async function POST(request: NextRequest) {
       from: "FitGoal <noreply@fitgoal.com.br>",
       replyTo: "suporte@fitgoal.com.br",
       to: cleanEmail,
-      subject: "Seu trial gratuito de 7 dias está pronto! 🎉",
+      subject: plansReady ? "Seu trial gratuito de 7 dias está pronto! 🎉" : "Seu trial gratuito de 7 dias foi ativado",
 
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #0f172a; color: #ffffff; padding: 40px; border-radius: 12px;">
@@ -427,7 +434,8 @@ export async function POST(request: NextRequest) {
             Seu <strong style="color: #84cc16;">
               trial gratuito de 7 dias
             </strong> foi ativado com sucesso!
-            Você tem acesso completo ao plano até
+            ${plansReady ? "Seus planos estão disponíveis." : "A geração dos planos não foi concluída. Acesse sua conta para verificar os planos disponíveis e tentar gerar novamente os que faltam."}
+            Seu trial é válido até
             <strong style="color: #84cc16;">
               ${expirationFormatted}
             </strong>.
@@ -490,7 +498,12 @@ export async function POST(request: NextRequest) {
     )
 
     return NextResponse.json({
-      success: true,
+      success: true, // Ativação da assinatura, não confirmação de geração dos planos.
+      plansReady,
+      plansStatus,
+      message: plansReady
+        ? "Trial ativado e planos gerados."
+        : "Trial ativado. Nem todos os planos foram confirmados; acesse a conta para verificar ou tentar novamente.",
       userId: firestoreDocId,
       isNewUser,
       expirationDate: trialExpiresAt.toISOString(),
