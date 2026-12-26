@@ -1,6 +1,6 @@
 import OpenAI from "openai"
 import { adminDb, admin } from "@/lib/firebaseAdmin"
-import { getExerciseCountRange, getMealCountByGoal, validateAndCalculateDiet, type NutritionTotals } from "@/lib/plan-optimization-rules"
+import { getExerciseCountRange, normalizeWorkoutTime, getMealCountByGoal, validateAndCalculateDiet, type NutritionTotals } from "@/lib/plan-optimization-rules"
 
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
@@ -336,8 +336,8 @@ function getSmartSets(
   if (experience === "avancado" && type === "compound") sets += 1
 
   // tempo disponível
-  if (workoutTime === "30min") sets -= 1
-  if (workoutTime === "mais-1h" && type === "compound") sets += 1
+  if (normalizeWorkoutTime(workoutTime) === "30min") sets -= 1
+  if (normalizeWorkoutTime(workoutTime) === "mais-1h" && type === "compound") sets += 1
 
   // ênfase (somente em compostos)
   if (isProblemArea && type === "compound") sets += 1
@@ -844,9 +844,9 @@ ${quizData.experience === "iniciante"
         }
 
 TEMPO DISPONÍVEL ${quizData.workoutTime?.toUpperCase()}:
-${quizData.workoutTime === "30min"
+${normalizeWorkoutTime(quizData.workoutTime) === "30min"
           ? "- AJUSTE: -1 série em todos (volume reduzido para treino rápido)"
-          : quizData.workoutTime === "mais-1h"
+          : normalizeWorkoutTime(quizData.workoutTime) === "mais-1h"
             ? "- AJUSTE: +1 série em compostos (mais volume para treino longo)"
             : "- AJUSTE: Manter séries base"
         }
