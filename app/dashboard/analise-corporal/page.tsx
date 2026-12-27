@@ -1278,7 +1278,7 @@ export default function AnaliseCorporalPage() {
                               {/* Pontos Fortes */}
                               {photo.analysis.pontosFortes && photo.analysis.pontosFortes.length > 0 && (
                                 <div className="space-y-2">
-                                  <h3 className="text-base font-semibold text-green-600">Pontos Fortes</h3>
+                                  <h3 className="text-base font-semibold text-green-600">Pontos Fortes do Físico</h3>
                                   <ul className="space-y-1">
                                     {photo.analysis.pontosFortes.map((ponto: string, idx: number) => (
                                       <li key={idx} className="flex items-start gap-2 text-sm">
@@ -1293,7 +1293,7 @@ export default function AnaliseCorporalPage() {
                               {/* Pontos a Melhorar */}
                               {photo.analysis.pontosAMelhorar && photo.analysis.pontosAMelhorar.length > 0 && (
                                 <div className="space-y-2">
-                                  <h3 className="text-base font-semibold text-orange-600">Pontos a Melhorar</h3>
+                                  <h3 className="text-base font-semibold text-orange-600">Pontos a Melhorar no Físico</h3>
                                   <ul className="space-y-1">
                                     {photo.analysis.pontosAMelhorar.map((ponto: string, idx: number) => (
                                       <li key={idx} className="flex items-start gap-2 text-sm">
@@ -1310,16 +1310,19 @@ export default function AnaliseCorporalPage() {
                                 <div className="space-y-2">
                                   <h3 className="text-base font-semibold">Composição Corporal</h3>
                                   <div className="bg-muted/50 dark:bg-gray-800 rounded-lg p-4 space-y-2 text-sm">
-                                    <div className="flex justify-between items-center">
-                                      <span className="font-medium">Gordura Corporal Estimada:</span>
-                                      <span className="font-bold">
-                                        {photo.analysis.composicaoCorporal.percentualGorduraEstimado}
+                                    <div className="space-y-1">
+                                      <span className="font-medium block">Gordura corporal — referência registrada:</span>
+                                      <span className="font-medium block">
+                                        {photo.analysis.composicaoCorporal.percentualGorduraEstimado?.includes("referência do quiz") ||
+                                          photo.analysis.composicaoCorporal.percentualGorduraEstimado === "Sem medida registrada"
+                                          ? photo.analysis.composicaoCorporal.percentualGorduraEstimado
+                                          : "Sem medida registrada nesta avaliação"}
                                       </span>
                                     </div>
                                     {photo.analysis.composicaoCorporal.massaMuscular && (
-                                      <div className="flex justify-between items-center">
-                                        <span className="font-medium">Massa Muscular:</span>
-                                        <span className="font-bold capitalize">
+                                      <div className="space-y-1">
+                                        <span className="font-medium block">Desenvolvimento muscular aparente:</span>
+                                        <span className="block leading-relaxed">
                                           {photo.analysis.composicaoCorporal.massaMuscular}
                                         </span>
                                       </div>

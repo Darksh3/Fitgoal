@@ -164,6 +164,17 @@ export function parseNutritionNumber(value: unknown): number | null {
   return null
 }
 
+// Stored replacement meals use strings with units, whereas generated plans
+// usually contain numbers. Only accept the correct unit for each field.
+export function parseFoodNutrition(value: unknown, key: keyof NutritionTotals): number | null {
+  const parsed = parseNutritionNumber(value)
+  if (parsed !== null) return parsed >= 0 ? parsed : null
+  if (typeof value !== "string") return null
+  const unit = key === "calories" ? "kcal" : "g"
+  const match = value.trim().match(new RegExp("^(\\d+(?:[.,]\\d+)?)\\s*" + unit + "$", "i"))
+  return match ? parseNutritionNumber(match[1]) : null
+}
+
 // The UI/Firestore contract permits quantities such as "150g", "1/2 xícara"
 // and "1 unidade média". Do not turn household measures into grams here:
 // that requires a food-specific, verified reference.
@@ -321,10 +332,10 @@ export function validateAndCalculateDiet(
       }
 
       const foodValues: NutritionTotals = {
-        calories: parseNutritionNumber(food.calories) ?? -1,
-        protein: parseNutritionNumber(food.protein) ?? -1,
-        carbs: parseNutritionNumber(food.carbs) ?? -1,
-        fats: parseNutritionNumber(food.fats) ?? -1,
+        calories: parseFoodNutrition(food.calories, "calories") ?? -1,
+        protein: parseFoodNutrition(food.protein, "protein") ?? -1,
+        carbs: parseFoodNutrition(food.carbs, "carbs") ?? -1,
+        fats: parseFoodNutrition(food.fats ?? food.fat, "fats") ?? -1,
       }
 
       const invalidValues = nutrientKeys.some(
@@ -333,7 +344,7 @@ export function validateAndCalculateDiet(
           foodValues[key] < 0
       )
 
-      if (invalidValues) {
+      if (invalidValues || (food.fat != null && parseFoodNutrition(food.fat, "fats") !== foodValues.fats)) {
         errors.push(
           `Valores nutricionais inválidos: ${food.name}, refeição ${mealIndex + 1}.`
         )

@@ -415,3 +415,86 @@ test("reviewed phase is persisted only on confirmation of a valid signed diet pr
   assert.equal(state.records.get("progressPhotos/p1").nutritionTargetRequest.status,"applied")
   assert.equal(activeReviewedPhase(saved),"cutting")
 })
+
+test("photo prompt reserves visual strengths/areas for the physique and uses the registered quiz reference, not AI percentage",async()=>{
+  reset({quizData:{...quizData,bodyFat:18}})
+  state.analysis={...analysis,composicaoCorporal:{percentualGorduraEstimado:"99%",massaMuscular:"Observação fictícia.",observacoes:"Observação fictícia."}}
+  const r=await analyze(req({userId:"u1",photos:[{photoType:"front",photoUrl:"https://example.invalid/test.png"}]}))
+  assert.equal(r.status,200,await r.clone().text())
+  assert.match(state.calls[0],/SOMENTE observações do físico/)
+  assert.equal((await r.json()).analysis.composicaoCorporal.percentualGorduraEstimado,"16–20% (referência do quiz, não medida)")
+})
+test("a saved edited meal with gram strings and outdated totals can be corrected only against the original registered target",async()=>{
+  const changed=structuredClone(dietPlan)
+  // Synthetic fixture: previous valid 2000, current 1920. Missing item and stale
+  // generation totals are explicit; the correction uses a source catalog ID.
+  changed.meals[1].foods[1]={...changed.meals[1].foods[1],calories:0,protein:"0g",carbs:"0g",fats:"0g"}
+  const resultFlags={...generated,valuesMatch:false,macrosMatch:false}
+  reset({dietPlan:changed,plans:{dietPlan:changed,workoutPlan},finalResults:resultFlags})
+  const u=state.records.get("users/u1"), p=state.records.get("progressPhotos/p1")
+  p.currentPlansSnapshot.realDietTotals=buildDietFeedbackAudit(u).realDietTotals
+  // No-op or changes that remain outside the original target still fail.
+  state.proposals=[ok(originalLayout),ok(originalLayout)]
+  const rejected=await preview()
+  assert.equal(rejected.status,422,await rejected.clone().text());assert.equal(state.calls.length,2)
+  assert.equal(state.writes.length,0)
+  assert.match(state.calls[0],/"editedPlanRepair":true/)
+  // Replacing the edited source with a catalogued item must restore the
+  // original target, not merely mark the historic totals as valid.
+  const {verifiedFoodCatalog,foodFromCatalog}=await load("catalog.mts")
+  const source=verifiedFoodCatalog.find(f=>f.name==="Peito de frango grelhado") || verifiedFoodCatalog.find(f=>/frango.*grelhado/i.test(f.name))
+  assert.ok(source)
+  state.proposals=[];state.calls=[]
+  state.proposals=[ctx=>{
+    assert.equal(ctx.editedPlanRepair,true)
+    let best=null
+    for(let grams=1;grams<=200;grams++){
+      try{
+        const f=foodFromCatalog(source,grams)
+        const total={calories:1920+f.calories,protein:80+f.protein,carbs:220+f.carbs,fats:80+f.fats}
+        if(Object.keys(numbers).every(k=>Math.abs(total[k]-numbers[k])<=numbers[k]*.05)) {best={foodId:source.id,grams};break}
+      }catch{}
+    }
+    assert.ok(best,"synthetic fixture requires compatible catalog source")
+    return ok([originalLayout[0],["m1f0",best],...originalLayout.slice(2)])
+  }]
+  const r=await preview();assert.equal(r.status,200,await r.clone().text())
+  const proposed=await r.json();assert.match(proposed.changes.join(" "),/dieta editada foi recalculada/)
+  assert.equal(state.writes.length,0)
+  const confirmed=await apply(proposed.proposalToken);assert.equal(confirmed.status,200,await confirmed.clone().text())
+  const saved=state.records.get("users/u1")
+  assert.equal(saved.finalResults.valuesMatch,true);assert.equal(saved.finalResults.macrosMatch,true)
+  assert.deepEqual(saved.scientificCalculations,scientificCalculations)
+  assert.deepEqual(saved.plans.dietPlan,saved.dietPlan)
+  assert.deepEqual(saved.workoutPlan,workoutPlan)
+})
+test("edited diet recovery does not accept a missing snapshot or invalid unit",async()=>{
+  for(const invalidUnit of [false,true]){
+    const changed=structuredClone(dietPlan)
+    changed.meals[1].foods[0].protein=invalidUnit?"5kcal":"5g"
+    changed.meals[1].foods[1]={...changed.meals[1].foods[1],calories:0,protein:"0g"}
+    reset({dietPlan:changed,plans:{dietPlan:changed,workoutPlan},finalResults:{...generated,valuesMatch:false,macrosMatch:false}})
+    if(invalidUnit) state.records.get("progressPhotos/p1").currentPlansSnapshot.realDietTotals=buildDietFeedbackAudit(state.records.get("users/u1")).realDietTotals
+    const r=await preview();assert.equal(r.status,422,await r.clone().text());assert.equal(state.calls.length,0);assert.equal(state.writes.length,0)
+  }
+})
+test("session-volume feedback cannot select exercise substitutions and reports real session totals",async()=>{
+  const workout={days:[{title:"Push",exercises:["Supino Reto","Desenvolvimento com Halteres","Flexão de Braços","Tríceps Polia","Elevação Lateral","Peck Deck","Tríceps Francês","Crucifixo com halteres"].map((name,i)=>({name,sets:[5,5,4,4,3,4,3,3][i],reps:"8-12",rest:"60s",description:"Execução controlada"}))}]}
+  const q={...quizData,trainingDays:1,equipment:"academia"}
+  const suggestion="Reduzir o número total de séries por sessão no Push de aproximadamente 31 para algo em torno de 25–28, diminuindo 1 série em alguns exercícios isoladores."
+  const a={...analysis,ajustes:{...analysis.ajustes,treino:{status:"ajuste necessário",sugestoes:[suggestion]}}}
+  reset({quizData:q,workoutPlan:workout,plans:{dietPlan,workoutPlan:workout}},{userQuizData:q,analysis:a})
+  state.proposals=[ctx=>{
+    assert.equal(ctx.recommendations[0].reduceSessionVolume,true)
+    assert.equal(ctx.options.replace.length,0)
+    assert.equal(ctx.options.add.length,0)
+    const selected=ctx.options.reduce.filter(row=>ctx.recommendations[0].primary.includes(row[0])).slice(0,3)
+    assert.equal(selected.length,3)
+    return {reviews:[{id:"r1",choices:selected.map(row=>({id:row[0],reason:"Redução de séries."})),reason:"Redução da sessão."}]}
+  },ctx=>({reviews:[{id:"r1",accepted:ctx.changes.map(c=>c.id),complete:true,reason:"Redução confirmada."}]})]
+  const r=await optimize(req({area:"treino",action:"preview",photoId:"p1"}));assert.equal(r.status,200,await r.clone().text())
+  const proposed=await r.json();assert.match(proposed.changes.join(" "),/Push: 31 → 28 séries/)
+  const confirmed=await optimize(req({area:"treino",action:"apply",photoId:"p1",proposalToken:proposed.proposalToken}))
+  assert.equal(confirmed.status,200,await confirmed.clone().text())
+  assert.deepEqual(state.records.get("users/u1").workoutPlan.days[0].exercises.map(e=>e.name),workout.days[0].exercises.map(e=>e.name))
+})

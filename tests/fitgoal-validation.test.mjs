@@ -83,7 +83,7 @@ for (const [name, mutate] of [
   ['alimento nulo', p => { p.meals[0].foods[0] = null }],
   ['alimento sem nome', p => { delete p.meals[0].foods[0].name }],
   ['macro negativo', p => { p.meals[0].foods[0].protein = -1 }],
-  ['sufixo inválido em valor nutricional', p => { p.meals[0].foods[0].protein = '12.5g' }],
+  ['sufixo inválido em valor nutricional', p => { p.meals[0].foods[0].protein = '12.5kcal' }],
   ['macro ausente', p => { delete p.meals[0].foods[0].fats }],
   ['calorias incoerentes compensadas entre alimentos', p => {
     p.meals[0].foods[0].calories = 0
@@ -271,4 +271,14 @@ test("peso de arroz é somado por refeição e nunca deduzido de medida caseira"
   const mixed = [{name: "taco-3", quantity: "180g"}, {name: "Arroz parboilizado cozido", quantity: "130g"}]
   assert.match(mealCompositionErrors({ name: "Almoço", foods: mixed })[0], /310g/)
   assert.deepEqual(mealCompositionErrors({ name: "Almoço", foods: [{name: "Farinha de arroz", quantity: "1 porção"}] }), [])
+})
+
+test('macros da refeição substituída aceitam unidades corretas sem alterar os valores', () => {
+  const plan=fixture(), original=structuredClone(plan)
+  for(const meal of plan.meals) for(const f of meal.foods) {
+    f.calories = f.calories+" kcal"
+    for(const k of ["protein","carbs","fats"]) f[k]=f[k]+"g"
+  }
+  assert.equal(validate(plan).isValid,true)
+  for(let i=0;i<plan.meals.length;i++) assert.deepEqual(plan.meals[i].foods,original.meals[i].foods)
 })

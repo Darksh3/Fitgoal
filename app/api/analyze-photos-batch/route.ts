@@ -228,7 +228,8 @@ Sua função é realizar uma auditoria individualizada,
 detalhada e técnica dos planos de treino e alimentação
 registrados para o usuário.
 
-Seu objetivo NÃO é simplesmente descrever as fotografias.
+Seu objetivo tem duas partes independentes: uma avaliação visual útil do físico
+e uma auditoria dos planos. Não substitua a avaliação visual pela auditoria.
 
 Sua principal responsabilidade é verificar se os planos
 atuais estão coerentes com as características individuais,
@@ -265,6 +266,19 @@ ETAPA 2 - ANÁLISE VISUAL
   nas fotografias recebidas.
 - Descreva proporções e diferenças visíveis com
   linguagem técnica, objetiva e respeitosa.
+- Analise as regiões visíveis (ombros, braços, peitoral, costas, tronco,
+  quadril e membros inferiores) pelos ângulos disponíveis. Identifique
+  características de desenvolvimento aparente e áreas de acompanhamento
+  pertinentes ao objetivo; não invente assimetria, fraqueza ou "defeitos".
+- Em pontosFortes e pontosAMelhorar escreva SOMENTE observações do físico
+  nas fotos atuais. Indique o ângulo ou região que fundamenta cada observação.
+  Não coloque rotina, dieta, volume de treino, ingestão hídrica ou qualidade
+  das fotos nessas listas. Se não houver evidência visual de um ponto, omita.
+  Reserve os comentários de treino e dieta para sobreTreino e sobreDieta.
+- Descreva qualitativamente a distribuição aparente de gordura e a
+  definição/volume muscular visual em composicaoCorporal.observacoes,
+  respeitando ângulos e roupas. A faixa escolhida no quiz é autodeclarada,
+  nunca uma medição ou confirmação pelas fotografias.
 - Considere as limitações de iluminação, postura,
   enquadramento, roupas e ângulo.
 - Não invente percentual de gordura, massa muscular,
@@ -434,9 +448,10 @@ REGRAS PARA PREENCHER O JSON:
 - Priorize a qualidade das observações.
 - Seja técnico, específico, crítico e respeitoso.
 - Não utilize motivação genérica.
-- No campo percentualGorduraEstimado, informe
-  "Não mensurável pelas fotografias" quando não
-  houver uma medição confiável disponível.
+- No campo percentualGorduraEstimado, retorne "Não mensurável pelas fotografias".
+  O servidor exibirá a referência autodeclarada do quiz quando disponível,
+  sem inventar percentual ou faixa a partir da aparência.
+- pontosFortes e pontosAMelhorar são exclusivamente do físico, não do plano.
 - No campo massaMuscular, descreva observações
   qualitativas, sem inventar classificações.
 - Nos campos sobreTreino e sobreDieta, justifique
@@ -584,6 +599,19 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
       const extracted = extractWorkoutFeedback(JSON.parse(cleanedText), workoutPlan)
       const { nutritionStrategy: rawStrategy, ...visibleAnalysis } = extracted.analysis
       analysis = visibleAnalysis
+      if (analysis.composicaoCorporal && typeof analysis.composicaoCorporal === "object" &&
+          "percentualGorduraEstimado" in analysis.composicaoCorporal) {
+        const reported = typeof quiz.bodyFat === "number" ? quiz.bodyFat :
+          typeof quiz.bodyFat === "string" && /^\d+$/.test(quiz.bodyFat.trim()) ? Number(quiz.bodyFat) : NaN
+        const bounds = [[5,10],[11,15],[16,20],[21,25],[26,30],[31,35],[36,39]]
+        const range = Number.isInteger(reported) && reported >= 5 && reported <= 45
+          ? bounds.find(([, max]) => reported <= max) : null
+        analysis.composicaoCorporal.percentualGorduraEstimado = range
+          ? `${range[0]}–${range[1]}% (referência do quiz, não medida)`
+          : Number.isInteger(reported) && reported >= 40 && reported <= 45
+            ? "40% ou mais (referência do quiz, não medida)"
+            : "Sem medida registrada"
+      }
       workoutFeedback = extracted.workoutFeedback
       nutritionStrategy = parseNutritionStrategy(rawStrategy)
       if (nutritionStrategy) {
