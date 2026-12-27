@@ -75,6 +75,21 @@ export function buildDietFeedbackAudit(userData: any, plan = selectDietForAudit(
   const differencesFromTarget = Object.fromEntries(nutrientKeys.map(k => [k,
     actual[k] === null || target[k] === null ? null : round(actual[k]! - target[k]!),
   ]))
+  // The model interprets the comparison, but does not perform the arithmetic.
+  const differencesFromTargetPercent = Object.fromEntries(nutrientKeys.map(k => [k,
+    actual[k] === null || target[k] === null || target[k]! <= 0 ? null : round(100 * (actual[k]! - target[k]!) / target[k]!),
+  ])) as ViewNutrition
+  const matchesFeedbackTargets = Object.fromEntries(nutrientKeys.map(k => [k,
+    actual[k] === null || target[k] === null ? null : withinNutritionTarget(actual[k]!, target[k]!, DIET_FEEDBACK_TOLERANCE),
+  ]))
+  const labels = {calories:"Calorias",protein:"Proteínas",carbs:"Carboidratos",fats:"Gorduras"}
+  const format = (value: number) => value.toLocaleString("pt-BR",{maximumFractionDigits:1})
+  const comparisonSummary = nutrientKeys.map(k => {
+    const a = actual[k], t = target[k], delta = differencesFromTargetPercent[k]
+    if (a === null || t === null) return `${labels[k]}: sem dados suficientes`
+    const unit = k === "calories" ? "kcal" : "g"
+    return `${labels[k]}: ${format(a)} de ${format(t)} ${unit}${delta === null ? "" : ` (${delta > 0 ? "+" : ""}${format(delta)}%)`}`
+  }).join("; ") + "."
   const complete = nutrientKeys.every(k => actual[k] !== null && Number.isFinite(actual[k])) && (actual.calories ?? 0) > 0
   return {
     // Only these effective foods, not the obsolete meal summaries, go to the AI.
@@ -84,7 +99,7 @@ export function buildDietFeedbackAudit(userData: any, plan = selectDietForAudit(
     foodTotals: rounded(foodTotals), supplementTotals: rounded(supplementTotals),
     supplementAccepted: accepts ?? null, supplementConflict,
     scientificTarget: target.calories, scientificTargets: target,
-    generationRecordedMacros: recorded, generationMatchesCurrent, matchesTargets, differencesFromTarget,
+    generationRecordedMacros: recorded, generationMatchesCurrent, matchesTargets, differencesFromTarget, differencesFromTargetPercent, matchesFeedbackTargets, comparisonSummary,
     targetTolerancePercent:tolerance*100, feedbackOptimizationTolerancePercent:DIET_FEEDBACK_TOLERANCE*100,
     hasActiveManualAdjustments: hasActiveDietOverlay(plan, userData?.manualDietAdjustments),
     generatedAt: f?.generatedAt ?? null,
@@ -211,7 +226,7 @@ ESTRATÉGIA NUTRICIONAL E OBJETIVO DE LONGO PRAZO:
 export const ACTIONABLE_FEEDBACK_GUIDANCE = `
 DIRETRIZES PARA AJUSTES APLICÁVEIS:
 - Priorize clareza, pertinência e ações concretas. Não use frases como "vale avaliar com um nutricionista/treinador" como substituto de uma proposta verificável. Quando uma revisão profissional for realmente necessária (por exemplo, informação clínica, alteração de meta nutricional individual ou dados insuficientes), explique uma vez, com motivo e dados que faltam. Não repita encaminhamentos em cada item.
-- Na dieta, use exclusivamente os totais recalculados em actualMacros e os totais de cada refeição. generationRecordedMacros e generationFlags descrevem somente o histórico da geração; nunca trate essa marcação como prova da dieta atual. Compare os quatro indicadores atuais com scientificTargets e informe diferenças conhecidas. Null significa desconhecido; não preencha com zero ou estimativa inventada. Se houver conflito de suplementos ou dados fora das metas, explique quais dados precisam ser conferidos antes da aplicação.
+- Na dieta, use exclusivamente os totais recalculados em actualMacros e os totais de cada refeição. generationRecordedMacros e generationFlags descrevem somente o histórico da geração; nunca trate essa marcação como prova da dieta atual. Compare os quatro indicadores atuais com scientificTargets. As diferenças absolutas e percentuais exatas já foram calculadas pelo servidor em differencesFromTarget e differencesFromTargetPercent; matchesTargets e matchesFeedbackTargets indicam as margens vigentes e de otimização, respectivamente. Nunca estime ou recalcule os percentuais, nem confunda gramas com porcentagem. A comparação numérica é exibida pelo aplicativo na análise em lote, portanto em sobreDieta explique o significado e prioridades qualitativas, sem repetir a tabela ou inventar percentuais. Ao indicar uma diferença numérica em uma sugestão, use exclusivamente o valor calculado para o nutriente correspondente. Null significa desconhecido; não preencha com zero ou estimativa inventada. Se houver conflito de suplementos ou dados fora das metas, explique quais dados precisam ser conferidos antes da aplicação.
 - Quando houver dados válidos e motivo para ajuste alimentar, indique a refeição de origem e destino (se pertinente), nome do alimento existente, alteração concreta de composição/porção ou alternativa de alimento compatível, e justifique seu efeito na distribuição, variedade ou praticidade. As quantidades propostas são sugestões sujeitas ao recálculo de composição e à validação no servidor, não números garantidos. Mantenha as metas diárias validadas, a suplementação registrada e o número de refeições; somente quando o formato em lote incluir nutritionStrategy, esse metadado separado pode propor uma redistribuição de metas de macros energeticamente neutra, baseada em informações não visuais. Não prescreva novas calorias, déficit/superávit ou doses de suplemento com base na foto. Nunca sugira restrições excessivas ou mudanças baseadas só na aparência.
 - Na otimização de dieta, a IA pode reformular todas as refeições, trocar alimentos e realocar energia e macros de forma coerente com as recomendações e as respostas do quiz, mantendo as metas diárias validadas e a estrutura de refeições. A otimização por feedback aceita até ±8% de cada meta diária válida, sem acumular diferenças em relação à dieta anterior; geração e substituição de refeição continuam com ±5%. Isso é uma margem de validação, não uma meta a perseguir ou autorização de alterar as metas. Analise a pertinência de todas as propostas antes de indicá-las; descreva o benefício concreto comparando o plano atual com a mudança, considere cada ângulo disponível apenas como observação qualitativa e use dados do quiz, rotina e evolução para fundamentar mudanças nutricionais. Não restrinja as mudanças a pequenas correções no cardápio original nem recomende trocas sem justificativa. Não confunda isso com o botão de substituir uma refeição, que preserva seus macros. Só sugira alimentos que respeitem as preferências e restrições informadas.
 - No treino, se o objetivo for reduzir o total de séries de uma sessão, a ação deve diminuir séries efetivamente; não troque exercícios por outros com o mesmo volume. Prefira indicar os isoladores existentes e as séries antes/depois, preservando os movimentos principais. Se mencionar uma faixa de séries por sessão, confira a soma após as mudanças. Para core, conte dias distintos, nunca dois exercícios no mesmo dia como duas sessões; não peça simultaneamente aumentar a frequência e evitar incluir em outros dias. Separe sugestões de redução de volume, inclusão, manutenção e progressão, em vez de misturá-las no mesmo item.

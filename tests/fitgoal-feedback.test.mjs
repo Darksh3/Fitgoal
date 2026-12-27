@@ -751,3 +751,73 @@ test("weight goal discussion is separately recorded without modifying the user g
   assert.match(state.calls[0],/meta de peso e o prazo/)
   assert.equal(validateRecompositionMacroTarget(parseNutritionStrategy(macroStrategy),qRecomp,{...scientificCalculations,targetSource:"recomposition-macro-adjustment"}),null)
 })
+
+// Reproduce the reported failure: the existing meal is already at capacity.
+// Split numeric fixture A into four independent portions with the same sum.
+function fullBreakfastFixture() {
+  const plan=structuredClone(dietPlan)
+  plan.meals[0].foods=[...Array.from({length:4},(_,i)=>food(`Base sintética ${i}`,105,1.25,13.75,5)),plan.meals[0].foods[1]]
+  reset({dietPlan:plan,plans:{dietPlan:plan,workoutPlan}})
+  return plan
+}
+test("a full breakfast is resized in place after an overflow, without a sixth item or another photo analysis",async()=>{
+  const original=fullBreakfastFixture()
+  const rejected={supported:true,edits:[{op:"add",mealIndex:0,foodId:"taco-410",grams:80}],partial:false}
+  state.proposals=[ctx=>{
+    assert.deepEqual(ctx.meals.map(m=>m.maxFoods),[5,6,5,6])
+    assert.equal(ctx.meals[0].currentFoodCount,5)
+    assert.equal(ctx.meals[0].freeSlots,0)
+    assert.deepEqual(ctx.meals[0].portionIds,["m0f0","m0f1","m0f2","m0f3","m0f4"])
+    return rejected
+  },ctx=>{
+    assert.match(ctx.previousValidationError,/Café da Manhã.*6 alimentos propostos; máximo 5/)
+    assert.equal(ctx.rejectedLayout[0].length,6)
+    return {supported:true,edits:[{op:"replace",portionId:"m0f4",foodId:"taco-410",grams:80}],partial:false}
+  }]
+  const response=await preview();assert.equal(response.status,200,await response.clone().text())
+  assert.equal(state.calls.length,2);assert.equal(state.auditCalls.length,1);assert.equal(state.writes.length,0)
+  assert.equal(state.auditCalls[0].after[0].foods.length,5)
+  const {proposalToken}=await response.json()
+  assert.equal((await apply(proposalToken)).status,200)
+  const saved=state.records.get("users/u1")
+  assert.equal(saved.dietPlan.meals[0].foods.length,5)
+  assert.equal(saved.dietPlan.meals[0].foods[4].catalogId,"taco-410")
+  assert.deepEqual(saved.dietPlan.meals[0].foods.slice(0,4),original.meals[0].foods.slice(0,4))
+  assert.deepEqual(saved.dietPlan.meals.slice(1),original.meals.slice(1))
+  assert.deepEqual(saved.scientificCalculations,scientificCalculations)
+  assert.deepEqual(saved.workoutPlan,workoutPlan)
+})
+test("portion edit move preserves the exact recorded food and is independently audited",async()=>{
+  reset()
+  state.proposals=[{supported:true,edits:[{op:"move",portionId:"m1f1",mealIndex:2}],partial:false}]
+  const r=await preview();assert.equal(r.status,200,await r.clone().text())
+  assert.equal(state.calls.length,1);assert.equal(state.auditCalls.length,1)
+  assert.equal((await apply((await r.json()).proposalToken)).status,200)
+  const saved=state.records.get("users/u1")
+  assert.deepEqual(saved.dietPlan.meals[2].foods.at(-1),dietPlan.meals[1].foods[1])
+  assert.deepEqual(saved.finalResults.actualMacros,numbers)
+})
+test("portion edits reject duplicate source changes and attempts to exceed meal capacity",async()=>{
+  for(const edits of [
+    [{op:"remove",portionId:"m0f4"},{op:"replace",portionId:"m0f4",foodId:"taco-410",grams:80}],
+    [{op:"move",portionId:"m0f4",mealIndex:10}],
+    [{op:"add",mealIndex:0,foodId:"taco-410",grams:80}],
+  ]) {
+    fullBreakfastFixture()
+    const proposal={supported:true,edits,partial:false}
+    state.proposals=[proposal,proposal]
+    const r=await preview();assert.equal(r.status,422,await r.clone().text())
+    assert.equal(state.auditCalls.length,0);assert.equal(state.writes.length,0)
+  }
+})
+test("photo audit calculates percentage differences and the separate feedback margin from recorded values",()=>{
+  const plan=structuredClone(dietPlan)
+  // Reproduce the arithmetic from the screenshot using an aggregate test fixture,
+  // not a nutritional recommendation or a proposed meal.
+  plan.meals=[{name:"Fixture",foods:[food("Totais de teste",2923.5,154.3,350.2,97.7)]}]
+  reset({dietPlan:plan,scientificCalculations:{...scientificCalculations,finalCalories:3111,protein:165,carbs:410,fats:90}})
+  const audit=buildDietFeedbackAudit(state.records.get("users/u1"))
+  assert.deepEqual(audit.differencesFromTargetPercent,{calories:-6,protein:-6.5,carbs:-14.6,fats:8.6})
+  assert.deepEqual(audit.matchesFeedbackTargets,{calories:true,protein:true,carbs:false,fats:false})
+  assert.match(audit.comparisonSummary,/Carboidratos: 350,2 de 410 g \(-14,6%\)/)
+})

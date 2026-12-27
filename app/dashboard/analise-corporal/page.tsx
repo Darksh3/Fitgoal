@@ -1351,6 +1351,11 @@ export default function AnaliseCorporalPage() {
                               {photo.analysis.sobreDieta && (
                                 <div className="space-y-2">
                                   <h3 className="text-base font-semibold">Sobre a Dieta</h3>
+                                  {typeof photo.currentPlansSnapshot?.nutritionalAudit?.comparisonSummary === "string" && (
+                                    <p className="text-sm font-medium text-muted-foreground dark:text-gray-300">
+                                      {photo.currentPlansSnapshot.nutritionalAudit.comparisonSummary}
+                                    </p>
+                                  )}
                                   <p className="text-sm text-muted-foreground dark:text-gray-400">
                                     {photo.analysis.sobreDieta}
                                   </p>
