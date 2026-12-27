@@ -9,6 +9,9 @@ import {
   getMealCountByGoal,
   validateAndCalculateDiet,
   withinNutritionTarget,
+  getMealFoodLimit,
+  mealCompositionErrors,
+  MEAL_COMPOSITION_GUIDANCE,
   parseNutritionNumber,
   optimizationExerciseCatalog,
   type NutritionTotals,
@@ -506,7 +509,7 @@ function applyDietLayout(layout: unknown, base: ReturnType<typeof baseData>, use
   if (!Array.isArray(layout) || layout.length !== mealCount) return review("A proposta alimentar está incompleta.")
   for (let i = 0; i < layout.length; i++) {
     const ids = layout[i]
-    if (!Array.isArray(ids) || !ids.length || ids.length > 4) return review("A proposta deve manter as refeições e o limite original de quatro alimentos.")
+    if (!Array.isArray(ids) || !ids.length || ids.length > getMealFoodLimit(candidate.meals[i].name)) return review("A proposta deve manter as refeições e os limites por tipo de refeição.")
     const newCatalogIds = new Set<string>()
     candidate.meals[i].foods = ids.map((entry: unknown) => {
       if (typeof entry === "string") {
@@ -527,6 +530,12 @@ function applyDietLayout(layout: unknown, base: ReturnType<typeof baseData>, use
       catch { return review("A quantidade proposta precisa ser revisada.") }
     })
     enforceExistingPortionLimits(candidate.meals[i].foods)
+    // Legacy meals are not invalidated solely for an unchanged large rice
+    // portion. A changed meal must respect the new composition policy.
+    if (!same(candidate.meals[i].foods, original.meals[i].foods)) {
+      const compositionErrors = mealCompositionErrors(candidate.meals[i])
+      if (compositionErrors.length) return review(compositionErrors.join(" "))
+    }
     // Keep the original meal distribution for ordinary substitutions. For a
     // professionally approved target, use the generator's original distribution.
     const previousMeal = sumFoods(original.meals[i].foods)
@@ -1771,7 +1780,7 @@ async function propose(area: Area, base: ReturnType<typeof baseData>, userData: 
       portions: dietItems(d.original), availableFoodsPer100g: autoCatalog(base.q),
       mealOnlyTarget: d.target, distribution: getMealCountByGoal(base.q.goal).distribution,
       targetReviewedByProfessional: Boolean(d.approval), suggestions: base.suggestions }
-    rules = 'Use IDs de porções já registradas (strings, cada ID no máximo uma vez) e/ou objetos {"foodId":"ID do catálogo","grams":100} com um peso inteiro adequado à porção. Pode adicionar, substituir, remover e mudar quantidades apenas por alimentos catálogo permitido. O código calcula os macros; não envie valores nutricionais. Mantenha a quantidade de refeições, o máximo de quatro alimentos por refeição, os limites do gerador (aveia até 60 g), suplementação e a meta fornecida; respeite preferências, praticidade e restrições. As metas não podem ser modificadas pela IA; use somente a meta aprovada fornecida. Distribua conforme os totais de refeições atuais, ou a distribuição informada se houver nova meta profissional aprovada. Se a proposta exigir mudança de meta sem aprovação, ou ingrediente não disponível, use supported:false ou partial:true apenas se uma parte justificável puder ser feita dentro das restrições. Layout: uma lista de listas de strings e/ou objetos foodId/grams, uma por refeição.'
+    rules = 'Use IDs de porções já registradas (strings, cada ID no máximo uma vez) e/ou objetos {"foodId":"ID do catálogo","grams":100} com um peso inteiro adequado à porção. Pode adicionar, substituir, remover e mudar quantidades apenas por alimentos catálogo permitido. O código calcula os macros; não envie valores nutricionais. Mantenha a quantidade de refeições, os limites de alimentos por tipo de refeição, os limites do gerador (aveia até 60 g), suplementação e a meta fornecida; respeite preferências, praticidade e restrições. As metas não podem ser modificadas pela IA; use somente a meta aprovada fornecida. Distribua conforme os totais de refeições atuais, ou a distribuição informada se houver nova meta profissional aprovada. Se a proposta exigir mudança de meta sem aprovação, ou ingrediente não disponível, use supported:false ou partial:true apenas se uma parte justificável puder ser feita dentro das restrições. Layout: uma lista de listas de strings e/ou objetos foodId/grams, uma por refeição.' + "\n" + MEAL_COMPOSITION_GUIDANCE
   } else {
     return proposeWorkout(base)
   }

@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebaseAdmin"
 import { requireUser } from "@/lib/require-user"
 import { foodNameKey, foodPreferenceContext, readAdjustmentMacros, validateAdjustmentFood, validateAdjustmentMeal } from "@/lib/food-adjustment-validation"
+import { MEAL_COMPOSITION_GUIDANCE, MAX_RICE_GRAMS_PER_MEAL, getMealFoodLimit } from "@/lib/plan-optimization-rules"
 import { generateText } from "ai"
 import { openai } from "@ai-sdk/openai"
 
@@ -79,6 +80,7 @@ REGRAS OBRIGATÓRIAS:
    - Se o alimento é uma mistura, retorne apenas o componente principal
 3. Prefira alimentos simples e individuais para fácil medição, informe quantidade real e valores proporcionais; não copie os macros alvo se o alimento não os tiver.
 4. RESTRIÇÕES: ${allergiesAndRestrictions.join(" | ")}
+5. Sugira algo que combine com os ingredientes já presentes e o horário; se for arroz, use peso pronto/cozido e não exceda ${MAX_RICE_GRAMS_PER_MEAL}g de arroz na refeição.
 
 Retorne JSON usando valores nutricionais reais estimados para a quantidade sugerida. Os nomes dos campos e tipos abaixo são o formato, não valores a copiar. Substitua todos os marcadores por valores JSON válidos:
 {
@@ -104,7 +106,8 @@ RESTRIÇÕES: ${allergiesAndRestrictions.join(" | ")}
 REGRAS OBRIGATÓRIAS:
 1. Cada alimento deve ser SIMPLES e INDIVIDUAL (nunca compostos como "iogurte com mel")
 2. Facilitar a medição - cada item deve ser mensurável separadamente
-3. Evite alimentos caros no Brasil. Use de 1 a 5 alimentos, conforme a necessidade da refeição, e informe quantidade real e nutrientes de cada um. Se não puder propor refeição equivalente, não invente dados.
+3. Evite alimentos caros no Brasil. Para esta refeição, use de 1 a ${getMealFoodLimit(mealContext)} alimentos, apenas os necessários. Informe quantidade real e nutrientes de cada um. Se não puder propor refeição equivalente, não invente dados.
+${MEAL_COMPOSITION_GUIDANCE}
 
 Retorne JSON com nova refeição equivalente. Informe os valores de cada alimento na quantidade proposta. Os campos ilustram tipos e não são valores a copiar. Substitua todos os marcadores por valores JSON válidos:
 {

@@ -6,6 +6,9 @@ import {
   parseNutritionNumber,
   validateAndCalculateDiet,
   withinNutritionTarget,
+  mealCompositionErrors,
+  explicitFoodWeightGrams,
+  getMealFoodLimit,
 } from '../lib/plan-optimization-rules.ts'
 import {
   dietPreferences, formattedNutrition, mealNutrition, nutritionNumber,
@@ -248,4 +251,24 @@ test('visualização das preferências usa campos de quiz e perfil sem misturar 
   const quiz = { allergyDetails: 'fixture-A', diet: 'fixture-D', foodPreferences: { fruits: ['fixture'] }, letMadMusclesChoose: true, goal: ['fixture-G'] }
   const result = dietPreferences(quiz, { allergyDetails: 'fixture-B', goal: 'fixture-legacy' })
   assert.deepEqual(result, { allergies: 'fixture-A', dietType: 'fixture-D', foodPreferences: { fruits: ['fixture'] }, letMadMusclesChoose: true, goal: ['fixture-G'] })
+})
+
+test("limites de itens são exclusivos do tipo de refeição", () => {
+  for (const [name, limit] of [["ALMOÇO", 6], ["Jantar", 6], ["Lanche da Manhã", 5], ["Ceia", 2]]) {
+    assert.equal(getMealFoodLimit(name), limit)
+    assert.deepEqual(mealCompositionErrors({ name, foods: Array.from({length: limit}, () => ({name: "Item"})) }), [])
+    assert.equal(mealCompositionErrors({ name, foods: Array.from({length: limit + 1}, () => ({name: "Item"})) }).length, 1)
+  }
+})
+test("peso de arroz é somado por refeição e nunca deduzido de medida caseira", () => {
+  for (const quantity of ["250g", "250 gramas", "0,25 kg", "1 porção (250g)", "250g (1 porção)"]) {
+    assert.equal(explicitFoodWeightGrams(quantity), 250)
+    assert.deepEqual(mealCompositionErrors({ name: "Almoço", foods: [{name: "Arroz branco cozido", quantity}] }), [])
+  }
+  for (const quantity of ["400g", "0,4kg", "1 xícara", "250g (400g)"]) {
+    assert.ok(mealCompositionErrors({ name: "Almoço", foods: [{name: "Arroz branco cozido", quantity}] }).length)
+  }
+  const mixed = [{name: "taco-3", quantity: "150g"}, {name: "Arroz parboilizado cozido", quantity: "120g"}]
+  assert.match(mealCompositionErrors({ name: "Almoço", foods: mixed })[0], /270g/)
+  assert.deepEqual(mealCompositionErrors({ name: "Almoço", foods: [{name: "Farinha de arroz", quantity: "1 porção"}] }), [])
 })

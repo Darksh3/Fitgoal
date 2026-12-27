@@ -1,6 +1,6 @@
 import { solveLinearProgram } from "@/lib/diet-linear-solver"
 import { allowedFoodsForDiet, foodFromCatalog, type CatalogFood } from "@/lib/verified-food-catalog"
-import { parseNutritionNumber, validateAndCalculateDiet, NUTRITION_TARGET_TOLERANCE, withinNutritionTarget, type NutritionTotals } from "@/lib/plan-optimization-rules"
+import { parseNutritionNumber, validateAndCalculateDiet, NUTRITION_TARGET_TOLERANCE, withinNutritionTarget, getMealFoodLimit, isRicePortion, explicitFoodWeightGrams, mealCompositionErrors, MAX_RICE_GRAMS_PER_MEAL, type NutritionTotals } from "@/lib/plan-optimization-rules"
 
 const keys = ["calories", "protein", "carbs", "fats"] as const
 const normalize = (value: unknown) => typeof value === "string"
@@ -86,7 +86,7 @@ ${rows}
 Não são uma lista obrigatória. Priorize a escolha do quiz e use referências verificadas para as principais fontes de energia e macros quando forem compatíveis com o perfil e o preparo desejado.
 Para cada alimento dessa tabela, prefira retornar o próprio ID em name (ex.: "taco-3" quando a preparação escolhida é essa); o servidor resolve para o nome legível. Também é aceito name exato da linha e catalogId igual ao ID da linha (campo opcional já usado nas referências). Use quantity com gramas inteiras da preparação comestível. Não use somente unidades, colheres ou xícaras para itens da tabela. O servidor recalcula os nutrientes a partir do peso real informado e pode ajustar porções dentro dos limites.
 Para alimentos fora da tabela, mantenha name e quantity específicos, não informe catalogId e use a composição real do alimento correspondente. Não associe ID de preparação/variedade diferente nem escolha itens da tabela apenas para fechar números.
-Mantenha as restrições, as preferências e até cinco itens por refeição (regra especial da ceia permanece).`
+Mantenha as restrições e preferências. Respeite a regra de composição das refeições (até seis itens apenas no almoço/jantar, cinco nos demais, dois na ceia).`
 
 }
 
@@ -125,7 +125,7 @@ export function balanceDietPortions(
   if (input.meals.some((meal: any, index: number) =>
     normalize(meal?.name) !== normalize(expectedNames[index]) ||
     !Array.isArray(meal?.foods) || !meal.foods.length ||
-    meal.foods.length > (normalize(expectedNames[index]) === "ceia" ? 2 : 5))) return unchanged
+    meal.foods.length > getMealFoodLimit(expectedNames[index]))) return unchanged
 
   const entries = new Map<string, CatalogFood>()
   const byId = new Map<string, CatalogFood>()
@@ -178,7 +178,7 @@ export function balanceDietPortions(
         portions.push({
           meal, index, entry, original, grams: original,
           min: fixed ? original : Math.max(1, Math.ceil(original * 0.4)),
-          max: fixed ? original : Math.min(maxGrams, Math.max(original, Math.floor(original * (entry.calories >= 300 ? 1.5 : 2))), 
+          max: fixed ? original : Math.min(maxGrams, isRicePortion(updated) ? MAX_RICE_GRAMS_PER_MEAL : maxGrams, Math.max(original, Math.floor(original * (entry.calories >= 300 ? 1.5 : 2))), 
             entry.fats >= 80 ? Math.max(original, 20) : entry.fats >= 40 ? Math.max(original, 40) : maxGrams),
           perGram: keys.map(key => entry[key] / 100),
         })
@@ -202,7 +202,23 @@ export function balanceDietPortions(
       .reduce((sum, p) => sum + p.original, 0)
     if (breadGrams > 70 || oatGrams > 60) return { ...base, errors: [`Refeição ${i + 1}: quantidade total de pão ou aveia acima do limite.`] }
   }
-  if (validateAndCalculateDiet(plan, expectedNames.length, targets, minimums).isValid) return base
+  const compositionErrors = plan.meals.flatMap((meal: any) => mealCompositionErrors(meal))
+  if (!compositionErrors.length && validateAndCalculateDiet(plan, expectedNames.length, targets, minimums).isValid) return base
+  // Non-catalog rice is fixed: count its real measured portion too, never
+  // permit a split between catalog and non-catalog names to bypass the cap.
+  const fixedRice = plan.meals.map((meal: any, i: number) => {
+    let grams = 0
+    for (const [index, food] of meal.foods.entries()) {
+      if (!isRicePortion(food) || portions.some(p => p.meal === i && p.index === index)) continue
+      const weight = explicitFoodWeightGrams(food.quantity)
+      if (weight === null) return Infinity
+      grams += weight
+    }
+    return grams
+  })
+  if (fixedRice.some((grams: number) => grams > MAX_RICE_GRAMS_PER_MEAL)) {
+    return { ...base, status: "infeasible", errors: compositionErrors }
+  }
 
   const target = keys.map(key => targets[key])
   const tolerances = target.map(value => value * NUTRITION_TARGET_TOLERANCE)
@@ -262,6 +278,16 @@ export function balanceDietPortions(
         add(row, room, Math.min(Math.max(0, room), indices.filter(j => portions[j].min < portions[j].max).length / 2))
       }
     }
+    // Sum rice across every recognized variety plus fixed external rice.
+    // Apply the cap in the solver and again to the actual rounded output.
+    for (let i = 0; i < expectedNames.length; i++) {
+      const indices = portions.map((p, j) => p.meal === i && isRicePortion(p.entry) ? j : -1).filter(j => j >= 0)
+      if (!indices.length) continue
+      const row = blank()
+      for (const j of indices) row[j] = 1
+      const room = MAX_RICE_GRAMS_PER_MEAL - fixedRice[i] - indices.reduce((sum, j) => sum + portions[j].min, 0)
+      add(row, room, Math.min(Math.max(0, room), indices.filter(j => portions[j].min < portions[j].max).length / 2))
+    }
     const objective = blank()
     for (let j = 0; j < n; j++) objective[n + j] = -1 / portions[j].original
     const solution = solveLinearProgram(a, b, objective)
@@ -292,7 +318,7 @@ export function balanceDietPortions(
     }
     if (grams) break
   }
-  if (!grams) return { ...base, status: "infeasible" }
+  if (!grams) return { ...base, status: "infeasible", ...(compositionErrors.length ? { errors: compositionErrors } : {}) }
   portions.forEach((p, j) => { p.grams = grams![j] })
   const adjusted = structuredClone(plan)
   const changedMeals = new Set<number>()
@@ -315,6 +341,6 @@ export function balanceDietPortions(
         ? { ...alternative, notes: "Equivalência nutricional a revisar após ajuste das porções." } : alternative)
     }
   }
-  if (!validateAndCalculateDiet(adjusted, expectedNames.length, targets, minimums).isValid) return { ...base, status: "infeasible" }
+  if (adjusted.meals.some((meal: any) => mealCompositionErrors(meal).length) || !validateAndCalculateDiet(adjusted, expectedNames.length, targets, minimums).isValid) return { ...base, status: "infeasible", ...(compositionErrors.length ? { errors: compositionErrors } : {}) }
   return { plan: adjusted, matched: portions.length, adjusted: changed, status: "balanced", diagnostics }
 }

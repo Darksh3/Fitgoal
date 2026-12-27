@@ -65,6 +65,68 @@ export function getMealCountByGoal(goal: string | string[]) {
   }
 }
 
+
+// Practical composition rules for newly generated/modified meals, independent
+// of the mathematical validator (which must still read historical plans).
+export const MAX_RICE_GRAMS_PER_MEAL = 250
+export const normalizeMealName = (value: unknown): string => typeof value === "string"
+  ? value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().replace(/\s+/g, " ")
+  : ""
+
+export function getMealFoodLimit(name: unknown): number {
+  const normalized = normalizeMealName(name)
+  return normalized === "ceia" ? 2 : ["almoco", "jantar"].includes(normalized) ? 6 : 5
+}
+
+// Rice as a served dish, not rice flour, rice milk, crackers, etc. Explicit
+// catalog IDs are checked too, including when the AI returns the ID as name.
+export function isRicePortion(food: any): boolean {
+  const name = normalizeMealName(food?.name)
+  const id = normalizeMealName(food?.catalogId)
+  return ["taco-1", "taco-3"].includes(name) || ["taco-1", "taco-3"].includes(id) ||
+    /^arroz(?:\b|$)/.test(name) && !/^arroz\s+(?:em flocos|em po|doce|inflado|para pipoca)\b/.test(name)
+}
+
+// Do not guess the weight of a spoon, cup or serving. Accept a single
+// explicit weight, optionally combined with a household measurement.
+export function explicitFoodWeightGrams(quantity: unknown): number | null {
+  if (typeof quantity !== "string") return null
+  const text = normalizeMealName(quantity)
+  const measured = /^(\d+(?:[.,]\d+)?)\s*(g|gr|gramas?|kg|quilogramas?)$/
+  const match = text.match(measured)
+  const pair = match ? null : text.match(/^([^()]+)\s*\(([^()]+)\)$/)
+  const candidates = match ? [match] : pair ? [pair[1].trim().match(measured), pair[2].trim().match(measured)].filter(Boolean) : []
+  if (candidates.length !== 1) return null
+  const m = candidates[0]!
+  const grams = Number(m[1].replace(",", ".")) * (/^(kg|quilo)/.test(m[2]) ? 1000 : 1)
+  return Number.isFinite(grams) && grams > 0 ? grams : null
+}
+
+export function mealCompositionErrors(meal: any, name: unknown = meal?.name): string[] {
+  if (!Array.isArray(meal?.foods)) return []
+  const label = String(name || "Refeição")
+  const errors: string[] = []
+  const limit = getMealFoodLimit(name)
+  if (meal.foods.length > limit) errors.push(`${label}: no máximo ${limit} alimentos.`)
+  let riceGrams = 0
+  for (const food of meal.foods) {
+    if (!isRicePortion(food)) continue
+    const grams = explicitFoodWeightGrams(food.quantity)
+    if (grams === null) errors.push(`${label}: informe o peso explícito em gramas do arroz pronto para consumo.`)
+    else riceGrams += grams
+  }
+  if (riceGrams > MAX_RICE_GRAMS_PER_MEAL) {
+    errors.push(`${label}: arroz total de ${Number(riceGrams.toFixed(1))}g excede ${MAX_RICE_GRAMS_PER_MEAL}g por refeição. Redistribua as porções e escolha acompanhamentos compatíveis.`)
+  }
+  return errors
+}
+
+export const MEAL_COMPOSITION_GUIDANCE = `COMPOSIÇÃO E ADERÊNCIA:
+- De 1 a 5 alimentos por refeição; somente Almoço e Jantar podem ter até 6 se necessário. Ceia, quando prevista, permanece com no máximo 2. Não force seis itens nem acrescente alimentos só para atingir um número.
+- Almoço e Jantar: monte um prato brasileiro coerente, apetitoso e prático, que possa ser servido junto ou em marmita. Combine uma fonte de proteína compatível com o quiz, uma base de carboidrato, legumes/verduras e acompanhamentos que harmonizem. Ex.: arroz, feijão, frango e legumes; ou carne/feijão, mandioca cozida e salada, se compatíveis com o perfil. Uma sexta opção pode ser um acompanhamento complementar, não um alimento aleatório, sobremesa, shake ou lanche desconectado do prato.
+- Arroz: informe o peso pronto/cozido e limite a soma de todas as porções de arroz da refeição a ${MAX_RICE_GRAMS_PER_MEAL}g, inclusive se houver variedades diferentes. Priorize porções moderadas e fáceis de medir (múltiplos de 5 ou 10g quando viáveis; preserve a precisão real dos nutrientes). Não substitua uma porção exagerada por outra igualmente volumosa de batata, mandioca ou massa; redistribua entre refeições ou use opções compatíveis com as preferências.
+- Varie fontes e preparos ao longo do dia sem contrariar preferências, alergias, restrições, acessibilidade e rotina. Não force a troca de um alimento preferido sem justificativa. Sempre recalcule os nutrientes reais das quantidades e mantenha as metas/tolerâncias existentes.`
+
 export type NutritionTotals = {
   calories: number
   protein: number

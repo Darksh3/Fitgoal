@@ -1,4 +1,4 @@
-import { validateAndCalculateDiet, type NutritionTotals } from "@/lib/plan-optimization-rules"
+import { validateAndCalculateDiet, getMealFoodLimit, mealCompositionErrors, type NutritionTotals } from "@/lib/plan-optimization-rules"
 
 // The adjustment APIs historically return macro strings with units. Validate
 // those values WITHOUT changing quantities, inventing nutrients or force-fitting
@@ -37,7 +37,7 @@ export function validateAdjustmentFood(food: any) {
   if (!values) return null
   const checkedFood = { name: food.name.trim(), quantity: food.quantity, ...values }
   const validation = validateAndCalculateDiet({ meals: [{ name: "Refeição", foods: [checkedFood] }] }, 1, values)
-  if (!validation.isValid || !validation.totals || validation.errors.length) return null
+  if (!validation.isValid || !validation.totals || validation.errors.length || mealCompositionErrors({ foods: [checkedFood] }).length) return null
   // Preserve the adjustment API's number / "g" field types.
   return {
     name: checkedFood.name,
@@ -51,9 +51,10 @@ export function validateAdjustmentFood(food: any) {
 }
 
 export function validateAdjustmentMeal(meal: any, mealContext: string) {
-  if (!Array.isArray(meal?.foods) || meal.foods.length === 0 || meal.foods.length > 5) return null
+  if (!Array.isArray(meal?.foods) || meal.foods.length === 0 || meal.foods.length > getMealFoodLimit(mealContext)) return null
   const foods = meal.foods.map(validateAdjustmentFood)
   if (foods.some((food: unknown) => !food) || new Set(foods.map((food: any) => foodNameKey(food.name))).size !== foods.length) return null
+  if (mealCompositionErrors({ name: mealContext, foods }).length) return null
   const values = foods.map(readAdjustmentMacros) as NutritionTotals[]
   const sum = (key: keyof NutritionTotals) => values.reduce((total, value) => total + value[key], 0)
   return {
