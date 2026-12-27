@@ -1,9 +1,9 @@
 // Synthetic test doubles; never contact external services.
 export const state = {
-  data: {}, writes: [], prompts: [], models: [], invalidDiet: false, invalidWorkout: false, mutateBeforeCommit: false, throwModel: false, adjustmentResponse:null, adjustmentLogs:[],
+  data: {}, writes: [], prompts: [], models: [], invalidDiet: false, foodCounts: null, invalidWorkout: false, mutateBeforeCommit: false, throwModel: false, adjustmentResponse:null, adjustmentLogs:[],
 }
 export function reset(data = {}, options={}) {
-  Object.assign(state, {data: structuredClone(data), writes: [], prompts: [], models: [], invalidDiet:false, invalidWorkout:false, mutateBeforeCommit:false, throwModel:false, adjustmentResponse:null, adjustmentLogs:[]}, options)
+  Object.assign(state, {data: structuredClone(data), writes: [], prompts: [], models: [], invalidDiet:false, foodCounts:null, invalidWorkout:false, mutateBeforeCommit:false, throwModel:false, adjustmentResponse:null, adjustmentLogs:[]}, options)
 }
 export const auth = { async verifyIdToken(token, revocation) {
   if (token !== "test-user") throw new Error("invalid token")
@@ -51,7 +51,10 @@ export default class OpenAI {
   if(!m) throw new Error("could not parse targets")
   const count=isGoal?5:+p.match(/REFEIÇÕES \((\d+)\):/)[1]
   const [,calories,protein,carbs,fats]=m.map(Number)
-  return modelResult({meals:Array.from({length:count},(_,i)=>({name:"Refeição "+(i+1),time:"12:00",foods:[{name:"Alimento sintético",quantity:"100g",calories:calories/count,protein:protein/count,carbs:carbs/count,[isGoal?"fat":"fats"]:fats/count}]}))})
+  return modelResult({meals:Array.from({length:count},(_,i)=>{
+   const foodCount=state.foodCounts?.[i] ?? 1
+   return {name:"Refeição "+(i+1),time:"12:00",foods:Array.from({length:foodCount},(_,j)=>({name:"Alimento sintético "+(j+1),quantity:"100g",calories:calories/count/foodCount,protein:protein/count/foodCount,carbs:carbs/count/foodCount,[isGoal?"fat":"fats"]:fats/count/foodCount}))}
+  })})
  } } }
 }
 

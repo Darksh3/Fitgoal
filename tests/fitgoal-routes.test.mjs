@@ -118,6 +118,26 @@ await run("meal replacement derives meal totals from foods rather than trusting 
   assert.equal(newMeal.totalCalories, syntheticFood.calories)
   assert.equal(newMeal.totalProtein, syntheticFood.protein)
 })
+await run("diet generation and goal update allow variable food counts up to five, reject six", async () => {
+  for (const [route, body] of [[generate, { userId: "u1", scope: "diet" }], [goal, input]]) {
+    reset(existing, { foodCounts: [3, 5, 4] })
+    const accepted = await route(req(body))
+    assert.equal(accepted.status, 200, await accepted.clone().text())
+    assert.deepEqual(state.data.dietPlan.meals.slice(0, 3).map(meal => meal.foods.length), [3, 5, 4])
+    reset(existing, { foodCounts: [6] })
+    const rejected = await route(req(body))
+    assert.equal(rejected.status, 422, await rejected.clone().text())
+    assert.deepEqual(state.data.dietPlan, oldDiet)
+  }
+})
+await run("meal substitution accepts five foods and rejects six", async () => {
+  for (const count of [5, 6]) {
+    const foods = Array.from({ length: count }, (_, i) => ({ ...syntheticFood, name: "Alimento sintético " + (i + 1) }))
+    reset(existing, { adjustmentResponse: { meal: { time: "12:00", foods } } })
+    const r = await substitute(req({ ...replacement, type: "meal", targetMacros: { calories: 100 * count, protein: 10 * count, carbs: 15 * count, fats: 0 } }))
+    assert.equal(r.status, count === 5 ? 200 : 422)
+  }
+})
 const addition = { foodName: syntheticFood.name, mealContext: "Almoço", mealFoods: [], availableMacros: replacement.targetMacros, userPreferences: {} }
 await run("add food rejects malformed accepted model payload rather than reporting success", async () => {
   reset(existing, { adjustmentResponse: { canAdd: "true", food: syntheticFood } })

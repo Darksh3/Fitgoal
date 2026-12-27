@@ -51,7 +51,7 @@ export function validateAdjustmentFood(food: any) {
 }
 
 export function validateAdjustmentMeal(meal: any, mealContext: string) {
-  if (!Array.isArray(meal?.foods) || meal.foods.length === 0 || meal.foods.length > 4) return null
+  if (!Array.isArray(meal?.foods) || meal.foods.length === 0 || meal.foods.length > 5) return null
   const foods = meal.foods.map(validateAdjustmentFood)
   if (foods.some((food: unknown) => !food) || new Set(foods.map((food: any) => foodNameKey(food.name))).size !== foods.length) return null
   const values = foods.map(readAdjustmentMacros) as NutritionTotals[]

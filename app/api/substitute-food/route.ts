@@ -104,7 +104,7 @@ RESTRIÇÕES: ${allergiesAndRestrictions.join(" | ")}
 REGRAS OBRIGATÓRIAS:
 1. Cada alimento deve ser SIMPLES e INDIVIDUAL (nunca compostos como "iogurte com mel")
 2. Facilitar a medição - cada item deve ser mensurável separadamente
-3. Evite alimentos caros no Brasil. Use no máximo quatro alimentos e informe quantidade real e nutrientes de cada um. Se não puder propor refeição equivalente, não invente dados.
+3. Evite alimentos caros no Brasil. Use de 1 a 5 alimentos, conforme a necessidade da refeição, e informe quantidade real e nutrientes de cada um. Se não puder propor refeição equivalente, não invente dados.
 
 Retorne JSON com nova refeição equivalente. Informe os valores de cada alimento na quantidade proposta. Os campos ilustram tipos e não são valores a copiar. Substitua todos os marcadores por valores JSON válidos:
 {

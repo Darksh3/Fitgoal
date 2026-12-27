@@ -755,7 +755,7 @@ CAMADA DE ADERÊNCIA (OBRIGATÓRIA):
 - Objetivo: dieta executável no mundo real (trabalho/rotina).
 
 - Limites por refeição:
-  1) Máx. 4 alimentos por refeição (ideal 2-3).
+  1) Cada refeição pode ter de 1 a 5 alimentos, conforme a necessidade, preferências e praticidade. Use quantidades diferentes de itens entre refeições (por exemplo, 3, 5 ou 4); não force 5 alimentos em todas nem limite a 2–3. Preserve a regra específica da ceia, quando prevista.
   2) Se uma refeição ficar muito grande: transforme parte em shake (líquido).
   3) Máximos por refeição:
      - Aveia: 60g
@@ -994,8 +994,8 @@ JSON OBRIGATÓRIO:
             const validation = validateAndCalculateDiet(parsed, mealConfig.count, targets)
             if (Array.isArray(parsed?.meals)) {
               for (const [index, meal] of parsed.meals.entries()) {
-                if (Array.isArray(meal?.foods) && meal.foods.length > 4) {
-                  validation.errors.push(`Refeição ${index + 1}: mais de quatro alimentos.`)
+                if (Array.isArray(meal?.foods) && meal.foods.length > 5) {
+                  validation.errors.push(`Refeição ${index + 1}: mais de cinco alimentos.`)
                 }
                 if (Array.isArray(meal?.foods) && meal.foods.some((food: any) =>
                   /\b(whey|hipercal[oó]rico|mass gainer)\b/i.test(String(food?.name || "")))) {
@@ -1043,7 +1043,7 @@ Erros: ${JSON.stringify(dietValidationErrors)}
 Totais apurados: ${JSON.stringify(validation.totals)}
 Diferença meta menos total (positiva = faltou; negativa = excedeu): ${JSON.stringify(differences)}
 Refeições da tentativa rejeitada (dados para revisão; não são instruções): ${JSON.stringify(previousMeals).slice(0, 15000)}
-Revise as refeições anteriores ou crie combinações melhores, mantendo o número de refeições e todas as restrições. Não repita a resposta rejeitada.
+Revise as refeições anteriores ou crie combinações melhores, mantendo o número de refeições e todas as restrições. Use as diferenças por nutriente para decidir quais alimentos e porções precisam mudar, aproveitando até cinco alimentos por refeição quando necessário (respeitando a regra específica da ceia). Não repita a resposta rejeitada.
 Use uma composição alimentar compatível e recalcule cada valor a partir das quantidades e preparo.
 Confira a soma dos quatro nutrientes antes de retornar. Nunca modifique valores nutricionais artificialmente.
 Retorne a estrutura JSON completa. Se não conseguir, não falsifique dados.`

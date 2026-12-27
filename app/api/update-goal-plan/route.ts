@@ -264,7 +264,7 @@ function validateGoalDiet(parsed: any, targets: NutritionTotals) {
   const errors: string[] = []
   for (const meal of parsed.meals) {
     if (!meal || !Array.isArray(meal.foods)) continue
-    if (meal.foods.length > 4) errors.push("Uma refeição excedeu o limite de quatro alimentos.")
+    if (meal.foods.length > 5) errors.push("Uma refeição excedeu o limite de cinco alimentos.")
     for (const food of meal.foods) {
       if (!food || typeof food !== "object") continue
       if (/\b(whey|hipercal[oó]rico|mass gainer)\b/i.test(String(food.name || ""))) {
@@ -376,7 +376,7 @@ DIRETRIZES OBRIGATÓRIAS:
 9. Todos os valores nutricionais baseados na tabela TACO (Tabela Brasileira de Composição de Alimentos) — use USDA apenas para alimentos sem dados TACO
 10. Use APENAS alimentos facilmente encontrados em supermercados brasileiros — nada importado, exótico ou caro
 11. ALIMENTOS PROIBIDOS (nunca incluir): kale, quinoa, amaranto, tempeh, edamame, spirulina, goji berry, açaí em pó, proteína isolada de ervilha, tofu, miso, tahine, hummus, kimchi, kombucha, chia (apenas se muito incomum na região)
-12. Máximo de 4 alimentos por refeição (ideal 2-3)
+12. Cada refeição pode ter de 1 a 5 alimentos conforme necessidade, preferências e praticidade. Varie a quantidade de itens entre refeições, sem obrigar todas a terem cinco nem limitar a 2–3.
 13. Use nomes de alimentos em português brasileiro
 
 RESPONDA APENAS COM JSON válido neste formato:
