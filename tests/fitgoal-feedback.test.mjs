@@ -20,6 +20,7 @@ await copy("lib/plan-optimization-rules.ts", "rules.mts")
 await copy("lib/client-plan-view.ts", "view.mts")
 await copy("lib/calorieCalculator.ts", "calorie.mts")
 await copy("lib/verified-food-catalog.ts", "catalog.mts")
+await copy("lib/diet-linear-solver.ts", "solver.mts")
 await copy("lib/workout-feedback-contract.ts", "workout-feedback.mts")
 await transform("lib/plan-feedback-audit.ts", "audit.mts", [
   ["@/lib/plan-optimization-rules", "./rules.mts"],
@@ -85,7 +86,7 @@ export default class OpenAI {
 const replacements = [
   ["next/server", "./mock.mjs"], ["@/lib/firebase-admin", "./mock.mjs"],
   ["firebase-admin/firestore", "./mock.mjs"], ["@/lib/plan-optimization-rules", "./rules.mts"],
-  ["@/lib/verified-food-catalog", "./catalog.mts"], ["@/lib/workout-feedback-contract", "./workout-feedback.mts"],
+  ["@/lib/verified-food-catalog", "./catalog.mts"], ["@/lib/diet-linear-solver", "./solver.mts"], ["@/lib/workout-feedback-contract", "./workout-feedback.mts"],
   ["@/lib/plan-feedback-audit", "./audit.mts"], ['from "openai"', 'from "./mock.mjs"'],
   ["@ai-sdk/openai", "./mock.mjs"], ['from "ai"', 'from "./mock.mjs"'],
 ]
@@ -577,4 +578,85 @@ test("existing treadmill duration can be revised without removing any main exerc
   const confirmed=await optimize(req({area:"treino",action:"apply",photoId:"p1",proposalToken:proposed.proposalToken}));assert.equal(confirmed.status,200,await confirmed.clone().text())
   const saved=state.records.get("users/u1").workoutPlan.days[0].exercises
   assert.deepEqual(saved,[...exercises.slice(0,-1),{...exercises.at(-1),reps:"20 min"}])
+})
+
+test("diet retry distinguishes repeated portions, supplies exact rejected layout, and permits an explicit portion reference", async()=>{
+  reset()
+  const duplicate=[["m0f0","m0f1"],["m1f0","m0f1"],...originalLayout.slice(2)]
+  state.proposals=[ok(duplicate),ctx=>{
+    assert.match(ctx.previousValidationError,/m0f1 já utilizada em Refeição 1/)
+    assert.deepEqual(ctx.rejectedLayout,duplicate)
+    assert.equal(ctx.calculatedLedger,null)
+    assert.deepEqual(ctx.acceptedDailyRanges.protein,{target:100,min:95,max:105})
+    return ok(redistribute.map(row=>row.map(portionId=>({portionId}))))
+  }]
+  const r=await preview();assert.equal(r.status,200,await r.clone().text())
+  assert.equal(state.calls.length,2);assert.equal(state.writes.length,0)
+  const result=await r.json();assert.equal((await apply(result.proposalToken)).status,200)
+  assert.deepEqual(state.records.get("users/u1").finalResults.actualMacros,numbers)
+})
+
+test("diet retry distinguishes unknown portion IDs from permitted catalog IDs without silently inventing grams", async()=>{
+  reset()
+  const invalid=[["m0f0","taco-3"],...originalLayout.slice(1)]
+  state.proposals=[ok(invalid),ctx=>{
+    assert.match(ctx.previousValidationError,/porção registrada desconhecida/)
+    assert.match(ctx.previousValidationError,/objeto foodId\/grams/)
+    assert.deepEqual(ctx.rejectedLayout,invalid)
+    return ok(redistribute)
+  }]
+  const r=await preview();assert.equal(r.status,200,await r.clone().text())
+  assert.equal(state.calls.length,2);assert.equal(state.writes.length,0)
+})
+
+test("diet macro retry receives the previous actual calculated totals and a meal-by-meal ledger",async()=>{
+  reset()
+  const missing=[["m0f0"],...originalLayout.slice(1)]
+  state.proposals=[ok(missing),ctx=>{
+    assert.match(ctx.previousValidationError,/Proteína fora da meta/)
+    assert.deepEqual(ctx.rejectedLayout,missing)
+    assert.deepEqual(ctx.calculatedLedger.totals,{calories:1920,protein:80,carbs:220,fats:80})
+    assert.deepEqual(ctx.calculatedLedger.requiredChangeToTarget,{calories:80,protein:20,carbs:0,fats:0})
+    assert.equal(ctx.calculatedLedger.meals[0].items[0].calories,420)
+    assert.equal(ctx.calculatedLedger.meals.length,4)
+    return ok(redistribute)
+  }]
+  const r=await preview();assert.equal(r.status,200,await r.clone().text())
+  assert.equal(state.calls.length,2);assert.equal(state.writes.length,0)
+  const result=await r.json();assert.equal((await apply(result.proposalToken)).status,200)
+  assert.deepEqual(state.records.get("users/u1").finalResults.actualMacros,numbers)
+})
+
+test("bounded catalog gram fitting corrects protein overshoot and fat shortfall without a second AI call or changing ingredients",async()=>{
+  const {verifiedFoodCatalog,foodFromCatalog}=await load("catalog.mts")
+  const chicken=verifiedFoodCatalog.find(f=>f.id==="taco-410")
+  const oil=verifiedFoodCatalog.find(f=>f.id==="taco-260")
+  const plan=structuredClone(dietPlan)
+  plan.meals[0].foods[1]=foodFromCatalog(chicken,100)
+  plan.meals[0].totalCalories=579
+  plan.meals[1].foods[1]=foodFromCatalog(oil,30)
+  plan.meals[1].totalCalories=685
+  const total={calories:2264.2,protein:92,carbs:220,fats:112.5}
+  Object.assign(plan,{totalDailyCalories:"2264 kcal",totalProtein:"92g",totalCarbs:"220g",totalFats:"112.5g"})
+  const c={...scientificCalculations,finalCalories:2264.2,protein:92,carbs:220,fats:112.5}
+  const f={...generated,scientificTarget:2264.2,actualMacros:total,actualGenerated:"2264 kcal"}
+  reset({dietPlan:plan,plans:{dietPlan:plan,workoutPlan},scientificCalculations:c,finalResults:f})
+  state.proposals=[ok([["m0f0",{foodId:"taco-410",grams:130}],["m1f0",{foodId:"taco-260",grams:22}],...originalLayout.slice(2)])]
+  const r=await preview();assert.equal(r.status,200,await r.clone().text())
+  assert.equal(state.calls.length,1);assert.equal(state.writes.length,0)
+  const proposed=await r.json()
+  assert.match(proposed.changes.join(" "),/ajustados matematicamente/)
+  const committed=await apply(proposed.proposalToken);assert.equal(committed.status,200,await committed.clone().text())
+  const saved=state.records.get("users/u1"), selected=saved.dietPlan.meals[0].foods[1]
+  assert.equal(selected.catalogId,chicken.id)
+  const grams=Number(selected.quantity.replace("g",""))
+  assert.ok(grams>=98&&grams<130)
+  assert.deepEqual(selected,foodFromCatalog(chicken,grams))
+  const adjustedOil=saved.dietPlan.meals[1].foods[1], oilGrams=Number(adjustedOil.quantity.replace("g",""))
+  assert.ok(oilGrams>22&&oilGrams<=27)
+  assert.deepEqual(adjustedOil,foodFromCatalog(oil,oilGrams))
+  assert.deepEqual(saved.dietPlan.meals.slice(2),plan.meals.slice(2))
+  assert.deepEqual(saved.workoutPlan,workoutPlan)
+  assert.deepEqual(saved.scientificCalculations,c)
+  for(const key of Object.keys(total)) assert.ok(Math.abs(saved.finalResults.actualMacros[key]-total[key])<=total[key]*.05)
 })
