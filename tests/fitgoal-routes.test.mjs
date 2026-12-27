@@ -483,7 +483,7 @@ await run("practical rice limit is enforced even when original numerical totals 
   const target = sumFoods(plan.meals[0].foods)
   const result = balanceDietPortions(plan, ["Almoço"], target, balanceProfile)
   assert.equal(result.status, "infeasible")
-  assert.ok(result.errors.some(e => e.includes("250g")))
+  assert.ok(result.errors.some(e => e.includes("300g")))
   // Reference math is still valid for historical read-only plans.
   assert.ok(validateAndCalculateDiet(plan, 1, target).isValid)
   // Solver may correct an oversized seed while maintaining approved totals.
@@ -495,7 +495,7 @@ await run("solver counts catalog and uncatalogued rice together without altering
   const external = { ...catalogItem(1, 100), name: "Arroz parboilizado cozido" }
   delete external.catalogId
   const plan = { meals: [{ name: "Jantar", foods: [catalogItem(3, 150), external] }] }
-  const target = sumFoods([catalogItem(3, 220), external])
+  const target = sumFoods([catalogItem(3, 240), external])
   const result = balanceDietPortions(plan, ["Jantar"], target, balanceProfile)
   assert.equal(result.status, "infeasible")
   assert.deepEqual(result.plan.meals[0].foods[1], external)
@@ -516,12 +516,12 @@ await run("generation and goal update reject oversized external rice even when d
     reset(existing, { dietCandidate: makeCandidate(400) })
     const rejected = await route(req(body))
     assert.equal(rejected.status, 422)
-    assert.match(JSON.stringify(await rejected.json()), /250g/)
+    assert.match(JSON.stringify(await rejected.json()), /300g/)
     assert.deepEqual(state.data.dietPlan, oldDiet)
-    assert.match(state.prompts[0], /250g/)
-    reset(existing, { dietCandidate: makeCandidate(240) })
+    assert.match(state.prompts[0], /300g/)
+    reset(existing, { dietCandidate: makeCandidate(300) })
     const accepted = await route(req(body))
     assert.equal(accepted.status, 200, await accepted.clone().text())
-    assert.equal(state.data.dietPlan.meals[2].foods[0].quantity, "240g")
+    assert.equal(state.data.dietPlan.meals[2].foods[0].quantity, "300g")
   }
 })

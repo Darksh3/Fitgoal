@@ -4,7 +4,8 @@ import { generateText } from "ai"
 import { adminDb } from "@/lib/firebase-admin"
 import { FieldValue } from "firebase-admin/firestore"
 import { extractWorkoutFeedback, workoutFeedbackPrompt, type StructuredWorkoutFeedback } from "@/lib/workout-feedback-contract"
-import { ACTIONABLE_FEEDBACK_GUIDANCE, buildDietFeedbackAudit, buildWorkoutFeedbackAudit, selectDietForAudit } from "@/lib/plan-feedback-audit"
+import { allowedFoodsForDiet } from "@/lib/verified-food-catalog"
+import { ACTIONABLE_FEEDBACK_GUIDANCE, buildDietFeedbackAudit, buildWorkoutFeedbackAudit, selectDietForAudit, nutritionStrategyPrompt, parseNutritionStrategy, validateRecompositionMacroTarget, needsPhaseReview, activeReviewedPhase, type NutritionStrategy } from "@/lib/plan-feedback-audit"
 
 export async function POST(request: NextRequest) {
   try {
@@ -64,6 +65,7 @@ export async function POST(request: NextRequest) {
     // Include all relevant personalization data
     const quizContext = {
       goal: quiz.goal,
+      phase: quiz.phase,
       subGoal: quiz.subGoal,
       additionalGoals: quiz.additionalGoals,
 
@@ -117,6 +119,7 @@ export async function POST(request: NextRequest) {
       date: Date
       analysis: any
       photos: Array<{ photoUrl: string; photoType: string }>
+      recordedWeight: { value: unknown; unit: unknown } | null
     } | null = null
 
     let previousPhotos: Array<{
@@ -169,6 +172,8 @@ export async function POST(request: NextRequest) {
             date: previousDate,
             analysis: prevData.analysis ?? null,
             photos: previousPhotos,
+            recordedWeight: prevData.userQuizData?.currentWeight != null && prevData.userQuizData?.weightUnit ?
+              { value: prevData.userQuizData.currentWeight, unit: prevData.userQuizData.weightUnit } : null,
           }
         }
       }
@@ -195,10 +200,13 @@ export async function POST(request: NextRequest) {
       workoutAudit,
 
       nutritionalData: nutritionalAudit,
+      foodsAvailableForQuantityChanges: allowedFoodsForDiet(quiz.diet).map(food => food.name),
+      activeReviewedNutritionStrategy: activeReviewedPhase(currentPlans),
 
       previousEvaluation: previousAnalysis
         ? {
             daysSincePrevious,
+            recordedWeight: previousAnalysis.recordedWeight,
             analysis: previousAnalysis.analysis,
           }
         : null,
@@ -378,8 +386,8 @@ FORMATO OBRIGATÓRIO DA RESPOSTA:
 
 Retorne APENAS um JSON válido, sem markdown,
 preservando exatamente os seguintes campos visíveis.
-A única chave adicional permitida é o metadado interno
-workoutFeedback, definido nas instruções ao final:
+As únicas chaves adicionais permitidas são os metadados internos
+workoutFeedback e nutritionStrategy, definidos nas instruções ao final:
 
 {
   "pontosFortes": [],
@@ -472,7 +480,7 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
       console.log("[v0] API: Including", previousPhotos.length, "previous photos for comparison")
     }
 
-    const content: any[] = [{ type: "text", text: systemPrompt + workoutFeedbackPrompt(workoutPlan) }]
+    const content: any[] = [{ type: "text", text: systemPrompt + nutritionStrategyPrompt(quiz, currentPlans.scientificCalculations) + "\nPara ajustes concretos de quantidade ou novos alimentos, use foodsAvailableForQuantityChanges e confira a preparação; porções fora da lista podem ser mantidas ou redistribuídas integralmente, sem inventar composição.\n" + workoutFeedbackPrompt(workoutPlan) }]
 
     // Add previous photos first (marked as OLD in the prompt)
     if (previousPhotos.length > 0) {
@@ -562,6 +570,8 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
 
     let analysis
     let workoutFeedback: StructuredWorkoutFeedback | null = null
+    let nutritionStrategy: NutritionStrategy | null = null
+    let phaseNeedsReview = false
     try {
       const cleanedText = text
         .trim()
@@ -572,8 +582,23 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
 
       console.log("[v0] API: Cleaned text preview:", cleanedText.substring(0, 200))
       const extracted = extractWorkoutFeedback(JSON.parse(cleanedText), workoutPlan)
-      analysis = extracted.analysis
+      const { nutritionStrategy: rawStrategy, ...visibleAnalysis } = extracted.analysis
+      analysis = visibleAnalysis
       workoutFeedback = extracted.workoutFeedback
+      nutritionStrategy = parseNutritionStrategy(rawStrategy)
+      if (nutritionStrategy) {
+        const validTarget = validateRecompositionMacroTarget(nutritionStrategy, quiz, currentPlans.scientificCalculations)
+        // No unsupported numeric proposal is shown as directly applicable.
+        nutritionStrategy = { ...nutritionStrategy, macroTargets: validTarget,
+          macroRationale: validTarget ? nutritionStrategy.macroRationale : null }
+        phaseNeedsReview = needsPhaseReview(nutritionStrategy, quiz, currentPlans)
+        if (phaseNeedsReview || validTarget) {
+          analysis.ajustes = { ...analysis.ajustes, necessario: true, dieta: {
+            ...analysis.ajustes?.dieta, status: "ajuste necessário",
+            sugestoes: Array.isArray(analysis.ajustes?.dieta?.sugestoes) ? analysis.ajustes.dieta.sugestoes : [],
+          }}
+        }
+      }
       console.log("[v0] API: ✅ Response parsed successfully")
       console.log("[v0] API: Analysis keys:", Object.keys(analysis))
     } catch (parseError) {
@@ -620,6 +645,7 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
 
       analysis,
       ...(workoutFeedback ? { workoutFeedback } : {}),
+      ...(nutritionStrategy ? { nutritionStrategy, phaseNeedsReview } : {}),
 
       createdAt: FieldValue.serverTimestamp(),
 
@@ -661,6 +687,7 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
       success: true,
       analysis,
       photoId: docRef.id,
+      ...(nutritionStrategy ? { nutritionStrategy, phaseNeedsReview } : {}),
       realDietTotals,
       previousAnalysis,
     })

@@ -18,17 +18,20 @@ const transform = async (source, dest, replacements) => {
 }
 await copy("lib/plan-optimization-rules.ts", "rules.mts")
 await copy("lib/client-plan-view.ts", "view.mts")
+await copy("lib/calorieCalculator.ts", "calorie.mts")
 await copy("lib/verified-food-catalog.ts", "catalog.mts")
 await copy("lib/workout-feedback-contract.ts", "workout-feedback.mts")
 await transform("lib/plan-feedback-audit.ts", "audit.mts", [
   ["@/lib/plan-optimization-rules", "./rules.mts"],
   ["@/lib/client-plan-view", "./view.mts"],
+  ["@/lib/calorieCalculator", "./calorie.mts"],
 ])
 await writeFile(join(temp, "mock.mjs"), `
 export const state = { records: new Map(), calls: [], writes: [], proposals: [], analysis: null }
 export const NextResponse = Response
 export const FieldValue = { serverTimestamp: () => "2026-12-27T12:00:00.000Z", delete: () => null }
 export const adminAuth = { verifyIdToken: async token => {
+  if (token === "test-reviewer") return { uid: "reviewer", nutritionReviewer: true }
   if (token !== "test-user") throw Error("unauthorized")
   return { uid: "u1" }
 } }
@@ -88,7 +91,7 @@ await transform("app/api/analyze-photo/route.ts", "single.mts", replacements)
 await transform("app/api/apply-optimization/route.ts", "optimize.mts", replacements)
 const load = file => import(pathToFileURL(join(temp, file)).href)
 const { state } = await load("mock.mjs")
-const { buildDietFeedbackAudit, buildWorkoutFeedbackAudit, hasActiveDietOverlay } = await load("audit.mts")
+const { buildDietFeedbackAudit, buildWorkoutFeedbackAudit, hasActiveDietOverlay, parseNutritionStrategy, validateRecompositionMacroTarget, needsPhaseReview, activeReviewedPhase } = await load("audit.mts")
 const { POST: analyze } = await load("photo.mts")
 const { POST: analyzeSingle } = await load("single.mts")
 const { POST: optimize } = await load("optimize.mts")
@@ -115,7 +118,7 @@ function reset(overrides = {}, photoOverrides = {}) {
   state.records = new Map([["users/u1",user],["progressPhotos/p1",photo]])
   state.calls = []; state.writes = []; state.proposals = []; state.analysis = analysis
 }
-const req = body => new Request("https://fitgoal.test/api", {method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer test-user"},body:JSON.stringify(body)})
+const req = (body, token="test-user") => new Request("https://fitgoal.test/api", {method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify(body)})
 const preview = () => optimize(req({area:"dieta",action:"preview",photoId:"p1"}))
 const apply = token => optimize(req({area:"dieta",action:"apply",photoId:"p1",proposalToken:token}))
 const ok = layout => ({ supported:true, partial:false, layout })
@@ -283,4 +286,132 @@ test("workout previews and confirms a related set reduction without changing fre
   assert.deepEqual(saved.workoutPlan.days[0].exercises[0],workout.days[0].exercises[0])
   assert.deepEqual(saved.dietPlan,dietPlan)
   assert.deepEqual(saved.plans.workoutPlan,saved.workoutPlan)
+})
+
+// Adult numeric fixtures; not a real person's recommended diet.
+const qRecomp={...quizData,goal:["perder-peso","ganhar-massa"],trainingDays:1}
+const targetChange={calories:2000,protein:100,carbs:228,fats:76.4444}
+const macroStrategy={phase:"recomposicao",rationale:"Os objetivos combinados justificam reavaliar a distribuição registrada, sem alterar energia.",monitoring:"Conferir desempenho e adesão relatados em próximas avaliações.",macroTargets:targetChange,macroRationale:"A distribuição do plano sintético pode se aproximar da outra composição com energia estável."}
+const cutStrategy={phase:"cutting",rationale:"Proposta fictícia a discutir conforme evolução documentada e objetivo de longo prazo.",monitoring:"Reavaliar adesão e desempenho com dados comparáveis.",macroTargets:null,macroRationale:null}
+function recompFixture(strategy=macroStrategy) {
+  const names=["Café da Manhã","Lanche da Manhã","Almoço","Lanche da Tarde","Jantar"]
+  const source=structuredClone(dietPlan)
+  source.meals=names.map((name,i)=>({name,time:"12:00",foods:[food("Base sintética "+i,400,20,44,16)],totalCalories:400}))
+  source.meals[2].foods=[food("Porção sintética A",128,2.5,20.1,3.7556),food("Porção sintética B",272,17.5,23.9,12.2444)]
+  const feedback={...analysis,ajustes:{necessario:true,treino:{status:"adequado",sugestoes:[]},dieta:{status:"ajuste necessário",sugestoes:[]}}}
+  reset({quizData:qRecomp,dietPlan:source,plans:{dietPlan:source,workoutPlan}},
+    {nutritionStrategy:strategy,userQuizData:qRecomp,analysis:feedback})
+  return source
+}
+
+test("nutrition strategy metadata is validated and energy-neutral macro changes remain within the existing envelope",()=>{
+  const s=parseNutritionStrategy(macroStrategy)
+  assert.deepEqual(validateRecompositionMacroTarget(s,qRecomp,scientificCalculations),targetChange)
+  for(const patch of [{calories:1800},{protein:140},{carbs:200},{fats:50}]) {
+    assert.equal(validateRecompositionMacroTarget(parseNutritionStrategy({...macroStrategy,macroTargets:{...targetChange,...patch}}),qRecomp,scientificCalculations),null)
+  }
+  assert.equal(validateRecompositionMacroTarget(s,{...qRecomp,age:17},scientificCalculations),null)
+  assert.equal(validateRecompositionMacroTarget(s,{...qRecomp,healthConditions:["condition"]},scientificCalculations),null)
+  assert.equal(validateRecompositionMacroTarget(s,{...qRecomp,phase:"cutting"},scientificCalculations),null)
+  assert.equal(validateRecompositionMacroTarget(s,{...qRecomp,goal:"ganhar-massa"},scientificCalculations),null)
+  assert.equal(validateRecompositionMacroTarget(s,qRecomp,{...scientificCalculations,targetSource:"nutrition-professional-review"}),null)
+  assert.equal(parseNutritionStrategy({...macroStrategy,phase:"invalid"}),null)
+})
+
+test("batch distinguishes recomposition from phases and persists only valid strategy metadata",async()=>{
+  recompFixture()
+  state.analysis={...analysis,nutritionStrategy:macroStrategy}
+  const r=await analyze(req({userId:"u1",photos:[{photoType:"front",photoUrl:"https://example.invalid/test.png"}]}))
+  assert.equal(r.status,200,await r.clone().text())
+  const out=await r.json()
+  assert.deepEqual(out.nutritionStrategy.macroTargets,targetChange)
+  assert.equal(out.phaseNeedsReview,false)
+  assert.equal(out.analysis.nutritionStrategy,undefined)
+  assert.match(state.calls[0],/Modo do quiz: recomposicao/)
+  assert.match(state.calls[0],/300g/)
+  assert.match(state.calls[0],/Cuscuz de milho cozido com sal/)
+  assert.match(state.calls[0],/mais de 60 minutos/)
+  state.analysis={...analysis,nutritionStrategy:cutStrategy}
+  const phase=await analyze(req({userId:"u1",photos:[{photoType:"front",photoUrl:"https://example.invalid/test.png"}]}))
+  assert.equal(phase.status,200)
+  assert.equal((await phase.json()).phaseNeedsReview,true)
+})
+
+test("recomposition target is previewed, requires real food adjustments, and changes recorded macros only after confirmation",async()=>{
+  const old=recompFixture()
+  const invalidLayout=old.meals.map((m,i)=>m.foods.map((f,j)=>"m"+i+"f"+j))
+  state.proposals=[ok(invalidLayout),ok(invalidLayout)]
+  assert.equal((await preview()).status,422)
+  assert.equal(state.writes.length,0)
+  state.proposals=[ok([["m0f0"],["m1f0"],[{foodId:"taco-3",grams:100},"m2f1"],["m3f0"],["m4f0"]])]
+  const r=await preview(); assert.equal(r.status,200,await r.clone().text())
+  const proposed=await r.json()
+  assert.match(proposed.changes.join("\n"),/Ajuste das metas de recomposição/)
+  assert.equal(state.records.get("users/u1").scientificCalculations.carbs,220)
+  assert.equal(state.writes.length,0)
+  const confirmed=await apply(proposed.proposalToken)
+  assert.equal(confirmed.status,200,await confirmed.clone().text())
+  const saved=state.records.get("users/u1")
+  assert.equal(saved.scientificCalculations.finalCalories,2000)
+  assert.equal(saved.scientificCalculations.carbs,228)
+  assert.equal(saved.finalResults.actualMacros.carbs,228)
+  assert.equal(saved.scientificCalculations.targetSource,"recomposition-macro-adjustment")
+  assert.deepEqual(saved.quizData,qRecomp)
+  assert.deepEqual(saved.workoutPlan,workoutPlan)
+})
+
+test("phase acceptance requests review without applying any new diet or targets; only a reviewer can approve the exact requested phase",async()=>{
+  const old=recompFixture(cutStrategy)
+  const initial=structuredClone(state.records.get("users/u1"))
+  const accepted=await optimize(req({action:"requestNutritionReview",area:"dieta",photoId:"p1",acceptPhase:true}))
+  assert.equal(accepted.status,200,await accepted.clone().text())
+  const pending=state.records.get("progressPhotos/p1").nutritionTargetRequest
+  assert.equal(pending.status,"pending")
+  assert.equal(pending.phase,"cutting")
+  assert.deepEqual(state.records.get("users/u1"),initial)
+  assert.equal((await preview()).status,422)
+  assert.deepEqual(state.records.get("users/u1").dietPlan,old)
+  const request={action:"approveNutritionTarget",area:"dieta",photoId:"p1",reviewed:true,rationale:"Avaliação sintética individual documentada.",reviewedPhase:"cutting",target:numbers}
+  assert.equal((await optimize(req(request))).status,403)
+  assert.equal((await optimize(req({...request,reviewedPhase:"bulking"},"test-reviewer"))).status,400)
+  const approved=await optimize(req(request,"test-reviewer"))
+  assert.equal(approved.status,200,await approved.clone().text())
+  assert.equal(state.records.get("progressPhotos/p1").nutritionTargetRequest.status,"approved")
+  assert.deepEqual(state.records.get("users/u1"),initial)
+  assert.equal(needsPhaseReview(parseNutritionStrategy(cutStrategy),qRecomp),true)
+  const current={nutritionPhaseStrategy:{phase:"cutting",target:numbers},
+    scientificCalculations:{...scientificCalculations,targetSource:"nutrition-professional-review"}}
+  assert.equal(activeReviewedPhase(current),"cutting")
+  assert.equal(needsPhaseReview(parseNutritionStrategy(cutStrategy),qRecomp,current),false)
+  assert.equal(activeReviewedPhase({...current,scientificCalculations}),null)
+})
+
+test("reviewed phase is persisted only on confirmation of a valid signed diet preview, preserving the long-term quiz goal",async()=>{
+  const source=recompFixture(cutStrategy)
+  const ratios=[.2,.1,.3,.2,.2]
+  source.meals.forEach((m,i)=>{
+    const fraction=ratios[i]
+    m.foods=[food("Porção sintética "+i,2000*fraction,100*fraction,220*fraction,80*fraction)]
+    m.totalCalories=2000*fraction
+  })
+  const user=state.records.get("users/u1")
+  user.dietPlan=structuredClone(source); user.plans.dietPlan=structuredClone(source)
+  state.records.get("progressPhotos/p1").currentPlansSnapshot.dietPlan=structuredClone(source)
+  assert.equal((await optimize(req({action:"requestNutritionReview",area:"dieta",photoId:"p1",acceptPhase:true}))).status,200)
+  const approved=await optimize(req({action:"approveNutritionTarget",area:"dieta",photoId:"p1",reviewed:true,rationale:"Avaliação sintética individual documentada.",reviewedPhase:"cutting",target:numbers},"test-reviewer"))
+  assert.equal(approved.status,200,await approved.clone().text())
+  state.proposals=[ok(source.meals.map((m,i)=>["m"+i+"f0"]))]
+  const r=await preview(); assert.equal(r.status,200,await r.clone().text())
+  const proposed=await r.json()
+  assert.match(proposed.changes.join("\n"),/Fase revisada: cutting/)
+  assert.equal(state.records.get("users/u1").nutritionPhaseStrategy,undefined)
+  const confirmed=await apply(proposed.proposalToken)
+  assert.equal(confirmed.status,200,await confirmed.clone().text())
+  const saved=state.records.get("users/u1")
+  assert.equal(saved.nutritionPhaseStrategy.phase,"cutting")
+  assert.deepEqual(saved.nutritionPhaseStrategy.target,numbers)
+  assert.deepEqual(saved.quizData,qRecomp)
+  assert.deepEqual(saved.workoutPlan,workoutPlan)
+  assert.equal(state.records.get("progressPhotos/p1").nutritionTargetRequest.status,"applied")
+  assert.equal(activeReviewedPhase(saved),"cutting")
 })

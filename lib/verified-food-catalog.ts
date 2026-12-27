@@ -7,7 +7,7 @@
 // TACO lists lipids as 100g and protein/carbohydrate as not applicable;
 // represent the latter as zero only for these pure oils.
 
-export const FOOD_CATALOG_VERSION = "TACO-4-2011-fitgoal-v2"
+export const FOOD_CATALOG_VERSION = "TACO-4-2011-fitgoal-v3"
 type Category = "plant" | "dairy" | "egg" | "chicken" | "beef" | "fish" | "pork" | "mixed"
 export type CatalogFood = {
   id: string
@@ -29,6 +29,8 @@ export const verifiedFoodCatalog: readonly CatalogFood[] = [
   food(1, "Arroz integral cozido", "plant", 124, 2.6, 25.8, 1.0),
   food(3, "Arroz branco tipo 1 cozido", "plant", 128, 2.5, 28.1, 0.2),
   food(7, "Aveia em flocos crua", "plant", 394, 13.9, 66.6, 8.5, 60),
+  food(533, "Cuscuz de milho cozido com sal", "plant", 113, 2.2, 25.3, 0.7),
+  food(587, "Amêndoa torrada salgada", "plant", 581, 18.6, 29.5, 47.3),
   food(88, "Batata-doce cozida", "plant", 77, 0.6, 18.4, 0.1),
   food(100, "Brócolis cozido", "plant", 25, 2.1, 4.4, 0.5),
   food(109, "Cenoura cozida", "plant", 30, 0.8, 6.7, 0.2),

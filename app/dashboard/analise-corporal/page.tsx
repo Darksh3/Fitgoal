@@ -168,7 +168,15 @@ interface ProgressPhoto {
   batchAnalysis?: boolean
   batchPhotoCount?: number
   currentPlansSnapshot?: any
-  nutritionTargetRequest?: { status: "pending" | "approved" | "applied" }
+  nutritionStrategy?: {
+    phase: "recomposicao" | "cutting" | "bulking" | "manter" | "dados_insuficientes"
+    rationale: string
+    monitoring: string
+    macroTargets: { calories: number; protein: number; carbs: number; fats: number } | null
+    macroRationale: string | null
+  }
+  phaseNeedsReview?: boolean
+  nutritionTargetRequest?: { status: "pending" | "approved" | "applied"; phase?: string }
   optimizationApplied?: boolean
   optimizationAppliedAreas?: Partial<Record<OptimizationArea, { appliedAt: string; partial?: boolean }>>
   comparison?: {
@@ -206,6 +214,7 @@ export default function AnaliseCorporalPage() {
   const [optimizationMessages, setOptimizationMessages] = useState<Record<string, string>>({})
   const [localAppliedOptimizations, setLocalAppliedOptimizations] = useState<Record<string, boolean>>({})
   const [localReviewRequests, setLocalReviewRequests] = useState<Record<string, boolean>>({})
+  const [localPhaseRequests, setLocalPhaseRequests] = useState<Record<string, boolean>>({})
 
 
   const [expandedAnalysis, setExpandedAnalysis] = useState<string | null>(null)
@@ -351,7 +360,7 @@ export default function AnaliseCorporalPage() {
     }
   }
 
-  const requestNutritionReview = async (photoId: string) => {
+  const requestNutritionReview = async (photoId: string, acceptPhase = false) => {
     if (!user || optimizationBusy) return
     const key = `${photoId}:dieta`
     setOptimizationBusy({ key, action: "review" })
@@ -362,13 +371,14 @@ export default function AnaliseCorporalPage() {
       const response = await fetch("/api/apply-optimization", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ action: "requestNutritionReview", photoId, area: "dieta" }),
+        body: JSON.stringify({ action: "requestNutritionReview", photoId, area: "dieta", ...(acceptPhase ? { acceptPhase: true } : {}) }),
       })
       const result = await response.json()
       if (!response.ok || !result.success || result.status !== "review_requested") {
         throw new Error(result.error || "Não foi possível registrar a solicitação.")
       }
       setLocalReviewRequests(previous => ({ ...previous, [photoId]: true }))
+      if (acceptPhase) setLocalPhaseRequests(previous => ({ ...previous, [photoId]: true }))
       setOptimizationMessages(previous => ({ ...previous, [key]: result.message }))
     } catch (error) {
       setOptimizationMessages(previous => ({
@@ -388,7 +398,10 @@ export default function AnaliseCorporalPage() {
     const busy = optimizationBusy?.key === key
     const message = optimizationMessages[key]
     const suggestions = photo.analysis.ajustes?.[area]?.sugestoes
-    const canPreview = Boolean(suggestions?.length || (area === "dieta" && photo.nutritionTargetRequest?.status === "approved"))
+    const pendingPhase = area === "dieta" && photo.nutritionTargetRequest?.status !== "approved" &&
+      (Boolean(photo.nutritionTargetRequest?.phase && photo.nutritionTargetRequest.status === "pending") || localPhaseRequests[photo.id])
+    const canPreview = !pendingPhase && Boolean(suggestions?.length || (area === "dieta" &&
+      (photo.nutritionTargetRequest?.status === "approved" || photo.nutritionStrategy?.macroTargets)))
     if (applied || legacyApplied) {
       return (
         <p className="text-sm font-medium text-green-700 dark:text-green-400 flex items-center gap-2 mt-3">
@@ -413,7 +426,7 @@ export default function AnaliseCorporalPage() {
           </Button>
         )}
         {!preview && !canPreview && (
-          <p className="text-xs text-muted-foreground">Não há alteração aplicável nesta avaliação. Confira as observações e os dados do plano antes de preparar mudanças.</p>
+          <p className="text-xs text-muted-foreground">{pendingPhase ? "Aguarde a revisão da estratégia aceita antes de preparar a dieta." : "Não há alteração aplicável nesta avaliação. Confira as observações e os dados do plano antes de preparar mudanças."}</p>
         )}
         {preview && (
           <div className="space-y-3 p-3 rounded-lg border bg-background text-foreground">
@@ -1416,6 +1429,48 @@ export default function AnaliseCorporalPage() {
                                       </li>
                                     ))}
                                   </ul>
+                                </div>
+                              )}
+
+                              {photo.nutritionStrategy && (
+                                <div className="space-y-3 border-l-4 border-green-500 pl-4 bg-green-50/50 dark:bg-green-950/20 p-4 rounded-r-lg">
+                                  <h3 className="text-base font-semibold">Estratégia para o objetivo</h3>
+                                  <p className="text-sm font-semibold">{({
+                                    recomposicao: "Recomposição corporal",
+                                    cutting: "Fase de foco em perda de gordura (cutting)",
+                                    bulking: "Fase de foco em ganho de massa (bulking)",
+                                    manter: "Manter estratégia atual",
+                                    dados_insuficientes: "Mais dados necessários",
+                                  } as Record<string, string>)[photo.nutritionStrategy.phase] || "Estratégia em avaliação"}</p>
+                                  <p className="text-sm">{photo.nutritionStrategy.rationale}</p>
+                                  <p className="text-sm"><strong>Acompanhamento:</strong> {photo.nutritionStrategy.monitoring}</p>
+                                  {photo.nutritionStrategy.macroTargets && (
+                                    <div className="space-y-1 text-sm">
+                                      <p className="font-semibold">Proposta de ajuste de macros, sem alterar as calorias</p>
+                                      <p>{photo.nutritionStrategy.macroTargets.calories} kcal • P {photo.nutritionStrategy.macroTargets.protein}g • C {photo.nutritionStrategy.macroTargets.carbs}g • G {photo.nutritionStrategy.macroTargets.fats}g</p>
+                                      <p>{photo.nutritionStrategy.macroRationale}</p>
+                                      <p className="text-xs text-muted-foreground">Confira as novas metas e os alimentos na prévia de adesão à dieta antes de confirmar.</p>
+                                    </div>
+                                  )}
+                                  {photo.phaseNeedsReview && (
+                                    <div className="space-y-2">
+                                      {photo.nutritionTargetRequest?.phase || localPhaseRequests[photo.id] ? (
+                                        <p className="text-sm font-medium text-green-700 dark:text-green-400">
+                                          {photo.nutritionTargetRequest?.status === "applied" ? "Estratégia aplicada" :
+                                            photo.nutritionTargetRequest?.status === "approved" ? "Estratégia revisada. Prepare a prévia da dieta." :
+                                              "Estratégia aceita, aguardando revisão das metas."}
+                                        </p>
+                                      ) : (
+                                        <>
+                                          <p className="text-xs text-muted-foreground">A fase é uma estratégia temporária. O objetivo original e a dieta atual são preservados até a revisão e confirmação das novas metas.</p>
+                                          <Button size="sm" variant="outline" className="w-full" disabled={Boolean(optimizationBusy)}
+                                            onClick={() => requestNutritionReview(photo.id, true)}>
+                                            Aceitar estratégia proposta
+                                          </Button>
+                                        </>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
                               )}
 

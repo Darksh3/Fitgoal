@@ -68,7 +68,7 @@ export function getMealCountByGoal(goal: string | string[]) {
 
 // Practical composition rules for newly generated/modified meals, independent
 // of the mathematical validator (which must still read historical plans).
-export const MAX_RICE_GRAMS_PER_MEAL = 250
+export const MAX_RICE_GRAMS_PER_MEAL = 300
 export const normalizeMealName = (value: unknown): string => typeof value === "string"
   ? value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().replace(/\s+/g, " ")
   : ""

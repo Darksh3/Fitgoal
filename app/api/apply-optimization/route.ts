@@ -19,7 +19,7 @@ import {
 } from "@/lib/plan-optimization-rules"
 import { FOOD_CATALOG_VERSION, allowedFoodsForDiet, foodFromCatalog } from "@/lib/verified-food-catalog"
 import { validateWorkoutFeedback, type StructuredWorkoutRecommendation, type FeedbackRange } from "@/lib/workout-feedback-contract"
-import { hasActiveDietOverlay } from "@/lib/plan-feedback-audit"
+import { hasActiveDietOverlay, parseNutritionStrategy, validateRecompositionMacroTarget, needsPhaseReview, type NutritionPhase } from "@/lib/plan-feedback-audit"
 
 export const runtime = "nodejs"
 export const maxDuration = 120
@@ -31,7 +31,7 @@ type DietMirror = {
   direct: any
   nested: any
 }
-const DIET_MIRROR_VERSION = "diet-mirror-v7-redistribution"
+const DIET_MIRROR_VERSION = "diet-mirror-v8-nutrition-strategy"
 type ApprovedTarget = {
   kind: "reviewedNutritionTarget"
   uid: string
@@ -42,7 +42,10 @@ type ApprovedTarget = {
   rationale: string
   approvedAt: string
   expiresAt: number
+  phase?: NutritionPhase
 }
+type MacroTargetChange = { kind: "recompositionMacroTarget"; target: NutritionTotals; previous: NutritionTotals; rationale: string }
+type TargetChange = ApprovedTarget | MacroTargetChange
 
 type SignedProposal = {
   uid: string
@@ -256,7 +259,13 @@ function baseData(uid: string, userData: any, photo: any, area: Area) {
   const suggestions = section?.sugestoes
   // Reviews without actionable changes must still be requestable. Only a
   // pending or approved professional review can supply a target with no text edits.
-  const targetReview = area === "dieta" && ["pending", "approved"].includes(photo.nutritionTargetRequest?.status)
+  const strategy = area === "dieta" ? parseNutritionStrategy(photo.nutritionStrategy) : null
+  if (strategy && !same(q.phase, photo.userQuizData?.phase)) {
+    throw new OptimizationError("A fase registrada mudou desde esta avaliação. Faça nova análise.", 409, "STALE_PROFILE")
+  }
+  const macroTarget = validateRecompositionMacroTarget(strategy, q, userData.scientificCalculations)
+  const targetReview = area === "dieta" && (["pending", "approved"].includes(photo.nutritionTargetRequest?.status) ||
+    needsPhaseReview(strategy, q, userData) || Boolean(macroTarget))
   if (photo.analysis?.ajustes?.necessario !== true || section?.status !== "ajuste necessário" ||
       !Array.isArray(suggestions) || (!suggestions.length && !targetReview) || suggestions.length > 10 ||
       suggestions.some((s: unknown) => typeof s !== "string" || !s.trim() || s.length > 1800)) {
@@ -276,7 +285,8 @@ function baseData(uid: string, userData: any, photo: any, area: Area) {
   const workoutFeedback = area === "treino" ? validateWorkoutFeedback(photo.workoutFeedback, suggestions, plan.days?.length ?? 0) : null
   const revision = digest({
     plan, profile, suggestions,
-    ...(area === "dieta" ? { finalResults: userData.finalResults, scientificCalculations: userData.scientificCalculations } :
+    ...(area === "dieta" ? { finalResults: userData.finalResults, scientificCalculations: userData.scientificCalculations,
+      ...(strategy ? { strategy, phase: q.phase } : {}) } :
       { workoutProfile, trainingDays: q.trainingDays, trainingDaysPerWeek: q.trainingDaysPerWeek, workoutFeedback }),
   })
   // In a divergent case the selected copy must also reproduce the registered
@@ -429,16 +439,30 @@ function validatedDiet(plan: any, q: any, userData: any, photo: any) {
 
 function selectedDietTargets(base: ReturnType<typeof baseData>, userData: any, photo: any, uid: string, photoId: string) {
   const d = validatedDiet(base.plan, base.q, userData, photo)
+  if (photo.nutritionTargetRequest?.phase && photo.nutritionTargetRequest.status === "pending") {
+    return review("A estratégia de fase foi aceita e aguarda revisão das metas. O plano atual foi preservado.")
+  }
   const approval = readTarget(photo.approvedNutritionTarget?.token)
-  if (approval && (approval.uid !== uid || approval.photoId !== photoId || approval.revision !== base.revision)) {
+  if (approval && (approval.uid !== uid || approval.photoId !== photoId || approval.revision !== base.revision || (approval.phase ?? null) !== (photo.nutritionTargetRequest?.phase ?? null))) {
     return review("A revisão profissional não corresponde mais ao plano. Solicite uma nova revisão.")
   }
-  const target = approval ? mealTargetsFromReviewedTotal(approval.target, d.supplement) : d.target
-  return { ...d, target, originalTarget: d.target, approval }
+  const strategy = parseNutritionStrategy(photo.nutritionStrategy)
+  const c = userData.scientificCalculations
+  const revised = !approval && !needsPhaseReview(strategy, base.q, userData) &&
+    c.targetSource !== "nutrition-professional-review" ? validateRecompositionMacroTarget(strategy, base.q, c) : null
+  const macroAdjustment: MacroTargetChange | null = revised ? {
+    kind: "recompositionMacroTarget", target: revised,
+    previous: { calories: c.finalCalories, protein: c.protein, carbs: c.carbs, fats: c.fats },
+    rationale: strategy!.macroRationale!,
+  } : null
+  const change = approval ?? macroAdjustment
+  const target = change ? mealTargetsFromReviewedTotal(change.target, d.supplement) : d.target
+  return { ...d, target, originalTarget: d.target, approval, macroAdjustment, change }
 }
 
 function previewRevision(base: ReturnType<typeof baseData>, photo: any, area: Area): string {
   return area === "dieta" ? digest({ base: base.revision, approvedTarget: photo.approvedNutritionTarget?.token ?? null,
+    requestedPhase: photo.nutritionTargetRequest?.phase ?? null,
     catalogVersion: FOOD_CATALOG_VERSION, mirrorVersion: DIET_MIRROR_VERSION,
     mirror: base.dietMirror ? { source: base.dietMirror.source,
       direct: digest(base.dietMirror.direct), nested: digest(base.dietMirror.nested) } : null,
@@ -513,7 +537,7 @@ function enforceExistingPortionLimits(foods: any[]) {
 }
 
 function applyDietLayout(layout: unknown, base: ReturnType<typeof baseData>, userData: any, photo: any, uid: string, photoId: string) {
-  const { original, mealCount, target, supplement, actual, f, approval } = selectedDietTargets(base, userData, photo, uid, photoId)
+  const { original, mealCount, target, supplement, actual, f, approval, macroAdjustment, originalTarget, change } = selectedDietTargets(base, userData, photo, uid, photoId)
   const items = dietItems(original)
   const byId = new Map<string, any>(items.map((item: any) => [item.id, item.food]))
   const byCatalog = new Map(autoCatalog(base.q).map(food => [food.id, food] as const))
@@ -581,6 +605,15 @@ function applyDietLayout(layout: unknown, base: ReturnType<typeof baseData>, use
     const differences = nutrients.filter(k => !withinNutritionTarget(totals[k], actual[k])).map(k => `${k}: original ${actual[k].toFixed(1)}, proposta ${totals[k].toFixed(1)}`)
     return review("A nova composição altera os totais além da tolerância permitida: " + differences.join("; "))
   }
+  if (macroAdjustment && (["protein", "carbs", "fats"] as const).some(k => {
+    const before = macroAdjustment.previous[k], after = macroAdjustment.target[k]
+    const oldActual = actual[k] + supplement[k], newActual = totals[k] + supplement[k]
+    return before !== after && (Math.sign(after-before)*(newActual-oldActual) <= 0 ||
+      Math.abs(newActual-after) >= Math.abs(oldActual-after))
+  })) return review("O ajuste proposto deve aproximar os macros reais das novas metas, não apenas alterar os números da meta.")
+  if (macroAdjustment && nutrients.some(k => !withinNutritionTarget(totals[k], originalTarget[k]))) {
+    return review("O ajuste de recomposição deve continuar dentro da margem das metas anteriores e das metas propostas, sem alterar a energia diária.")
+  }
   if (!approval && candidate.meals.every((m: any, i: number) => same(m.foods, original.meals[i].foods))) {
     return review("Nenhum alimento ou quantidade foi realmente alterado.")
   }
@@ -589,7 +622,7 @@ function applyDietLayout(layout: unknown, base: ReturnType<typeof baseData>, use
   candidate.totalCarbs = `${Number(totals.carbs.toFixed(1))}g`
   candidate.totalFats = `${Number(totals.fats.toFixed(1))}g`
   const actualMacros = Object.fromEntries(nutrients.map(k => [k, Number((totals[k] + supplement[k]).toFixed(1))]))
-  const finalTarget = approval?.target.calories ?? f.scientificTarget
+  const finalTarget = change?.target.calories ?? f.scientificTarget
   const scientificCalculations = approval ? {
     ...userData.scientificCalculations,
     finalCalories: approval.target.calories,
@@ -604,11 +637,16 @@ function applyDietLayout(layout: unknown, base: ReturnType<typeof baseData>, use
     targetReviewedAt: approval.approvedAt,
     targetReviewerUid: approval.reviewerUid,
     calculatedAt: FieldValue.serverTimestamp(),
+  } : macroAdjustment ? {
+    ...userData.scientificCalculations,
+    protein: macroAdjustment.target.protein, carbs: macroAdjustment.target.carbs, fats: macroAdjustment.target.fats,
+    targetSource: "recomposition-macro-adjustment",
+    calculatedAt: FieldValue.serverTimestamp(),
   } : null
   return {
     candidate,
     scientificCalculations,
-    reviewedTarget: approval,
+    reviewedTarget: change,
     finalResults: {
       ...f,
       scientificTarget: finalTarget,
@@ -616,7 +654,7 @@ function applyDietLayout(layout: unknown, base: ReturnType<typeof baseData>, use
       actualMacros,
       valuesMatch: withinNutritionTarget(totals.calories + supplement.calories, finalTarget),
       macrosMatch: true,
-      ...(approval ? { generatedAt: FieldValue.serverTimestamp() } : {}),
+      ...(change ? { generatedAt: FieldValue.serverTimestamp() } : {}),
     },
   }
 }
@@ -624,7 +662,7 @@ function applyDietLayout(layout: unknown, base: ReturnType<typeof baseData>, use
 const normalizedName = (v: string) => v.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
 const exerciseNameKey = (v: string) => v.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .replace(/[^a-z0-9]+/g, " ").trim()
-const WORKOUT_OPTIMIZATION_VERSION = "workout-global-v9"
+const WORKOUT_OPTIMIZATION_VERSION = "workout-global-v10-side-plank"
 type ExerciseGroup = keyof typeof optimizationExerciseCatalog | "core"
 type ExerciseType = "compound" | "isolation"
 type ExerciseMode = "bilateral" | "unilateral" | "timed"
@@ -700,6 +738,7 @@ catalog.push(
   extra("core-dead-bug", "Dead bug", "core", "isolation", "unilateral", ["gym", "bodyweight", "dumbbells"], "Deitado, alterne braço e perna opostos com controle do tronco.", ["Deadbug"]),
   extra("core-pallof", "Pallof press na polia", "core", "isolation", "unilateral", ["gym"], "Com a polia ajustada, estenda os braços à frente mantendo o tronco estável; alterne os lados com controle.", ["Pallof press", "Press anti-rotação"]),
   extra("core-bird-dog", "Bird dog", "core", "isolation", "unilateral", ["gym", "bodyweight", "dumbbells"], "Em quatro apoios, alterne braço e perna opostos com o tronco estável.", ["Quadrupedia alternada"]),
+  extra("core-prancha-lateral", "Prancha lateral", "core", "isolation", "timed", ["gym", "bodyweight", "dumbbells"], "Apoie o antebraço e mantenha o tronco alinhado em amplitude confortável; distribua a duração registrada entre os lados.", ["Prancha lateral isométrica"]),
   extra("core-prancha", "Prancha frontal", "core", "isolation", "timed", ["gym", "bodyweight", "dumbbells"], "Apoie antebraços e pés de modo estável, mantendo o tronco controlado.", ["Prancha"]),
   extra("core-abdominal", "Abdominal curto no solo", "core", "isolation", "bilateral", ["gym", "bodyweight", "dumbbells"], "Eleve levemente o tronco em amplitude confortável e retorne com controle.", ["Abdominal crunch", "Crunch", "Abdominal tradicional"]),
   extra("peito-halteres", "Supino reto com halteres", "peito", "compound", "bilateral", ["gym"], "Em banco firme, empurre os halteres com controle e amplitude confortável."),
@@ -1098,7 +1137,7 @@ const coreRangeFor = (rec: {text: string; rule: RecommendationRule}): FeedbackRa
 function matchesFocus(meta: ExerciseMeta | undefined, rule: RecommendationRule): boolean {
   if (!meta || !rule.groups.includes(meta.group)) return false
   if (meta.group === "ombros" && rule.lateralRear) return ["ombros-1", "ombros-5", "ombros-inversa", "ombros-face-pull", "ombros-lateral-polia"].includes(meta.id)
-  if (meta.group === "core" && rule.coreStability) return ["core-prancha", ...alternatingCoreIds].includes(meta.id)
+  if (meta.group === "core" && rule.coreStability) return ["core-prancha", "core-prancha-lateral", ...alternatingCoreIds].includes(meta.id)
   if (meta.group === "pernas" && rule.glutes) return ["pernas-ponte", "pernas-hip-thrust", "pernas-6", "pernas-9"].includes(meta.id)
   if (meta.group === "costas" && rule.backLat && ["costas-2", "costas-8"].includes(meta.id)) return false
   return true
@@ -1747,12 +1786,18 @@ Não escreva novos exercícios, operações, dias, séries ou IDs. As opções d
   return { supported:true,layout,coverage,partial:coverage.some(c=>c.status!=="contemplada") }
 }
 
-function previewChanges(area: Area, previous: any, next: any, approval: ApprovedTarget | null = null, workoutEdits?: unknown): string[] {
+function previewChanges(area: Area, previous: any, next: any, approval: TargetChange | null = null, workoutEdits?: unknown): string[] {
   const lines: string[] = []
   if (area === "dieta") {
     if (approval) {
       const t = approval.target
-      lines.push(`Metas diárias revisadas por profissional (incluindo suplemento): ${t.calories} kcal; P ${t.protein}g; C ${t.carbs}g; G ${t.fats}g. Motivo: ${approval.rationale}`)
+      if (approval.kind === "recompositionMacroTarget") {
+        const old = approval.previous
+        lines.push(`Ajuste das metas de recomposição solicitado no feedback (calorias mantidas):\nAntes: ${old.calories} kcal; P ${old.protein}g; C ${old.carbs}g; G ${old.fats}g.\nDepois: ${t.calories} kcal; P ${t.protein}g; C ${t.carbs}g; G ${t.fats}g.\nMotivo: ${approval.rationale}`)
+      } else {
+        const phaseLabel = approval.phase ? `Fase revisada: ${approval.phase}. ` : ""
+        lines.push(`${phaseLabel}Metas diárias revisadas por profissional (incluindo suplemento): ${t.calories} kcal; P ${t.protein}g; C ${t.carbs}g; G ${t.fats}g. Motivo: ${approval.rationale}`)
+      }
     }
     for (let i = 0; i < previous.meals.length; i++) {
       if (!same(previous.meals[i].foods, next.meals[i].foods)) {
@@ -1808,15 +1853,17 @@ async function propose(area: Area, base: ReturnType<typeof baseData>, userData: 
       portions: dietItems(d.original), availableFoodsPer100g: autoCatalog(base.q),
       mealOnlyTarget: d.target, distribution: getMealCountByGoal(base.q.goal).distribution,
       targetReviewedByProfessional: Boolean(d.approval),
+      reviewedPhase: d.approval?.phase ?? null,
+      targetRecompositionAdjustment: d.macroAdjustment ?? null,
       maximumMealEnergyShift: d.target.calories * NUTRITION_TARGET_TOLERANCE,
       originalMealTotals: d.actual, suggestions: base.suggestions }
-    rules = 'Use IDs de porções já registradas (strings, cada ID no máximo uma vez) e/ou objetos {"foodId":"ID do catálogo","grams":100} com um peso inteiro adequado à porção. Pode adicionar, substituir, remover e mudar quantidades apenas por alimentos catálogo permitido. O código calcula os macros; não envie valores nutricionais. Mantenha a quantidade de refeições, os limites de alimentos por tipo de refeição, os limites do gerador (aveia até 60 g), suplementação e a meta fornecida; respeite preferências, praticidade e restrições. As metas não podem ser modificadas pela IA; use somente a meta aprovada fornecida. Na otimização com metas diárias preservadas, redistribua alimentos, porções e macros entre refeições somente quando corresponder às sugestões. Não é necessário preservar cada macro por refeição: preserve todos os totais diários dentro da margem de 5% em relação às metas e aos valores originais. Mantenha cada refeição e não desloque sua energia acima do maximumMealEnergyShift; esse limite é de reorganização, não uma nova meta. Quando houver nova meta profissional aprovada, siga a distribuição informada. Não invente porções, não repita o mesmo ID nem altere a suplementação. Se a proposta exigir mudança de meta sem aprovação, ou ingrediente não disponível, use supported:false ou partial:true apenas se uma parte justificável puder ser feita dentro das restrições. Layout: uma lista de listas de strings e/ou objetos foodId/grams, uma por refeição.' + "\n" + MEAL_COMPOSITION_GUIDANCE
+    rules = 'Use IDs de porções já registradas (strings, cada ID no máximo uma vez) e/ou objetos {"foodId":"ID do catálogo","grams":100} com um peso inteiro adequado à porção. Pode adicionar, substituir, remover e mudar quantidades apenas por alimentos catálogo permitido. O código calcula os macros; não envie valores nutricionais. Mantenha a quantidade de refeições, os limites de alimentos por tipo de refeição, os limites do gerador (aveia até 60 g), suplementação e a meta fornecida; respeite preferências, praticidade e restrições. As metas não podem ser modificadas nesta etapa pela IA; use somente a meta fornecida pelo servidor. Se targetRecompositionAdjustment existir, a meta fornecida é o pequeno ajuste de macros energeticamente neutro previamente validado e ainda sujeito à confirmação. Na otimização com metas diárias preservadas, redistribua alimentos, porções e macros entre refeições somente quando corresponder às sugestões. Não é necessário preservar cada macro por refeição: preserve todos os totais diários dentro da margem de 5% em relação às metas e aos valores originais. Mantenha cada refeição e não desloque sua energia acima do maximumMealEnergyShift; esse limite é de reorganização, não uma nova meta. Quando houver nova meta profissional aprovada, siga a distribuição informada. Não invente porções, não repita o mesmo ID nem altere a suplementação. Se a proposta exigir mudança de meta sem aprovação, ou ingrediente não disponível, use supported:false ou partial:true apenas se uma parte justificável puder ser feita dentro das restrições. Layout: uma lista de listas de strings e/ou objetos foodId/grams, uma por refeição.' + "\n" + MEAL_COMPOSITION_GUIDANCE
   } else {
     return proposeWorkout(base)
   }
   if (!process.env.OPENAI_API_KEY) throw new OptimizationError("Serviço de IA indisponível.", 503, "AI_NOT_CONFIGURED")
   const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 45_000, maxRetries: 0 })
-  if (!base.suggestions.length && !context.targetReviewedByProfessional) {
+  if (!base.suggestions.length && !context.targetReviewedByProfessional && !context.targetRecompositionAdjustment) {
     return review("Não há ajuste alimentar aplicável sem revisão das metas ou dos dados atuais.")
   }
   let correction = ""
@@ -1895,14 +1942,27 @@ export async function POST(request: NextRequest) {
           throw new OptimizationError("Avaliação não encontrada.", 404, "NOT_FOUND")
         }
         if (photo.optimizationAppliedAreas?.dieta) throw new OptimizationError("Faça nova avaliação para modificar a dieta novamente.", 409, "ALREADY_APPLIED")
-        if (photo.nutritionTargetRequest?.status === "pending") return
+        let phase: NutritionPhase | null = null
+        if (body.acceptPhase === true) {
+          const u = await transaction.get(userRef)
+          const userData = u.data()
+          const strategy = parseNutritionStrategy(photo.nutritionStrategy)
+          if (!strategy || !needsPhaseReview(strategy, userData?.quizData, userData)) {
+            throw new OptimizationError("Não há mudança de fase aplicável nesta avaliação.", 422, "NO_PHASE_REVIEW")
+          }
+          // Enforce ownership, original quiz, current plan and adult profile.
+          baseData(uid, userData, photo, "dieta")
+          phase = strategy.phase
+        }
+        if (photo.nutritionTargetRequest?.status === "pending" &&
+            (!phase || photo.nutritionTargetRequest.phase === phase)) return
         transaction.update(photoRef, {
-          nutritionTargetRequest: { requestedAt: new Date().toISOString(), uid, status: "pending" },
+          nutritionTargetRequest: { requestedAt: new Date().toISOString(), uid, status: "pending", ...(phase ? { phase } : {}) },
           approvedNutritionTarget: FieldValue.delete(),
         })
       })
       return NextResponse.json({ success: true, status: "review_requested",
-        message: "Solicitação registrada. A meta permanece inalterada até revisão e confirmação." })
+        message: body.acceptPhase === true ? "Estratégia aceita e registrada para revisão. O plano atual permanece ativo até a aprovação e confirmação das novas metas." : "Solicitação registrada. A meta permanece inalterada até revisão e confirmação." })
     }
 
     if (action === "approveNutritionTarget") {
@@ -1924,6 +1984,11 @@ export async function POST(request: NextRequest) {
         const base = baseData(owner, userData, photo, "dieta")
         if (base.dietMirror) throw new OptimizationError("Sincronize as duas versões da dieta antes de aprovar uma nova meta.", 409, "DIET_SYNC_REQUIRED")
         const original = validatedDiet(base.plan, base.q, userData, photo)
+        const requestedPhase = photo.nutritionTargetRequest.phase
+        if (requestedPhase && (!["cutting", "bulking", "recomposicao"].includes(requestedPhase) ||
+            body.reviewedPhase !== requestedPhase || parseNutritionStrategy(photo.nutritionStrategy)?.phase !== requestedPhase)) {
+          throw new OptimizationError("Confirme a fase solicitada na revisão profissional.", 400, "INVALID_PHASE_REVIEW")
+        }
         mealTargetsFromReviewedTotal(body.target, original.supplement)
         // A professional supplies the new daily totals after individualized
         // assessment; the AI is never authorized to prescribe them from photos.
@@ -1933,6 +1998,7 @@ export async function POST(request: NextRequest) {
         const approval: ApprovedTarget = {
           kind: "reviewedNutritionTarget", uid: owner, photoId, reviewerUid: uid,
           revision: base.revision, target, rationale: body.rationale.trim(),
+          ...(requestedPhase ? { phase: requestedPhase } : {}),
           approvedAt: new Date().toISOString(), expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
         }
         transaction.update(photoRef, {
@@ -2040,13 +2106,19 @@ export async function POST(request: NextRequest) {
       if (area === "dieta") {
         update.finalResults = result.finalResults
         if (result.scientificCalculations) update.scientificCalculations = result.scientificCalculations
+        if (result.reviewedTarget?.kind === "reviewedNutritionTarget" && result.reviewedTarget.phase) {
+          update.nutritionPhaseStrategy = {
+            phase: result.reviewedTarget.phase, target: result.reviewedTarget.target,
+            photoId, appliedAt, rationale: result.reviewedTarget.rationale,
+          }
+        }
       }
       transaction.update(userRef, update)
       transaction.update(photoRef, {
         optimizationApplied: true,
         optimizationAppliedAt: appliedAt,
         [`optimizationAppliedAreas.${area}`]: { appliedAt, partial: signed.proposal.partial === true },
-        ...(result.reviewedTarget ? { "nutritionTargetRequest.status": "applied" } : {}),
+        ...(result.reviewedTarget?.kind === "reviewedNutritionTarget" ? { "nutritionTargetRequest.status": "applied" } : {}),
       })
       return {
         syncOnly: false as const,
