@@ -3,7 +3,7 @@ import { balanceDietPortions, referenceFoodPrompt } from "@/lib/diet-portion-bal
 import { requireUser } from "@/lib/require-user"
 import { calculateScientificCaloriesDetails, getNutritionGoalMode } from "@/lib/calorieCalculator"
 import { adminDb, admin } from "@/lib/firebaseAdmin"
-import { getExerciseCountRange, normalizeWorkoutTime, validWorkoutExerciseCount, workoutExerciseKind, hasTreadmillEquipment, WORKOUT_COMPLEMENT_GUIDANCE, getMealCountByGoal, validateAndCalculateDiet, NUTRITION_TARGET_TOLERANCE, withinNutritionTarget, mealCompositionErrors, MEAL_COMPOSITION_GUIDANCE, MAX_RICE_GRAMS_PER_MEAL, normalizeMealName, type NutritionTotals } from "@/lib/plan-optimization-rules"
+import { getExerciseCountRange, normalizeWorkoutTime, validWorkoutExerciseCount, workoutExerciseKind, hasTreadmillEquipment, parseTreadmillMinutes, validTreadmillMinutes, WORKOUT_COMPLEMENT_GUIDANCE, getMealCountByGoal, validateAndCalculateDiet, NUTRITION_TARGET_TOLERANCE, withinNutritionTarget, mealCompositionErrors, MEAL_COMPOSITION_GUIDANCE, MAX_RICE_GRAMS_PER_MEAL, normalizeMealName, type NutritionTotals } from "@/lib/plan-optimization-rules"
 
 export const maxDuration = 100
 
@@ -866,7 +866,7 @@ DADOS DO CLIENTE PARA PERSONALIZAÇÃO:
 - Áreas problemáticas: ${quizData.problemAreas?.join(", ") || "Nenhuma específica"}
 - Tempo disponível: ${quizData.workoutTime}
 - Equipamentos: ${quizData.equipment?.join(", ") || "Academia"}
-- Fase atual: ${quizData.phase || "Não definida"} ${quizData.phase === "cutting" ? "(CUTTING: priorizar exercícios compostos + cardio, volume moderado, intensidade alta)" : quizData.phase === "bulking" ? "(BULKING: priorizar exercícios compostos com carga progressiva, mais volume, menos cardio)" : ""}
+- Fase atual: ${quizData.phase || "Não definida"} ${quizData.phase === "cutting" ? "(CUTTING: priorizar musculação adequada e considerar cardio opcional ajustado ao perfil)" : quizData.phase === "bulking" ? "(BULKING: priorizar exercícios compostos com carga progressiva, mais volume, menos cardio)" : ""}
 - BF atual: ${quizData.currentBF || "Não informado"}% | BF meta: ${quizData.targetBF || "Não informado"}%
 - Preferências de exercício:
   * Cardio: ${quizData.exercisePreferences?.cardio || "Não informado"}
@@ -996,7 +996,7 @@ JSON OBRIGATÓRIO:
           Array.isArray(day.exercises) &&
           validWorkoutExerciseCount(day.exercises, quizData.workoutTime || "45-60min") &&
           day.exercises.every((ex: any) => workoutExerciseKind(ex) !== "treadmill" ||
-            (hasTreadmillEquipment(quizData.equipment) && Number(ex.sets) === 1 && /^(?:[1-9]|[12]\d|30)\s*(?:min|minutos?)$/i.test(String(ex.reps).trim()))) &&
+            (hasTreadmillEquipment(quizData.equipment) && Number(ex.sets) === 1 && validTreadmillMinutes(parseTreadmillMinutes(ex.reps)))) &&
           new Set(day.exercises.map((ex: any) => String(ex?.name || "").trim().toLowerCase())).size === day.exercises.length &&
           day.exercises.every((ex: any) =>
             typeof ex?.name === "string" && ex.name.trim() &&

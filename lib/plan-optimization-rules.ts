@@ -38,6 +38,18 @@ export function getExerciseCountRange(workoutTime: string) {
 // principal exercise limit. Compounds that incidentally engage core still count.
 export const MAX_CORE_COMPLEMENTS = 3
 export const MAX_TREADMILL_COMPLEMENTS = 1
+// Bound automatic cardio prescriptions to the same limits used by generation.
+// This is an application guard, not a medical exercise-duration recommendation.
+export const MAX_TREADMILL_MINUTES = 30
+export const TREADMILL_MINUTE_OPTIONS = [5, 10, 15, 20, 25, 30] as const
+export function parseTreadmillMinutes(value: unknown): number | null {
+  const m = typeof value === "string" ? value.trim().match(/^(\d{1,3})\s*(?:min|minutos?)$/i) : null
+  const n = m ? Number(m[1]) : NaN
+  return Number.isInteger(n) && n >= 1 ? n : null
+}
+export function validTreadmillMinutes(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= MAX_TREADMILL_MINUTES
+}
 export type WorkoutExerciseKind = "principal" | "core" | "treadmill"
 export function workoutExerciseKind(exercise: unknown): WorkoutExerciseKind {
   const name = typeof exercise === "string" ? exercise : (exercise as {name?: unknown} | null)?.name
@@ -60,7 +72,7 @@ export function validWorkoutExerciseCount(exercises: unknown[], workoutTime: str
   return n.principal >= range.min && n.principal <= range.max &&
     n.core <= MAX_CORE_COMPLEMENTS && n.treadmill <= MAX_TREADMILL_COMPLEMENTS
 }
-export const WORKOUT_COMPLEMENT_GUIDANCE = "A faixa de exercícios por sessão vale APENAS para exercícios principais de musculação. Core/abdominais específicos e esteira são complementos opcionais contabilizados à parte, em qualquer objetivo. Preserve os principais quando incluir um complemento. Coloque os complementos depois dos exercícios principais quando adequado à sessão. Até 3 exercícios de core e 1 esteira por sessão como limites de estrutura, não metas obrigatórias. Inclua apenas se pertinente aos dados e preferências, respeitando equipamento, experiência, recuperação e duração total (incluindo os complementos). Esteira somente com equipamento disponível; registre 1 bloco com duração em minutos, sem intensidade alta obrigatória."
+export const WORKOUT_COMPLEMENT_GUIDANCE = "A faixa de exercícios por sessão vale APENAS para exercícios principais de musculação. Core/abdominais específicos e esteira são complementos opcionais contabilizados à parte, em qualquer objetivo. Preserve os principais quando incluir um complemento. Coloque os complementos depois dos exercícios principais quando adequado à sessão. Até 3 exercícios de core e 1 esteira por sessão como limites de estrutura, não metas obrigatórias. Inclua apenas se pertinente aos dados e preferências, respeitando equipamento, experiência, recuperação e rotina. O tempo selecionado no quiz é o de musculação, incluindo o core quando pertinente. A esteira pode ser feita adicionalmente, fora desse tempo, se o cliente tiver disponibilidade; não corte musculação para encaixá-la. Esteira somente com equipamento disponível; indique o dia e a duração individualizada de 1 bloco em minutos (até 30 na proposta automática, preferindo 5, 10, 15, 20, 25 ou 30), em ritmo confortável, sem obrigar cardio de alta intensidade. Não inclua cardio por aparência das fotos nem para compensar comida; não imponha um complemento que conflite com o perfil, a rotina ou restrições."
 
 export function getMealCountByGoal(goal: string | string[]) {
   const goals = Array.isArray(goal) ? goal : [goal]
@@ -164,6 +176,13 @@ export type NutritionTotals = {
 
 // Daily plan tolerance; distinct from checking the internal arithmetic of the targets.
 export const NUTRITION_TARGET_TOLERANCE = 0.05
+
+// Product sanity guard for a daily plan of four or five meals. This is not a
+// meal-by-meal calorie prescription or a percentage change from the old plan.
+// Uses the meal-only energy target (supplements are excluded).
+export function flexibleMealEnergyRange(targetCalories: number) {
+  return { min: targetCalories * 0.05, max: targetCalories * 0.5 }
+}
 
 export function withinNutritionTarget(actual: number, target: number): boolean {
   if (!Number.isFinite(actual) || !Number.isFinite(target) || actual < 0 || target < 0) return false

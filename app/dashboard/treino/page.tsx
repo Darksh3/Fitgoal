@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useAuthState } from "react-firebase-hooks/auth"
 import { auth, db } from "@/lib/firebaseClient"
-import { countWorkoutExercises, workoutExerciseKind } from "@/lib/plan-optimization-rules"
+import { countWorkoutExercises, workoutExerciseKind, parseTreadmillMinutes } from "@/lib/plan-optimization-rules"
 import { writeUserCache } from "@/lib/client-plan-view"
 import { doc, getDoc, updateDoc } from "firebase/firestore"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -648,7 +648,7 @@ export default function TreinoPage() {
                 <div className="flex items-center gap-3">
                   <Target className="h-8 w-8 text-green-600 dark:text-green-400 flex-shrink-0" />
                   <div className="flex flex-col justify-center">
-                    <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Duração Média por Treino</p>
+                    <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Tempo de musculação (esteira à parte)</p>
                     <p className="text-lg font-bold text-gray-900 dark:text-white">
                       {workoutPlan.days[0]?.duration || "Não especificado"}
                     </p>
@@ -704,7 +704,9 @@ export default function TreinoPage() {
                         <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
                           {(() => {
                             const counts = countWorkoutExercises(day.exercises ?? [])
-                            return [`${counts.principal} exercícios principais`, counts.core ? `${counts.core} ${counts.core===1?"abdominal":"abdominais"}` : null, counts.treadmill ? "esteira" : null].filter(Boolean).join(" + ")
+                            const times = (day.exercises ?? []).filter(e => workoutExerciseKind(e) === "treadmill").map(e => parseTreadmillMinutes(e.reps))
+                            const minutes = times.every(n => n !== null) ? times.reduce((sum: number, n) => sum + (n ?? 0), 0) : null
+                            return [`${counts.principal} exercícios principais`, counts.core ? `${counts.core} ${counts.core===1?"abdominal":"abdominais"}` : null, counts.treadmill ? (minutes === null ? "esteira (tempo à parte)" : `esteira (+${minutes} min)`) : null].filter(Boolean).join(" + ")
                           })()}
                         </p>
                       </div>
@@ -736,7 +738,7 @@ export default function TreinoPage() {
                                 {workoutExerciseKind(exercise)==="treadmill"?"Blocos":"Séries"}: {exercise.sets}
                               </span>
                               <span className="px-3 py-1 text-xs font-medium rounded-full bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-                                {workoutExerciseKind(exercise)==="treadmill"?"Duração":"Repetições / tempo"}: {exercise.reps}
+                                {workoutExerciseKind(exercise)==="treadmill"?"Tempo adicional":"Repetições / tempo"}: {exercise.reps}
                               </span>
                               <span className="px-3 py-1 text-xs font-medium rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 border border-green-200 dark:border-green-800">
                                 Descanso: {exercise.rest}
