@@ -3,7 +3,7 @@ import { balanceDietPortions, referenceFoodPrompt } from "@/lib/diet-portion-bal
 import { requireUser } from "@/lib/require-user"
 import { calculateScientificCaloriesDetails, getNutritionGoalMode } from "@/lib/calorieCalculator"
 import { adminDb, admin } from "@/lib/firebaseAdmin"
-import { getExerciseCountRange, normalizeWorkoutTime, getMealCountByGoal, validateAndCalculateDiet, NUTRITION_TARGET_TOLERANCE, withinNutritionTarget, mealCompositionErrors, MEAL_COMPOSITION_GUIDANCE, MAX_RICE_GRAMS_PER_MEAL, normalizeMealName, type NutritionTotals } from "@/lib/plan-optimization-rules"
+import { getExerciseCountRange, normalizeWorkoutTime, validWorkoutExerciseCount, workoutExerciseKind, hasTreadmillEquipment, WORKOUT_COMPLEMENT_GUIDANCE, getMealCountByGoal, validateAndCalculateDiet, NUTRITION_TARGET_TOLERANCE, withinNutritionTarget, mealCompositionErrors, MEAL_COMPOSITION_GUIDANCE, MAX_RICE_GRAMS_PER_MEAL, normalizeMealName, type NutritionTotals } from "@/lib/plan-optimization-rules"
 
 export const maxDuration = 100
 
@@ -874,7 +874,9 @@ DADOS DO CLIENTE PARA PERSONALIZAÇÃO:
   * Yoga/Flexibilidade: ${quizData.exercisePreferences?.yoga || "Não informado"}
 
 INSTRUÇÕES OBRIGATÓRIAS DE PERSONALIZAÇÃO:
-- Cada dia deve ter EXATAMENTE ${exerciseRange.min}-${exerciseRange.max} exercícios (${exerciseRange.description})
+- Cada dia deve ter ${exerciseRange.min}-${exerciseRange.max} exercícios PRINCIPAIS de musculação.
+- ${WORKOUT_COMPLEMENT_GUIDANCE}
+- Esteira disponível: ${hasTreadmillEquipment(quizData.equipment) ? "sim" : "não confirmado"}; se não confirmada, não inclua esteira.
 
 DIVISÃO DE TREINO VS ÁREAS DE FOCO - REGRAS CRÍTICAS:
 
@@ -992,7 +994,9 @@ JSON OBRIGATÓRIO:
           typeof day?.focus === "string" && day.focus.trim() &&
           typeof day?.duration === "string" && day.duration.trim() &&
           Array.isArray(day.exercises) &&
-          day.exercises.length >= exerciseRange.min && day.exercises.length <= exerciseRange.max &&
+          validWorkoutExerciseCount(day.exercises, quizData.workoutTime || "45-60min") &&
+          day.exercises.every((ex: any) => workoutExerciseKind(ex) !== "treadmill" ||
+            (hasTreadmillEquipment(quizData.equipment) && Number(ex.sets) === 1 && /^(?:[1-9]|[12]\d|30)\s*(?:min|minutos?)$/i.test(String(ex.reps).trim()))) &&
           new Set(day.exercises.map((ex: any) => String(ex?.name || "").trim().toLowerCase())).size === day.exercises.length &&
           day.exercises.every((ex: any) =>
             typeof ex?.name === "string" && ex.name.trim() &&
@@ -1123,7 +1127,7 @@ Retorne a estrutura JSON completa. Se não conseguir, não falsifique dados.`
           } catch (error) {
             workoutValidationErrors = ["Treino inválido, incompleto ou não gerado no tempo disponível."]
             console.warn("[WORKOUT] Attempt failed", attempt, error instanceof Error ? error.name : "Error")
-            correction = `\nA tentativa anterior foi rejeitada. Retorne exatamente ${requestedDays} dias distintos; cada dia com ${exerciseRange.min} a ${exerciseRange.max} exercícios distintos, completos e compatíveis com os equipamentos informados, sem alterar a frequência.`
+            correction = `\nA tentativa anterior foi rejeitada. Retorne exatamente ${requestedDays} dias distintos; cada dia com ${exerciseRange.min} a ${exerciseRange.max} exercícios PRINCIPAIS distintos, completos e compatíveis com os equipamentos informados, sem alterar a frequência. ${WORKOUT_COMPLEMENT_GUIDANCE}`
           }
         }
         // Não salvar o fallback aleatório: ele não verifica equipamentos/tempo.

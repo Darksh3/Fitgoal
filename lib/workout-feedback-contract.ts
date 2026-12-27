@@ -2,7 +2,7 @@
 // The original analysis.ajustes.treino.sugestoes strings remain authoritative
 // for display and for associating the structured recommendation.
 export const WORKOUT_FEEDBACK_VERSION = 1 as const
-const groups = ["peito", "costas", "ombros", "biceps", "triceps", "pernas", "core"] as const
+const groups = ["peito", "costas", "ombros", "biceps", "triceps", "pernas", "core", "cardio"] as const
 const operations = ["replace", "add", "reduce", "remove"] as const
 export type FeedbackGroup = typeof groups[number]
 export type FeedbackOperation = typeof operations[number]
@@ -30,7 +30,7 @@ export type StructuredWorkoutFeedback = {
 
 const focusByGroup: Record<FeedbackGroup, FeedbackFocus[]> = {
   peito: ["general"], costas: ["general", "dorsais"], ombros: ["general", "lateral_posterior"],
-  biceps: ["general"], triceps: ["general"], pernas: ["general", "gluteos"], core: ["general", "estabilidade_core"],
+  biceps: ["general"], triceps: ["general"], pernas: ["general", "gluteos"], core: ["general", "estabilidade_core"], cardio: ["general"],
 }
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v)
 const integerIn = (v: unknown, min: number, max: number): v is number =>
@@ -123,11 +123,11 @@ Se ajustes.necessario não for true, treino.status não for "ajuste necessário"
 Caso contrário, retorne workoutFeedback:{"version":1,"recommendations":[{"suggestionIndex":0,"sourceText":"copie exatamente a sugestão textual do índice 0","direction":"increase","targets":[{"group":"costas","focus":"dorsais","preferredExercises":[],"weeklyDirectSets":null}],"dayIndices":null,"operations":["replace","add"],"weeklyCoreDays":null}]}.
 Para cada texto, crie um registro com índice ORIGINAL (0,1,2...), sourceText EXATAMENTE igual e uma direção principal. Não altere a redação para adequá-la ao metadado. Exemplos norteiam o formato, nunca são prescrições para este cliente.
 - direction: increase (priorizar/incluir), decrease (reduzir) ou other (instrução ambígua, mista ou não representável; operations:[], targets:[] se não houver grupo claro). Não confunda a justificativa secundária com o alvo da alteração.
-- group: peito, costas, ombros, biceps, triceps, pernas ou core. focus: general; para costas também dorsais; para ombros também lateral_posterior; para pernas também gluteos; para core também estabilidade_core. Cada grupo aparece no máximo uma vez por registro; inclua TODOS os grupos-alvo, não apenas o primeiro.
+- group: peito, costas, ombros, biceps, triceps, pernas, core ou cardio (esteira explicitamente indicada). focus: general; para costas também dorsais; para ombros também lateral_posterior; para pernas também gluteos; para core também estabilidade_core. Cada grupo aparece no máximo uma vez por registro; inclua TODOS os grupos-alvo, não apenas o primeiro.
 - preferredExercises: nomes/variações EXPRESSAMENTE mencionados na sugestão, ou []. Não invente exercícios novos neste metadado.
 - weeklyDirectSets: {"min": inteiro, "max": inteiro} somente quando a sugestão expressar faixa ou número de séries DIRETAS por SEMANA desse grupo; número único vira min=max. Caso contrário null. Não crie uma meta que não esteja no texto.
 - dayIndices: índices dos dias existentes explicitamente indicados na sugestão; null se a sugestão não restringir dias. Nunca crie novos dias ou altere frequência.
-- operations: subconjunto de replace/add para increase, replace/reduce/remove para decrease; outro caso []. Para increase, considere replace e add quando ambos forem pertinentes (substituição é alternativa à inclusão se o tempo não permitir); para decrease, permita reduce/remove/replace quando pertinentes. Preserve as regras do treino do quiz. Não autorize cargas, séries extras, réplicas de exercícios ou alteração de dias/descanso por causa da foto.
+- operations: subconjunto de replace/add para increase, replace/reduce/remove para decrease; outro caso []. Para increase, considere replace e add quando ambos forem pertinentes (para core/esteira, prefira inclusão como complemento fora da contagem principal; não sacrifique exercício de musculação para encaixar na contagem); para decrease, permita reduce/remove/replace quando pertinentes. Preserve as regras do treino do quiz. Não autorize cargas, séries extras de musculação, réplicas de exercícios ou alteração de dias/descanso por causa da foto.
 - weeklyCoreDays: faixa de dias de estímulo de core ({"min":inteiro,"max":inteiro}) SOMENTE quando expressamente citada; não é a frequência semanal total. Caso contrário null.
 As sugestões e sua estrutura devem se fundamentar no treino atual e no quiz; a foto é informação complementar, não diagnóstico. Não faça inferências clínicas, nem prescreva intensificação baseada apenas na imagem. Nenhum campo interno autoriza aplicar mudanças. Não modifique metas nutricionais neste metadado.
 `

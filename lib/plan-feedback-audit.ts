@@ -1,4 +1,4 @@
-import { getExerciseCountRange, withinNutritionTarget, MEAL_COMPOSITION_GUIDANCE, type NutritionTotals } from "@/lib/plan-optimization-rules"
+import { getExerciseCountRange, countWorkoutExercises, workoutExerciseKind, WORKOUT_COMPLEMENT_GUIDANCE, withinNutritionTarget, MEAL_COMPOSITION_GUIDANCE, type NutritionTotals } from "@/lib/plan-optimization-rules"
 import { getNutritionGoalMode } from "@/lib/calorieCalculator"
 import { mealNutrition, nutritionNumber, sumNutrition, visibleMealFoods, type ManualDietAdjustments, type ViewNutrition } from "@/lib/client-plan-view"
 
@@ -92,18 +92,20 @@ export function buildWorkoutFeedbackAudit(workoutPlan: any, workoutTime: string)
   const range = getExerciseCountRange(workoutTime)
   const days = workoutPlan.days.map((day: any, index: number) => {
     const exercises = Array.isArray(day?.exercises) ? day.exercises : null
-    const sets: number[] | null = exercises?.map((exercise: any) =>
+    const counts = exercises ? countWorkoutExercises(exercises) : null
+    const sets: number[] | null = exercises?.filter((exercise: any) => workoutExerciseKind(exercise) !== "treadmill").map((exercise: any) =>
       typeof exercise?.sets === "number" || typeof exercise?.sets === "string" && /^\d+$/.test(exercise.sets.trim())
         ? Number(exercise.sets) : NaN) ?? null
     return {
       index, name: day?.title || day?.day || null,
       exerciseCount: exercises?.length ?? null,
-      withinExerciseCountRange: exercises ? exercises.length >= range.min && exercises.length <= range.max : null,
+      principalExerciseCount: counts?.principal ?? null, coreExerciseCount: counts?.core ?? null, treadmillCount: counts?.treadmill ?? null,
+      withinExerciseCountRange: counts ? counts.principal >= range.min && counts.principal <= range.max : null,
       totalSets: sets && sets.every(n => Number.isSafeInteger(n) && n > 0) ? sets.reduce((a, b) => a + b, 0) : null,
     }
   })
   return {
-    prescribedExerciseRange: { min: range.min, max: range.max }, days,
+    prescribedExerciseRange: { min: range.min, max: range.max }, rangeAppliesTo: "principal", days,
     totalExercises: days.every((d: any) => d.exerciseCount !== null) ? days.reduce((n: number, d: any) => n + d.exerciseCount, 0) : null,
     totalSets: days.every((d: any) => d.totalSets !== null) ? days.reduce((n: number, d: any) => n + d.totalSets, 0) : null,
   }
@@ -199,7 +201,7 @@ DIRETRIZES PARA AJUSTES APLICÁVEIS:
 - Quando houver dados válidos e motivo para ajuste alimentar, indique a refeição de origem e destino (se pertinente), nome do alimento existente, alteração concreta de composição/porção ou alternativa de alimento compatível, e justifique seu efeito na distribuição, variedade ou praticidade. As quantidades propostas são sugestões sujeitas ao recálculo de composição e à validação no servidor, não números garantidos. Mantenha as metas diárias validadas, a suplementação registrada e o número de refeições; somente quando o formato em lote incluir nutritionStrategy, esse metadado separado pode propor uma redistribuição de metas de macros energeticamente neutra, baseada em informações não visuais. Não prescreva novas calorias, déficit/superávit ou doses de suplemento com base na foto. Nunca sugira restrições excessivas ou mudanças baseadas só na aparência.
 - Na otimização de dieta, a distribuição por refeição pode mudar quando pertinente, mantendo as metas diárias. Não confunda isso com o botão de substituir uma refeição, que preserva seus macros. Só sugira alimentos que respeitem as preferências e restrições informadas.
 - No treino, se o objetivo for reduzir o total de séries de uma sessão, a ação deve diminuir séries efetivamente; não troque exercícios por outros com o mesmo volume. Prefira indicar os isoladores existentes e as séries antes/depois, preservando os movimentos principais. Se mencionar uma faixa de séries por sessão, confira a soma após as mudanças. Para core, conte dias distintos, nunca dois exercícios no mesmo dia como duas sessões; não peça simultaneamente aumentar a frequência e evitar incluir em outros dias. Separe sugestões de redução de volume, inclusão, manutenção e progressão, em vez de misturá-las no mesmo item.
-- No treino, cite o dia, o exercício atual, séries/repetições registrados e o ajuste específico (reduzir séries, substituir, remover ou incluir), justificando com a estrutura semanal e os objetivos. Identifique quais exercícios preservar e evite recomendações conflitantes. Respeite o intervalo de exercícios por sessão informado nos dados; não trate a contagem dentro do intervalo como erro por si só. Se o cliente selecionou mais de 60 minutos, não imponha teto de 60 minutos; estime a duração com exercícios, séries e descansos, usando o intervalo de 8–12 exercícios quando for o cadastrado. Não altere a frequência semanal nem sugira aumento de carga/volume por foto. Não transforme revisão de técnica, dor, progressão de carga/repetições ao longo do tempo, alternância de exercícios por semana, periodização não suportada ou cardio não representável em alteração automática de exercício; coloque orientações de acompanhamento nas dicas, não na lista de mudanças aplicáveis.
+- No treino, cite o dia, o exercício atual, séries/repetições registrados e o ajuste específico (reduzir séries, substituir, remover ou incluir), justificando com a estrutura semanal e os objetivos. Identifique quais exercícios preservar e evite recomendações conflitantes. Respeite o intervalo de exercícios PRINCIPAIS por sessão informado nos dados; não trate a contagem dentro do intervalo como erro por si só. ${WORKOUT_COMPLEMENT_GUIDANCE} O core e a esteira não exigem substituir um exercício principal para encaixar na contagem. A necessidade deve decorrer do plano, do quiz e da rotina, não da aparência nas fotos. Se o cliente selecionou mais de 60 minutos, não imponha teto de 60 minutos; estime a duração com exercícios, séries e descansos, usando o intervalo de 8–12 exercícios principais quando for o cadastrado. Não altere a frequência semanal nem sugira aumento de carga/volume por foto. Não transforme revisão de técnica, dor, progressão de carga/repetições ao longo do tempo, alternância de exercícios por semana, periodização não suportada ou cardio não representável em alteração automática de exercício; coloque orientações de acompanhamento nas dicas, não na lista de mudanças aplicáveis.
 - Nas listas de ajustes, inclua somente mudanças concretas que tenham evidência e possam ser preparadas como prévia; se os dados impedirem uma proposta, explique o impedimento no texto de avaliação ou dicas. Uma solicitação de revisão de meta não é autorização para aplicá-la. Não force quantidade de sugestões, não invente problemas e mantenha o plano quando for coerente. Cada alteração passa por validação e confirmação do cliente.
 ${MEAL_COMPOSITION_GUIDANCE}
 `

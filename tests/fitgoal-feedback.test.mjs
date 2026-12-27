@@ -71,6 +71,9 @@ export const generateText = async cfg => {
   return { text: JSON.stringify(state.analysis) }
 }
 export default class OpenAI {
+  static APIConnectionTimeoutError = class extends Error {}
+  static APIConnectionError = class extends Error {}
+  static APIError = class extends Error {}
   chat = { completions: { create: async cfg => {
     state.calls.push(cfg.messages.at(-1).content)
     const item = state.proposals.shift()
@@ -226,6 +229,7 @@ test("optimizer rejects extreme meal energy displacement and retries using actua
   const r=await preview(); assert.equal(r.status,200,await r.clone().text())
   assert.equal(state.calls.length,2)
   assert.match(state.calls[1],/altera a energia em excesso/)
+  assert.deepEqual(JSON.parse(state.calls[0]).meals[0].allowedEnergyRange,{min:400,max:600})
   assert.equal(state.writes.length,0)
 })
 test("optimizer rejects lost nutrients, duplicate portion IDs and no-op layouts without writes", async () => {
@@ -497,4 +501,44 @@ test("session-volume feedback cannot select exercise substitutions and reports r
   const confirmed=await optimize(req({area:"treino",action:"apply",photoId:"p1",proposalToken:proposed.proposalToken}))
   assert.equal(confirmed.status,200,await confirmed.clone().text())
   assert.deepEqual(state.records.get("users/u1").workoutPlan.days[0].exercises.map(e=>e.name),workout.days[0].exercises.map(e=>e.name))
+})
+
+test("core and treadmill can be added outside eight main slots, with no forced removal, and signed preview applies",async()=>{
+  const names=["Supino Reto","Desenvolvimento com Halteres","Flexão de Braços","Tríceps Polia","Elevação Lateral","Peck Deck","Tríceps Testa","Crucifixo reto"]
+  const exercise=(name,sets=3,reps="8-12")=>({name,sets,reps,rest:"60s",description:"Teste controlado"})
+  const workout={days:[{title:"Push",exercises:names.map(n=>exercise(n))},{title:"Lower",exercises:["Agachamento","Leg Press","Cadeira Extensora","Cadeira Flexora","Elevação de Panturrilha","Stiff com Halteres","Afundo","Cadeira abdutora","Prancha","Abdominal na máquina"].map(n=>exercise(n))}]}
+  const q={...quizData,trainingDays:2,workoutTime:"45-60",equipment:["gym"]}
+  const feedback={...analysis,ajustes:{...analysis.ajustes,treino:{status:"ajuste necessário",sugestoes:["Incluir exercícios de core em pelo menos mais um dia além do Lower (acrescentar prancha no dia Push).","Incluir esteira no Push, se houver tempo e equipamento."]}}}
+  reset({quizData:q,workoutPlan:workout,plans:{dietPlan,workoutPlan:workout}},{userQuizData:q,analysis:feedback})
+  state.proposals=[
+    ctx=>{
+      const [core,cardio]=ctx.recommendations
+      assert.deepEqual(core.coreDays,{min:2,max:2})
+      assert.deepEqual(core.scope,[0])
+      const plank=ctx.options.add.find(row=>row[1]===0&&row[2]==="core-prancha"&&core.primary.includes(row[0]))
+      const treadmill=ctx.options.add.find(row=>row[1]===0&&row[2]==="cardio-esteira"&&cardio.primary.includes(row[0]))
+      assert.ok(plank);assert.ok(treadmill);assert.equal(treadmill[4],1)
+      assert.equal(core.support.length,0);assert.equal(cardio.support.length,0)
+      return {reviews:[{id:core.id,choices:[{id:plank[0],reason:"Mais um dia de core."}]},{id:cardio.id,choices:[{id:treadmill[0],reason:"Complemento de esteira."}]}]}
+    },
+    ctx=>({reviews:ctx.recommendations.map(rec=>({id:rec.id,accepted:ctx.changes.filter(c=>c.recommendation===rec.id).map(c=>c.id),complete:true,reason:"Complemento no dia existente."}))})
+  ]
+  const r=await optimize(req({area:"treino",action:"preview",photoId:"p1"}))
+  assert.equal(r.status,200,await r.clone().text())
+  const proposed=await r.json()
+  assert.equal(state.writes.length,0)
+  const committed=await optimize(req({area:"treino",action:"apply",photoId:"p1",proposalToken:proposed.proposalToken}))
+  assert.equal(committed.status,200,await committed.clone().text())
+  const saved=state.records.get("users/u1")
+  const exercises=saved.workoutPlan.days[0].exercises
+  assert.deepEqual(exercises.slice(0,8),workout.days[0].exercises)
+  assert.ok(exercises.some(e=>e.name==="Prancha frontal"&&String(e.reps).includes("segundos")))
+  assert.ok(exercises.some(e=>e.name==="Esteira"&&Number(e.sets)===1&&e.reps==="5 min"))
+  assert.deepEqual(saved.workoutPlan.days[1],workout.days[1])
+  assert.deepEqual(saved.dietPlan,dietPlan)
+  assert.equal(saved.workoutPlan.days.length,2)
+  const audit=buildWorkoutFeedbackAudit(saved.workoutPlan,q.workoutTime)
+  assert.equal(audit.days[0].withinExerciseCountRange,true)
+  assert.equal(audit.days[0].principalExerciseCount,8)
+  assert.equal(audit.days[0].treadmillCount,1)
 })

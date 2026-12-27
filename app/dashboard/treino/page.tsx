@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useAuthState } from "react-firebase-hooks/auth"
 import { auth, db } from "@/lib/firebaseClient"
+import { countWorkoutExercises, workoutExerciseKind } from "@/lib/plan-optimization-rules"
 import { writeUserCache } from "@/lib/client-plan-view"
 import { doc, getDoc, updateDoc } from "firebase/firestore"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -92,6 +93,9 @@ function ExerciseSubstituteButton({
         throw new Error("API did not return a valid substitution")
       }
 
+      if (workoutExerciseKind(exercise) !== workoutExerciseKind(newExercise)) {
+        throw new Error("A substituição deve preservar a categoria (musculação, core ou esteira).")
+      }
       await onSubstitute(dayIndex, exerciseIndex, newExercise)
     } catch (err) {
       console.error("[TREINO] Substitute error:", err)
@@ -698,7 +702,10 @@ export default function TreinoPage() {
                           {day.title || day.day} - {day.focus}
                         </h3>
                         <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
-                          {day.exercises?.length || 0} exercícios
+                          {(() => {
+                            const counts = countWorkoutExercises(day.exercises ?? [])
+                            return [`${counts.principal} exercícios principais`, counts.core ? `${counts.core} ${counts.core===1?"abdominal":"abdominais"}` : null, counts.treadmill ? "esteira" : null].filter(Boolean).join(" + ")
+                          })()}
                         </p>
                       </div>
                     </div>
@@ -726,10 +733,10 @@ export default function TreinoPage() {
                             </div>
                             <div className="flex flex-wrap gap-2 mb-3">
                               <span className="px-3 py-1 text-xs font-medium rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                                Séries: {exercise.sets}
+                                {workoutExerciseKind(exercise)==="treadmill"?"Blocos":"Séries"}: {exercise.sets}
                               </span>
                               <span className="px-3 py-1 text-xs font-medium rounded-full bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-                                Repetições: {exercise.reps}
+                                {workoutExerciseKind(exercise)==="treadmill"?"Duração":"Repetições / tempo"}: {exercise.reps}
                               </span>
                               <span className="px-3 py-1 text-xs font-medium rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 border border-green-200 dark:border-green-800">
                                 Descanso: {exercise.rest}

@@ -525,3 +525,18 @@ await run("generation and goal update reject oversized external rice even when d
     assert.equal(state.data.dietPlan.meals[2].foods[0].quantity, "300g")
   }
 })
+
+await run("workout creation saves six principal exercises plus optional core and treadmill; no treadmill without equipment",async()=>{
+  const exercise=(name,sets=3,reps="8-12")=>({name,sets,reps,rest:"60s",description:"Teste"})
+  const workoutCandidate={days:Array.from({length:3},(_,i)=>({day:"Dia "+(i+1),title:"Treino",focus:"Grupo",duration:"30 minutos",
+    exercises:[...Array.from({length:6},(_,j)=>exercise("Exercício "+j)),exercise("Prancha",2,"20 segundos"),exercise("Esteira",1,"5 min")]}))}
+  reset({quizData:{...quizData,equipment:["gym"]}},{workoutCandidate})
+  const approved=await generate(req({userId:"u1",scope:"workout"}))
+  assert.equal(approved.status,200,await approved.clone().text())
+  assert.equal(state.data.workoutPlan.days[0].exercises.length,8)
+  assert.match(state.prompts[0],/exercícios PRINCIPAIS/)
+  reset({...existing,quizData:{...quizData,equipment:["bodyweight"]}},{workoutCandidate})
+  const blocked=await generate(req({userId:"u1",scope:"workout"}))
+  assert.equal(blocked.status,422)
+  assert.deepEqual(state.data.workoutPlan,oldWorkout)
+})

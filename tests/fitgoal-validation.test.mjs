@@ -282,3 +282,19 @@ test('macros da refeição substituída aceitam unidades corretas sem alterar os
   assert.equal(validate(plan).isValid,true)
   for(let i=0;i<plan.meals.length;i++) assert.deepEqual(plan.meals[i].foods,original.meals[i].foods)
 })
+
+test("exercises principal/core/treadmill are counted separately in every duration",async()=>{
+  const {countWorkoutExercises,validWorkoutExerciseCount,workoutExerciseKind}=await import("../lib/plan-optimization-rules.ts")
+  for(const [time,n] of [["15-30",6],["30-45",7],["45-60",8],["60+",12]]){
+    const main=Array.from({length:n},(_,i)=>({name:"Musculação "+i}))
+    const complement=[{name:"Prancha lateral"},{name:"Abdominal na máquina"},{name:"Caminhada na esteira"}]
+    assert.deepEqual(countWorkoutExercises([...main,...complement]),{principal:n,core:2,treadmill:1})
+    assert.equal(validWorkoutExerciseCount([...main,...complement],time),true)
+    assert.equal(validWorkoutExerciseCount([...main,...complement,{name:"Remada"}],time),false)
+    assert.equal(validWorkoutExerciseCount([...main,...complement,{name:"Esteira"}],time),false)
+    assert.equal(validWorkoutExerciseCount([...main,...complement,{name:"Pallof press"},{name:"Dead bug"}],time),false)
+  }
+  for(const name of ["Agachamento com ativação do core","Supino com abdômen contraído","Elevação de panturrilha","Remada com apoio"]) assert.equal(workoutExerciseKind(name),"principal")
+  assert.equal(workoutExerciseKind("Abdominal infra"),"core")
+  assert.equal(workoutExerciseKind("Corrida leve na esteira"),"treadmill")
+})

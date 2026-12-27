@@ -5,6 +5,7 @@ import OpenAI from "openai"
 import { adminAuth, adminDb } from "@/lib/firebase-admin"
 import {
   getExerciseCountRange,
+  countWorkoutExercises, workoutExerciseKind, MAX_CORE_COMPLEMENTS, MAX_TREADMILL_COMPLEMENTS, hasTreadmillEquipment, WORKOUT_COMPLEMENT_GUIDANCE,
   normalizeWorkoutTime,
   getMealCountByGoal,
   validateAndCalculateDiet,
@@ -696,8 +697,8 @@ function applyDietLayout(layout: unknown, base: ReturnType<typeof baseData>, use
 const normalizedName = (v: string) => v.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
 const exerciseNameKey = (v: string) => v.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .replace(/[^a-z0-9]+/g, " ").trim()
-const WORKOUT_OPTIMIZATION_VERSION = "workout-global-v11-session-volume"
-type ExerciseGroup = keyof typeof optimizationExerciseCatalog | "core"
+const WORKOUT_OPTIMIZATION_VERSION = "workout-global-v12-complements"
+type ExerciseGroup = keyof typeof optimizationExerciseCatalog | "core" | "cardio"
 type ExerciseType = "compound" | "isolation"
 type ExerciseMode = "bilateral" | "unilateral" | "timed"
 type Equipment = "gym" | "dumbbells" | "bodyweight"
@@ -774,7 +775,9 @@ catalog.push(
   extra("core-bird-dog", "Bird dog", "core", "isolation", "unilateral", ["gym", "bodyweight", "dumbbells"], "Em quatro apoios, alterne braço e perna opostos com o tronco estável.", ["Quadrupedia alternada"]),
   extra("core-prancha-lateral", "Prancha lateral", "core", "isolation", "timed", ["gym", "bodyweight", "dumbbells"], "Apoie o antebraço e mantenha o tronco alinhado em amplitude confortável; distribua a duração registrada entre os lados.", ["Prancha lateral isométrica"]),
   extra("core-prancha", "Prancha frontal", "core", "isolation", "timed", ["gym", "bodyweight", "dumbbells"], "Apoie antebraços e pés de modo estável, mantendo o tronco controlado.", ["Prancha"]),
-  extra("core-abdominal", "Abdominal curto no solo", "core", "isolation", "bilateral", ["gym", "bodyweight", "dumbbells"], "Eleve levemente o tronco em amplitude confortável e retorne com controle.", ["Abdominal crunch", "Crunch", "Abdominal tradicional"]),
+  extra("core-abdominal", "Abdominal curto no solo", "core", "isolation", "bilateral", ["gym", "bodyweight", "dumbbells"], "Eleve levemente o tronco em amplitude confortável e retorne com controle.", ["Abdominal crunch", "Crunch", "Abdominal tradicional", "Abdominal no solo"]),
+  extra("core-abdominal-maquina", "Abdominal na máquina", "core", "isolation", "bilateral", ["gym"], "Controle a amplitude e mantenha a execução confortável.", ["Abdominal máquina", "Abdominal na máquina sentado"]),
+  extra("cardio-esteira", "Esteira", "cardio", "isolation", "timed", ["gym"], "Caminhe em ritmo confortável, respeitando as condições e o tempo disponível.", ["Caminhada na esteira", "Corrida na esteira", "Treadmill", "Caminhada em esteira"]),
   extra("peito-halteres", "Supino reto com halteres", "peito", "compound", "bilateral", ["gym"], "Em banco firme, empurre os halteres com controle e amplitude confortável."),
   extra("biceps-halteres", "Rosca direta com halteres", "biceps", "isolation", "bilateral", ["gym", "dumbbells"], "Flexione os cotovelos de forma controlada sem balançar o tronco."),
 )
@@ -787,15 +790,17 @@ const recognizeExercise = (name: string) => catalogByName.get(exerciseNameKey(na
 
 function availableCatalog(q: any) {
   const equipment = Array.isArray(q.equipment) ? q.equipment : typeof q.equipment === "string" ? [q.equipment] : []
-  return catalog.filter(e => !excludedCatalogIds.has(e.id) && e.equipment.some(eq => equipment.includes(eq)))
+  return catalog.filter(e => !excludedCatalogIds.has(e.id) && (e.id === "cardio-esteira" ? hasTreadmillEquipment(q.equipment) :
+    e.equipment.some(eq => equipment.includes(eq) || (eq === "gym" && equipment.includes("academia")))))
 }
 
-function setCount(value: unknown) {
+function setCount(value: unknown, minimum = 2) {
   const match = typeof value === "string" ? value.trim().match(/^(\d+)(?:\s*s[eé]ries)?$/i) : null
   const n = typeof value === "number" ? value : match ? Number(match[1]) : NaN
-  if (!Number.isInteger(n) || n < 2 || n > 20) return review("Há séries não reconhecidas no treino registrado.")
+  if (!Number.isInteger(n) || n < minimum || n > 20) return review("Há séries não reconhecidas no treino registrado.")
   return n
 }
+const exerciseSets = (exercise: any) => setCount(exercise.sets, workoutExerciseKind(exercise) === "treadmill" ? 1 : 2)
 const newSetCount = (value: unknown) => {
   if (typeof value !== "number" || !Number.isInteger(value) || value < 2) return review("Informe uma quantidade válida de séries para a alteração.")
   return value
@@ -825,6 +830,7 @@ function dayGroups(day: any): Set<ExerciseGroup> {
   if (/\babdomen\b/.test(label)) groups.add("core")
   // Core can be an accessory on an existing day, not a new training day.
   groups.add("core")
+  groups.add("cardio")
   return groups
 }
 
@@ -851,14 +857,19 @@ function validateWorkoutBase(plan: any, q: any) {
           typeof exercise.description !== "string" || exercise.reps == null || exercise.rest == null) {
         return review(`Há exercícios incompletos no dia ${i + 1} do treino atual.`)
       }
-      setCount(exercise.sets)
+      exerciseSets(exercise)
     }
-    const totalSets = day.exercises.reduce((sum: number, e: any) => sum + setCount(e.sets), 0)
-    return { index: i, allowedGroups: [...dayGroups(day)], oldCount: day.exercises.length,
-      // Existing days below the range are not forced to gain exercises.
-      min: Math.min(range.min, day.exercises.length), max: range.max,
-      totalSets, workloadBudget: totalSets + day.exercises.length,
-      needsCountCorrection: day.exercises.length > range.max }
+    const counts = countWorkoutExercises(day.exercises)
+    const mainSets = day.exercises.reduce((sum: number, e: any) => sum + (workoutExerciseKind(e) === "principal" ? exerciseSets(e) : 0), 0)
+    const coreSets = day.exercises.reduce((sum: number, e: any) => sum + (workoutExerciseKind(e) === "core" ? exerciseSets(e) : 0), 0)
+    const totalSets = day.exercises.reduce((sum: number, e: any) => sum + exerciseSets(e), 0)
+    return { index: i, allowedGroups: [...dayGroups(day)], oldCount: counts.principal,
+      oldCoreCount: counts.core, oldTreadmillCount: counts.treadmill, coreSets,
+      // Preserve existing legacy days below the principal range.
+      min: Math.min(range.min, counts.principal), max: range.max,
+      totalSets, mainSets, workloadBudget: mainSets + counts.principal,
+      extraCoreSetBudget: time === "30min" || time === "30-45min" || time === "45min" ? 2 : 4,
+      needsCountCorrection: counts.principal > range.max }
   })
   return { requested, time, range, days: constraints }
 }
@@ -885,7 +896,7 @@ function adaptedCoreReps(source: any, target: ExerciseMeta): string | null {
 
 function compatibleWorkoutChoice(source: any, target: ExerciseMeta, allowedGroups: ExerciseGroup[], sets: number): boolean {
   const from = source.recognized as ExerciseMeta | undefined
-  if (!from || from.id === target.id || (from.mode !== target.mode && !(sets <= 2 && adaptedCoreReps(source, target))) ||
+  if (!from || from.id === target.id || workoutExerciseKind(source.exercise) !== workoutExerciseKind(target.name) || target.group === "cardio" || (from.mode !== target.mode && !(sets <= 2 && adaptedCoreReps(source, target))) ||
       (from.type === "isolation" && target.type === "compound") || !allowedGroups.includes(target.group)) return false
   const reps = source.exercise.reps
   const timed = typeof reps === "string" && /\d\s*(s|seg|segundos|min|minutos)\b/i.test(reps)
@@ -912,6 +923,17 @@ function applyWorkoutLayout(layout: unknown, plan: any, q: any) {
       rest: source.exercise.rest, description: target.description }
   }
 
+  const newAccessory = (source: any, target: ExerciseMeta, n: number) => {
+    if (target.group === "cardio") {
+      if (n !== 1) return review("A esteira deve ser registrada como um único bloco de tempo.")
+      return { name: target.name, sets: formatSets(source.exercise.sets, 1), reps: "5 min", rest: "—", description: target.description }
+    }
+    if (target.group !== "core" || n !== 2) return review("Use a prescrição inicial limitada de core oferecida pelo servidor.")
+    const reps = target.mode === "timed" ? (target.id === "core-prancha-lateral" ? "20 segundos totais (10 por lado)" : "20 segundos")
+      : target.mode === "unilateral" ? "8 repetições totais (4 por lado)" : "8-12"
+    return { name: target.name, sets: formatSets(source.exercise.sets, n), reps, rest: "60s", description: target.description }
+  }
+
   for (const raw of layout) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw) || typeof raw.reason !== "string" ||
         !raw.reason.trim() || raw.reason.length > 300 || !["replace", "reduce", "remove", "add"].includes(raw.op)) {
@@ -929,16 +951,17 @@ function applyWorkoutLayout(layout: unknown, plan: any, q: any) {
       if (typeof day !== "number" || !Number.isInteger(day) || day < 0 || day >= requested || !source || source.day !== day || !target) {
         return review("A inclusão deve utilizar um dia existente, uma referência do mesmo dia e um exercício permitido.")
       }
-      const n = newSetCount(edit.sets)
-      if (n > setCount(source.exercise.sets)) return review("A inclusão não pode usar mais séries que sua referência.")
+      const accessory = target.group === "core" || target.group === "cardio"
+      const n = target.group === "cardio" ? edit.sets === 1 ? 1 : review("A esteira deve ter um bloco.") : newSetCount(edit.sets)
+      if (!accessory && n > exerciseSets(source.exercise)) return review("A inclusão não pode usar mais séries que sua referência.")
       const list = additions.get(day) ?? []
-      list.push(newExercise(source, target, n, day))
+      list.push(accessory ? newAccessory(source,target,n) : newExercise(source, target, n, day))
       additions.set(day, list)
     } else {
       if (typeof edit.id !== "string" || !byId.has(edit.id) || touched.has(edit.id)) return review("A proposta contém exercícios não identificados ou alterações duplicadas.")
       touched.add(edit.id)
       const source = byId.get(edit.id)
-      const before = setCount(source.exercise.sets)
+      const before = exerciseSets(source.exercise)
       if (edit.op === "reduce" && newSetCount(edit.sets) >= before) return review("A redução deve diminuir as séries existentes.")
       if (edit.op === "replace") {
         const target = typeof edit.replacement === "string" ? alternatives.get(edit.replacement) : undefined
@@ -966,13 +989,18 @@ function applyWorkoutLayout(layout: unknown, plan: any, q: any) {
       else if (edit.op === "reduce") next.push({ ...copy(original[j]), sets: formatSets(original[j].sets, newSetCount(edit.sets)) })
       else if (edit.op === "replace") {
         const target = alternatives.get(edit.replacement!)!
-        next.push(newExercise(source, target, edit.sets === undefined ? setCount(original[j].sets) : newSetCount(edit.sets), i))
+        next.push(newExercise(source, target, edit.sets === undefined ? exerciseSets(original[j]) : newSetCount(edit.sets), i))
       }
     }
     next.push(...(additions.get(i) ?? []))
     const limit = days[i]
-    if (next.length < limit.min || next.length > limit.max) {
-      return review(`Dia ${i + 1}: a proposta tem ${next.length} exercícios; são permitidos ${limit.min} a ${limit.max} para o tempo cadastrado.`)
+    const counts = countWorkoutExercises(next)
+    if (counts.principal < limit.min || counts.principal > limit.max) {
+      return review(`Dia ${i + 1}: a proposta tem ${counts.principal} exercícios principais; são permitidos ${limit.min} a ${limit.max} (core e esteira à parte).`)
+    }
+    if (counts.core > Math.max(MAX_CORE_COMPLEMENTS,limit.oldCoreCount) ||
+        counts.treadmill > Math.max(MAX_TREADMILL_COMPLEMENTS,limit.oldTreadmillCount)) {
+      return review(`Dia ${i + 1}: excesso de complementos de core ou esteira.`)
     }
     const nameCounts = (list: any[]) => {
       const counts = new Map<string, number>()
@@ -986,14 +1014,16 @@ function applyWorkoutLayout(layout: unknown, plan: any, q: any) {
     if ([...nameCounts(next)].some(([name, count]) => count > Math.max(1, oldNames.get(name) ?? 0))) {
       return review(`Dia ${i + 1}: a proposta introduz exercícios duplicados.`)
     }
-    const volume = next.reduce((sum, e) => sum + setCount(e.sets), 0)
-    if (volume > limit.totalSets || volume + next.length > limit.workloadBudget) {
+    const volume = next.reduce((sum, e) => sum + (workoutExerciseKind(e) === "principal" ? exerciseSets(e) : 0), 0)
+    const coreVolume = next.reduce((sum, e) => sum + (workoutExerciseKind(e) === "core" ? exerciseSets(e) : 0), 0)
+    if (coreVolume > limit.coreSets + limit.extraCoreSetBudget) return review(`Dia ${i + 1}: excesso de séries adicionais de core para o tempo informado.`)
+    if (volume > limit.mainSets || volume + counts.principal > limit.workloadBudget) {
       return review(`Dia ${i + 1}: a alteração aumenta o volume ou a carga de trabalho estimada. Substitua ou reduza exercícios/séries para respeitar o tempo disponível.`)
     }
     result.days[i].exercises = next
   }
   const afterGroups = weeklyGroups(result)
-  if ([...beforeGroups].some(g => !afterGroups.has(g))) return review("A proposta elimina completamente um grupo muscular que estava presente na semana.")
+  if ([...beforeGroups].some(g => g !== "cardio" && !afterGroups.has(g))) return review("A proposta elimina completamente um grupo muscular que estava presente na semana.")
   if (same(result, plan)) return review("Nenhuma mudança concreta e válida pôde ser preparada para o treino.")
   return { candidate: result, finalResults: null, scientificCalculations: null, reviewedTarget: null }
 }
@@ -1020,7 +1050,7 @@ function buildWorkoutChoices(plan: any, q: any) {
     const existing = items.filter((item: any) => item.day === day)
     const existingNames = new Set(existing.map((item: any) => item.recognized?.id ?? exerciseNameKey(item.exercise.name)))
     for (const source of existing) {
-      const before = setCount(source.exercise.sets)
+      const before = exerciseSets(source.exercise)
       for (const target of alternatives) {
         if (existingNames.has(target.id)) continue
         const sets = Math.min(before, adaptedCoreReps(source, target) ? 2 : target.type === "compound" ? 5 : 4)
@@ -1035,15 +1065,25 @@ function buildWorkoutChoices(plan: any, q: any) {
         }
       }
       // Replacing is available even when there is no room to remove an exercise.
-      if (limit.oldCount > limit.min) {
+      if (workoutExerciseKind(source.exercise) !== "principal" || limit.oldCount > limit.min) {
         const id = register(day, { op: "remove", id: source.id })
         remove.push([id, source.id])
       }
     }
     // For an addition the SERVER chooses the same-day reference. The model
     // never supplies a day/template pair or invents new reps/rest.
-    if (limit.oldCount < limit.max) for (const target of alternatives) {
+    for (const target of alternatives) {
       if (existingNames.has(target.id)) continue
+      if (target.group === "core" || target.group === "cardio") {
+        if (!existing.length || (target.group === "core" && limit.oldCoreCount >= MAX_CORE_COMPLEMENTS) ||
+            (target.group === "cardio" && limit.oldTreadmillCount >= MAX_TREADMILL_COMPLEMENTS)) continue
+        const sets = target.group === "cardio" ? 1 : 2
+        const source = existing[0]
+        const id = register(day, {op:"add",day,replacement:target.id,templateId:source.id,sets})
+        add.push([id,day,target.id,source.id,sets])
+        continue
+      }
+      if (limit.oldCount >= limit.max) continue
       const sources = existing.filter((source: any) =>
         compatibleWorkoutChoice(source, target, limit.allowedGroups, 2))
         .sort((a: any, b: any) => {
@@ -1081,6 +1121,7 @@ type RecommendationRule = {
   sessionRange?: FeedbackRange | null
   oneSetOnly?: boolean
   maintainOnly?: boolean
+  extraCoreDays?: FeedbackRange
 }
 type WorkoutCoverage = { id: string; status: "contemplada" | "parcial" | "não aplicada"; reason: string }
 type LinkedChoice = { rec: string; choice: WorkoutChoice; edit: WorkoutEdit; support: boolean }
@@ -1090,8 +1131,8 @@ function recommendationRule(text: string, plan: any): RecommendationRule {
   // The first directive is more important than the purpose clause: "reduzir
   // peito para equilibrar costas" is a reduction of chest, not of back.
   const head = exerciseNameKey(text.split(/\s+para\s+|\s+visando\s+|\s+garantindo\s+|\s+substituindo\s+|\s+melhorando\s+|:|\(/i)[0])
-  const decrease = /\b(reduzir|diminuir|retirar|remover|cortar|reduza|diminua|redução|menos|reducao)\b/.test(head)
-  const increase = /\b(aumentar|aumente|priorizar|priorize|incluir|inclua|inserir|adicionar|estruturar|reforcar|intensificar|dar mais|mais foco)\b/.test(head)
+  const decrease = /\b(reduzir|diminuir|retirar|remover|cortar|reduza|diminua|redução|reducao|remocao)\b/.test(head) || /\bmenos (?:series|exercicios|volume)\b/.test(head.replace(/\bpelo menos\b/g, ""))
+  const increase = /\b(aumentar|aumente|priorizar|priorize|incluir|inclua|inserir|adicionar|acrescentar|estruturar|reforcar|intensificar|dar mais|mais foco)\b/.test(head)
   const direction = decrease ? "decrease" : increase ? "increase" : "other"
   const groups: ExerciseGroup[] = []
   const groupPatterns: [ExerciseGroup, RegExp][] = [
@@ -1101,13 +1142,25 @@ function recommendationRule(text: string, plan: any): RecommendationRule {
     ["triceps", /\btriceps\b/], ["biceps", /\bbiceps\b/],
     ["pernas", /\b(pernas|quadriceps|gluteo|gluteos|panturrilha|panturrilhas|posterior de coxa|posteriores de coxa|hip thrust|afundo)\b/],
     ["core", /\b(core|abdomen|abdominal|abdominais|prancha|dead bug|anti rotacao|anti extensao)\b/],
+    ["cardio", /\b(esteira|treadmill)\b/],
   ]
   for (const [group, pattern] of groupPatterns) if (pattern.test(head)) groups.push(group)
   // Limit an explicit day request to those existing split labels. Never
   // interpret "2-3x core" as a change to total weekly training days.
   const explicit = ["push", "pull", "legs", "upper", "lower"].filter(d => new RegExp("\\b" + d + "\\b").test(key))
-  const scope = explicit.length ? plan.days.flatMap((day: any, i: number) =>
+  let scope = explicit.length ? plan.days.flatMap((day: any, i: number) =>
     explicit.some(d => new RegExp("\\b" + d + "\\b").test(exerciseNameKey([day.title, day.focus, day.day].filter(Boolean).join(" ")))) ? [i] : []) : null
+  // "Mais um dia além do Lower", or "Push ou Pull", means a new
+  // distinct core day, not two mandatory sessions or a new training day.
+  const addCoreDay = direction === "increase" && groups.includes("core") &&
+    /\b(?:mais (?:um|1) dia|(?:outro|nova) (?:dia|sessao)|alem d[oea])\b/.test(key)
+  const oldCoreDays = addCoreDay ? plan.days.flatMap((d:any,i:number) => d.exercises.some((e:any)=>workoutExerciseKind(e)==="core") ? [i] : []) : []
+  const extraCoreDays = addCoreDay && oldCoreDays.length < plan.days.length ?
+    {min:oldCoreDays.length+1,max:oldCoreDays.length+1} : undefined
+  if (extraCoreDays) {
+    const eligible = (scope ?? plan.days.map((_:any,i:number)=>i)).filter((i:number)=>!oldCoreDays.includes(i))
+    scope = eligible.length ? eligible : plan.days.map((_:any,i:number)=>i).filter((i:number)=>!oldCoreDays.includes(i))
+  }
   const reduceSessionVolume = /\b(reduzir|diminuir|reducao)\b/.test(key) &&
     (/\b(?:total|numero|volume)\b[^.]{0,70}\bseries\b[^.]{0,35}\b(?:sessao|dia|sessoes)\b/.test(key) ||
       /\b(?:reducao|reduzir|diminuir) (?:de )?1 serie\b/.test(key) && /\b(?:isoladores|isolador|maquinas|maquina)\b/.test(key))
@@ -1120,7 +1173,7 @@ function recommendationRule(text: string, plan: any): RecommendationRule {
     lateralRear:false, glutes:false, coreStability:false, backLat:false,
     reduceSessionVolume, sessionRange, oneSetOnly: /\b(?:reducao|reduzir|diminuir|diminuindo) (?:de )?1 serie\b/.test(key), maintainOnly,
   }
-  return { direction, groups, scope,
+  return { direction, groups, scope, extraCoreDays,
     lateralRear: /\b(deltoide|deltoides|ombro|ombros)\b/.test(head) && /\b(lateral|laterais|posterior|posteriores|medio|medios)\b/.test(head),
     glutes: /\b(gluteo|gluteos|hip thrust)\b/.test(head),
     coreStability: /\b(anti extensao|anti rotacao|anti flexao lateral|estabilidade do core|controle abdominal)\b/.test(key),
@@ -1148,8 +1201,9 @@ function rangeInSource(text: string, range: FeedbackRange): boolean {
 }
 function structuredRecommendationRule(text: string, plan: any, provided?: StructuredWorkoutRecommendation): RecommendationRule {
   const legacy = recommendationRule(text, plan)
-  if (legacy.reduceSessionVolume || legacy.maintainOnly || !provided || provided.direction === "other") return legacy
+  if (legacy.extraCoreDays || legacy.reduceSessionVolume || legacy.maintainOnly || !provided || provided.direction === "other") return legacy
   const structuredGroups = provided.targets.map(t => t.group) as ExerciseGroup[]
+  if (structuredGroups.includes("cardio") && !legacy.groups.includes("cardio")) return legacy
   const agreesDirection = legacy.direction === provided.direction
   const agreesGroups = legacy.groups.length > 0 && legacy.groups.length === structuredGroups.length &&
     legacy.groups.every(g => structuredGroups.includes(g))
@@ -1182,7 +1236,7 @@ function structuredRecommendationRule(text: string, plan: any, provided?: Struct
 }
 const coreRangeFor = (rec: {text: string; rule: RecommendationRule}): FeedbackRange | null =>
   rec.rule.direction === "increase" && rec.rule.groups.includes("core") ?
-    rec.rule.structured?.weeklyCoreDays ?? sourceCoreRange(rec.text) : null
+    rec.rule.extraCoreDays ?? rec.rule.structured?.weeklyCoreDays ?? sourceCoreRange(rec.text) : null
 
 function matchesFocus(meta: ExerciseMeta | undefined, rule: RecommendationRule): boolean {
   if (!meta || !rule.groups.includes(meta.group)) return false
@@ -1200,11 +1254,14 @@ function recommendationChoice(choice: WorkoutChoice, rule: RecommendationRule, a
   const from = source?.recognized as ExerciseMeta | undefined
   const to = available.alternatives.find(a => a.id === e.replacement)
   if (rule.maintainOnly) return null
+  // Never introduce automatic cardio from an ambiguous recommendation.
+  if (to?.group === "cardio" && !(rule.direction === "increase" && rule.groups.includes("cardio"))) return null
+  if (e.op === "add" && to?.group === "core" && !(rule.direction === "increase" && rule.groups.includes("core"))) return null
   if (rule.reduceSessionVolume) {
     // The user-visible request is to reduce workload, never to replace
     // exercises with unrelated, equally large sets.
     if (!from || from.type !== "isolation" || e.op !== "reduce") return null
-    return !rule.oneSetOnly || e.sets === setCount(source.exercise.sets)-1 ? "primary" : null
+    return !rule.oneSetOnly || e.sets === exerciseSets(source.exercise)-1 ? "primary" : null
   }
   if (!rule.groups.length || rule.direction === "other") return "primary" // mandatory semantic audit below
   const permits = (op: WorkoutEdit["op"]) => !rule.structured || rule.structured.operations.includes(op)
@@ -1212,17 +1269,18 @@ function recommendationChoice(choice: WorkoutChoice, rule: RecommendationRule, a
     if (!permits(e.op) || !matchesFocus(from, rule)) return null
     if (e.op === "remove" || e.op === "reduce") return "primary"
     if (e.op === "replace" && (!matchesFocus(to, rule) ||
-        (e.sets ?? setCount(source.exercise.sets)) < setCount(source.exercise.sets))) return "primary"
+        (e.sets ?? exerciseSets(source.exercise)) < exerciseSets(source.exercise))) return "primary"
     return null
   }
   if ((e.op === "replace" || e.op === "add") && permits(e.op) && matchesFocus(to, rule)) {
     // A different focus exercise can be useful, but a same-focus swap with
     // fewer sets is not automatically evidence of increased focus.
-    if (e.op === "replace" && matchesFocus(from, rule) && (e.sets ?? 0) < setCount(source.exercise.sets)) return null
+    if (e.op === "replace" && matchesFocus(from, rule) && (e.sets ?? 0) < exerciseSets(source.exercise)) return null
     return "primary"
   }
   // A cut can pay for a same-day inclusion, never a stand-alone "increase".
-  if ((e.op === "reduce" || e.op === "remove") && permits("add") && from && !matchesFocus(from, rule)) return "support"
+  if ((e.op === "reduce" || e.op === "remove") && permits("add") && from && !matchesFocus(from, rule) &&
+      rule.groups.some(g=>g!=="core"&&g!=="cardio")) return "support"
   return null
 }
 
@@ -1260,7 +1318,7 @@ function objectivelyLinked(choice: WorkoutChoice, rec: {text: string; rule: Reco
   if (e.op !== "replace") return false
   // New direct work for the requested focus, or a specifically requested
   // variation. Random same-group swaps do not prove greater focus.
-  return !matchesFocus(from, rule) || (namedTarget(rec.text, to) && (e.sets ?? 0) >= setCount(fromItem.exercise.sets))
+  return !matchesFocus(from, rule) || (namedTarget(rec.text, to) && (e.sets ?? 0) >= exerciseSets(fromItem.exercise))
 }
 
 // V9: group and focus counts are catalogue-based estimates of prescribed
@@ -1282,9 +1340,9 @@ const focusSets = (plan: any, rule: RecommendationRule, group: ExerciseGroup, sc
   plan.days.reduce((sum: number, day: any, index: number) => sum + (scope && !scope.includes(index) ? 0 :
     day.exercises.reduce((n: number, e: any) => {
       const meta = recognizeExercise(e.name)
-      return n + (meta?.group === group && matchesFocus(meta, rule) ? setCount(e.sets) : 0)
+      return n + (meta?.group === group && matchesFocus(meta, rule) ? exerciseSets(e) : 0)
     }, 0)), 0)
-const totalSessionSets = (plan:any, day:number) => plan.days[day].exercises.reduce((sum:number,e:any)=>sum+setCount(e.sets),0)
+const totalSessionSets = (plan:any, day:number) => plan.days[day].exercises.reduce((sum:number,e:any)=>sum+(workoutExerciseKind(e)==="treadmill"?0:exerciseSets(e)),0)
 const focusDays = (plan: any, rule: RecommendationRule, group: ExerciseGroup) =>
   plan.days.flatMap((day: any, i: number) => day.exercises.some((e: any) => {
     const meta = recognizeExercise(e.name)
@@ -1304,7 +1362,7 @@ function textWeeklyRange(rec: WorkoutRecommendation, group: ExerciseGroup): Feed
     peito: /\b(peito|peitorais?)\b/,
     triceps: /\btriceps\b/, biceps: /\bbiceps\b/,
     pernas: /\b(pernas|gluteos?|quadriceps|panturrilhas?)\b/,
-    core: /\b(core|abdomen|abdominais?)\b/,
+    core: /\b(core|abdomen|abdominais?)\b/, cardio: /\b(esteira|treadmill)\b/,
   }
   const matches = [...text.matchAll(/\b(\d{1,2})\s*(?:[-–]|a)\s*(\d{1,2})\s*(?=(?:series\b|para\b|de\b))/g)]
   const results: FeedbackRange[] = []
@@ -1345,7 +1403,7 @@ function globallyCompatibleChoice(choice: WorkoutChoice, rec: WorkoutRecommendat
   const source = available.items.find((it: any) => it.id === e.id)
   const from = source?.recognized as ExerciseMeta | undefined
   const to = available.alternatives.find(a => a.id === e.replacement)
-  const before = source ? setCount(source.exercise.sets) : 0
+  const before = source ? exerciseSets(source.exercise) : 0
   const after = e.op === "remove" ? 0 : e.sets ?? before
   if (e.op !== "add" && !from) return false
   for (const other of recs) {
@@ -1412,7 +1470,7 @@ function validateGlobalWeek(before: any, next: any, recs: WorkoutRecommendation[
     const old=focusSets(before,rule,group), current=focusSets(next,rule,group)
     const isolationSets=before.days.flatMap((day:any)=>day.exercises.filter((e:any)=>{
       const meta=recognizeExercise(e.name); return meta?.group===group&&meta.type==="isolation"
-    }).map((e:any)=>setCount(e.sets))) as number[]
+    }).map((e:any)=>exerciseSets(e))) as number[]
     const maximumLoss=Math.min(4,Math.max(1,...isolationSets))
     if(old-current>maximumLoss) return review("A combinação retira volume excessivo de um grupo sem uma recomendação explícita de redução maior.")
   }
@@ -1445,12 +1503,13 @@ function verifiedWorkoutReason(c: LinkedChoice, available: ReturnType<typeof bui
   const e = c.edit
   const from = available.items.find((i:any)=>i.id===e.id)
   const target = available.alternatives.find(a=>a.id===e.replacement)
-  const oldSets = from ? setCount(from.exercise.sets) : 0
+  const oldSets = from ? exerciseSets(from.exercise) : 0
   const nextSets = e.op === "remove" ? 0 : e.sets ?? oldSets
   const group = (g: ExerciseGroup | undefined) => g ?? "grupo não reconhecido"
   if (e.op === "reduce" || e.op === "remove")
     return `${from.exercise.name}: ${oldSets} → ${nextSets} séries de ${group(from.recognized?.group)}.${c.support ? " Compensação de uma inclusão relacionada neste dia." : " Redução efetiva das séries deste exercício."}`
-  if (e.op === "add") return `Incluir ${target!.name}: ${nextSets} séries de ${group(target!.group)}, no dia existente, dentro dos limites de volume.`
+  if (e.op === "add") return target!.group === "cardio" ? `Incluir ${target!.name}: um bloco complementar de 5 minutos, no dia existente; fora da contagem de musculação.` :
+    `Incluir ${target!.name}: ${nextSets} séries de ${group(target!.group)}, no dia existente, ${target!.group==="core"?"como complemento fora da contagem de musculação":"dentro dos limites de volume"}.`
   return `${from.exercise.name} (${oldSets} séries, ${group(from.recognized?.group)}) → ${target!.name} (${nextSets} séries, ${group(target!.group)}). ${target!.group === from.recognized?.group ? "Variação no mesmo grupo; não implica aumento de volume." : "Redistribuição das séries entre os grupos indicados."}`
 }
 
@@ -1484,7 +1543,7 @@ function chooseWorkoutBundle(selected: LinkedChoice[], plan: any, q: any, recs: 
         const bundle = pending.filter(item => item.rec === rec)
         if (valid([...accepted, ...bundle])) { accepted.push(...bundle); continue }
         for (const item of bundle) {
-          if (!item.support && item.edit.op !== "add" && valid([...accepted, item])) accepted.push(item)
+          if (!item.support && valid([...accepted, item])) accepted.push(item)
         }
       }
     }
@@ -1548,7 +1607,7 @@ async function proposeWorkout(base: ReturnType<typeof baseData>): Promise<Propos
 Cada recommendation pode conter structured com grupos, exercícios citados, operações, dias existentes (índices) e metas semanais. Use esses dados para interpretar cada parte, em conjunto com o texto; eles não autorizam aumentar volume, nem criar metas. Compare séries diretas semanais atuais com as faixas citadas, priorizando opções viáveis. Priorize preferredCatalogIds quando houver uma opção pertinente, sem usar um ID de catálogo como choiceId. Se structured:null, interprete o texto normalmente.
 Para cada recommendation, retorne exatamente um registro com seu ID original; escolha somente choiceIds da lista primary dessa recomendação. A lista support é exclusivamente para compensar uma inclusão primária da MESMA recomendação no MESMO dia. Não reaproveite um ID em duas recomendações.
 JSON: {"reviews":[{"id":"r1","choices":[{"id":"c1","reason":"por que esta alteração atende especificamente à recomendação"}],"reason":"o que é possível e o que não é possível atender"}]}.
-Não escreva novos exercícios, operações, dias, séries ou IDs. As opções de estabilidade de core podem ter uma adaptação conservadora de repetições totais calculada pelo servidor; não invente parâmetros. Busque cobrir todas as partes aplicáveis de cada recomendação e todos os dias indicados, não apenas a primeira troca. Priorize substituições e redistribuição do volume quando a duração não permite adicionar. Reduzir peito/tríceps significa reduzir estímulo direto, não trocar supino por outro supino com as mesmas séries. Foco lateral/posterior não significa deltoide anterior. Core em mais dias significa utilizar dias já existentes, não aumentar frequência semanal. Não aumente volume ou séries + número de exercícios por dia. Mantenha a divisão, limites, grupos musculares presentes, descanso, repetições, equipamento e não duplique exercícios. Não prescreva aumento de carga nem diagnostique pela foto. Não invente alterações só para preencher a lista. Evite reduções cumulativas de trabalho de um grupo para acomodar várias prioridades; sem pedido expresso de redução maior, o servidor limita perdas ao equivalente a uma vaga de isolador existente. As listas já excluem escolhas que prejudicam as prioridades de outra recomendação. Planeje em conjunto: não troque um exercício de foco prioritário por acessório de outra sugestão, mantenha as famílias de movimento e prefira as variações explicitamente pedidas. Use as séries calculadas do contexto e verifique o ganho líquido na semana; uma simples troca de nomes não aumenta volume. Quando o texto pede um intervalo de dias, conte os dias existentes. Prefira reduzir isoladores redundantes quando essa for a intenção. As justificativas exibidas serão reconstruídas pelo servidor a partir da operação real. Se não houver escolha pertinente, choices:[] e motivo claro. Descreva limites com honestidade.`
+Não escreva novos exercícios, operações, dias, séries ou IDs. As inclusões de core e esteira têm parâmetros limitados pelo servidor; não invente parâmetros. ${WORKOUT_COMPLEMENT_GUIDANCE} Para core e esteira, prefira adicionar como complemento em vez de cortar um exercício de musculação. Quando a sugestão diz "mais um dia", escolha um dos dias elegíveis sem core, não todos. Busque cobrir todas as partes aplicáveis de cada recomendação e todos os dias indicados, não apenas a primeira troca. Priorize substituições e redistribuição do volume quando a duração não permite adicionar. Reduzir peito/tríceps significa reduzir estímulo direto, não trocar supino por outro supino com as mesmas séries. Foco lateral/posterior não significa deltoide anterior. Core em mais dias significa utilizar dias já existentes, não aumentar frequência semanal. Não aumente volume ou séries + número de exercícios PRINCIPAIS por dia. Complementos respeitam os limites específicos calculados pelo servidor, sem redução obrigatória da musculação. Mantenha a divisão, limites, grupos musculares presentes, descanso, repetições, equipamento e não duplique exercícios. Não prescreva aumento de carga nem diagnostique pela foto. Não invente alterações só para preencher a lista. Evite reduções cumulativas de trabalho de um grupo para acomodar várias prioridades; sem pedido expresso de redução maior, o servidor limita perdas ao equivalente a uma vaga de isolador existente. As listas já excluem escolhas que prejudicam as prioridades de outra recomendação. Planeje em conjunto: não troque um exercício de foco prioritário por acessório de outra sugestão, mantenha as famílias de movimento e prefira as variações explicitamente pedidas. Use as séries calculadas do contexto e verifique o ganho líquido na semana; uma simples troca de nomes não aumenta volume. Quando o texto pede um intervalo de dias, conte os dias existentes. Prefira reduzir isoladores redundantes quando essa for a intenção. As justificativas exibidas serão reconstruídas pelo servidor a partir da operação real. Se não houver escolha pertinente, choices:[] e motivo claro. Descreva limites com honestidade.`
   if (!process.env.OPENAI_API_KEY) throw new OptimizationError("Serviço de IA indisponível.", 503, "AI_NOT_CONFIGURED")
   const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 45_000, maxRetries: 0 })
   const ask = async (role: string, data: unknown): Promise<any> => {
@@ -1663,10 +1722,10 @@ Não escreva novos exercícios, operações, dias, séries ou IDs. As opções d
         const from = source?.recognized as ExerciseMeta | undefined
         const to = alternatives.find(a=>a.id===c.edit.replacement)
         if (rec.rule.reduceSessionVolume)
-          return c.edit.op==="reduce" && !!from && c.edit.sets===setCount(source.exercise.sets)-1 &&
+          return c.edit.op==="reduce" && !!from && c.edit.sets===exerciseSets(source.exercise)-1 &&
             (rec.rule.sessionRange ? totalSessionSets(current,c.day)>rec.rule.sessionRange.max : totalSessionSets(current,c.day)===totalSessionSets(before,c.day))
         if (rec.rule.direction==="decrease")
-          return c.edit.op==="reduce" && !!from && c.edit.sets===setCount(source.exercise.sets)-1 &&
+          return c.edit.op==="reduce" && !!from && c.edit.sets===exerciseSets(source.exercise)-1 &&
             focusSets(current,rec.rule,from.group,rec.rule.scope)>=focusSets(before,rec.rule,from.group,rec.rule.scope)
         if (!to || !matchesFocus(to,rec.rule) || (c.edit.op!=="add" && c.edit.op!=="replace")) return false
         // The fallback cannot remove a compound movement to implement
@@ -1687,7 +1746,7 @@ Não escreva novos exercícios, operações, dias, séries ou IDs. As opções d
         const named=to && rec.preferredCatalogIds.includes(to.id) && !currentVariants.has(focusVariant(to.id))
         const rank=(named?14:0)+(coreRange&&to?.group==="core"&&!currentCoreDays.includes(c.day)?12:0)+
           (rec.rule.scope&&!accepted.some(a=>a.rec===rec.id&&!a.support&&a.choice.day===c.day)?4:0)+
-          (c.edit.op==="replace"?3:0)+(source?.recognized?.type==="isolation"?3:0)
+          (c.edit.op==="add"&&(to?.group==="core"||to?.group==="cardio")?8:c.edit.op==="replace"?3:0)+(source?.recognized?.type==="isolation"?3:0)
         return {c,rank}
       }).sort((a,b)=>b.rank-a.rank).slice(0,80)
       let best: {bundle:LinkedChoice[]; score:number}|null=null
@@ -1719,7 +1778,7 @@ Não escreva novos exercícios, operações, dias, séries ou IDs. As opções d
               /\b(adutor[ae]s?|abdutor[ae]s?)\b/.test(exerciseNameKey(donor.exercise.name)) ||
               !items.some((original:any)=>original.day===c.day&&/\b(adutor[ae]s?|abdutor[ae]s?)\b/.test(exerciseNameKey(original.exercise.name))))
         }).sort((a,b)=>{
-          const amount=(x:WorkoutChoice)=>setCount(sourceFor(x).exercise.sets)-(x.edit.op==="remove"?0:x.edit.sets!)
+          const amount=(x:WorkoutChoice)=>exerciseSets(sourceFor(x).exercise)-(x.edit.op==="remove"?0:x.edit.sets!)
           return (amount(a)===1?0:1)-(amount(b)===1?0:1) || amount(a)-amount(b)
         }).slice(0,12)
         for (let i=0;i<cuts.length&&Date.now()<deadline;i++) {
@@ -1796,9 +1855,9 @@ Não escreva novos exercícios, operações, dias, séries ou IDs. As opções d
       const focus = group==="ombros"&&rec.rule.lateralRear ? "ombro lateral/posterior" :
         group==="costas"&&rec.rule.backLat ? "costas (puxadas e remadas)" :
         group==="pernas"&&rec.rule.glutes ? "glúteos (exercícios de foco)" : group
-      lines.push(`${focus}: ${oldSets} → ${newSets} séries semanais catalogadas${range? `; faixa ${range.min}–${range.max}`:""}`)
+      lines.push(`${focus}: ${oldSets} → ${newSets} ${group==="cardio"?"blocos semanais de esteira":"séries semanais catalogadas"}${range? `; faixa ${range.min}–${range.max}`:""}`)
       if (rec.rule.scope)
-        lines.push(`Nos dias indicados: ${focusSets(before,rec.rule,group,rec.rule.scope)} → ${focusSets(finalWeek,rec.rule,group,rec.rule.scope)} séries de ${focus}`)
+        lines.push(`Nos dias indicados: ${focusSets(before,rec.rule,group,rec.rule.scope)} → ${focusSets(finalWeek,rec.rule,group,rec.rule.scope)} ${group==="cardio"?"blocos de esteira":"séries"} de ${focus}`)
       if (range && (unknownExercises || newSets < range.min || newSets > range.max)) {met=false;lines.push(unknownExercises?`Faixa integral de ${focus} ainda não confirmada`:`Faixa de ${focus} ainda não atingida`)}
       if (rec.rule.direction==="increase" && newSets===oldSets) lines.push(`${focus}: volume semanal mantido, não aumentado`)
     }
@@ -1839,7 +1898,7 @@ Não escreva novos exercícios, operações, dias, séries ou IDs. As opções d
             !(coreRange&&focusDays(finalWeek,rule,"core").length>focusDays(before,rule,"core").length)) return false
       }
     }
-    if (rule.direction==="increase" && rule.scope && rule.scope.some(day=>!retained.some(c=>c.choice.day===day))) return false
+    if (rule.direction==="increase" && rule.scope && !rule.extraCoreDays && rule.scope.some(day=>!retained.some(c=>c.choice.day===day))) return false
     return true
   }
   const coverage: WorkoutCoverage[] = recs.map(rec => {
@@ -1906,7 +1965,10 @@ Depois: ${describeTotals(next)}`)
   } else {
     for (let i = 0; i < previous.days.length; i++) {
       if (!same(previous.days[i].exercises, next.days[i].exercises)) {
-        const describe = (items: any[]) => items.map(e => `${e.name} (${e.sets} séries; repetições: ${e.reps}; descanso: ${e.rest})`).join("; ")
+        const describe = (items: any[]) => items.map(e => workoutExerciseKind(e)==="treadmill" ?
+          `${e.name} (complemento; ${e.reps})` : `${e.name} (${e.sets} séries; repetições: ${e.reps}; descanso: ${e.rest})`).join("; ")
+        const counts = countWorkoutExercises(next.days[i].exercises)
+        lines.push(`Contagem de ${next.days[i].title || next.days[i].day}: ${counts.principal} principais + ${counts.core} core + ${counts.treadmill} esteira. Complementos devem caber no tempo total disponível.`)
         lines.push(`${previous.days[i].title || previous.days[i].day}:\nAntes: ${describe(previous.days[i].exercises)}\nDepois: ${describe(next.days[i].exercises)}`)
         if (Array.isArray(workoutEdits)) {
           const reasons = workoutEdits.filter((edit: WorkoutEdit) => edit.op === "add" ? edit.day === i : edit.id?.startsWith(`d${i}e`))
@@ -1932,7 +1994,11 @@ async function propose(area: Area, base: ReturnType<typeof baseData>, userData: 
   if (area === "dieta") {
     const d = selectedDietTargets(base, userData, photo, uid, photoId)
     context = { profile: base.profile,
-      meals: d.original.meals.map((m: any, i: number) => ({ index: i, name: m.name, time: m.time, registeredTotals: sumFoods(m.foods) })),
+      meals: d.original.meals.map((m: any, i: number) => {
+        const totals = sumFoods(m.foods), shift = d.target.calories * NUTRITION_TARGET_TOLERANCE
+        return { index: i, name: m.name, time: m.time, registeredTotals: totals,
+          allowedEnergyRange: d.approval ? null : { min: Math.max(0, Math.ceil((totals.calories-shift)*10)/10), max: Math.floor((totals.calories+shift)*10)/10 } }
+      }),
       portions: dietItems(d.original), availableFoodsPer100g: autoCatalog(base.q),
       mealOnlyTarget: d.target, distribution: getMealCountByGoal(base.q.goal).distribution,
       targetReviewedByProfessional: Boolean(d.approval),
@@ -1940,7 +2006,7 @@ async function propose(area: Area, base: ReturnType<typeof baseData>, userData: 
       targetRecompositionAdjustment: d.macroAdjustment ?? null,
       maximumMealEnergyShift: d.target.calories * NUTRITION_TARGET_TOLERANCE,
       originalMealTotals: d.actual, editedPlanRepair: d.repair, suggestions: base.suggestions }
-    rules = 'Use IDs de porções já registradas (strings, cada ID no máximo uma vez) e/ou objetos {"foodId":"ID do catálogo","grams":100} com um peso inteiro adequado à porção. Pode adicionar, substituir, remover e mudar quantidades apenas por alimentos catálogo permitido. O código calcula os macros; não envie valores nutricionais. Mantenha a quantidade de refeições, os limites de alimentos por tipo de refeição, os limites do gerador (aveia até 60 g), suplementação e a meta fornecida; respeite preferências, praticidade e restrições. As metas não podem ser modificadas nesta etapa pela IA; use somente a meta fornecida pelo servidor. Se targetRecompositionAdjustment existir, a meta fornecida é o pequeno ajuste de macros energeticamente neutro previamente validado e ainda sujeito à confirmação. Na otimização com metas diárias preservadas, redistribua alimentos, porções e macros entre refeições somente quando corresponder às sugestões. Não é necessário preservar cada macro por refeição: preserve todos os totais diários dentro da margem de 5% em relação às metas e aos valores originais. Se editedPlanRepair=true, corrija as divergências de um plano editado em direção às metas registradas, sem criar novas metas; somente um indicador que já estava fora da meta pode variar mais de 5% do valor original, sempre se aproximando da meta. Mantenha cada refeição e não desloque sua energia acima do maximumMealEnergyShift; esse limite é de reorganização, não uma nova meta. Quando houver nova meta profissional aprovada, siga a distribuição informada. Não invente porções, não repita o mesmo ID nem altere a suplementação. Se a proposta exigir mudança de meta sem aprovação, ou ingrediente não disponível, use supported:false ou partial:true apenas se uma parte justificável puder ser feita dentro das restrições. Layout: uma lista de listas de strings e/ou objetos foodId/grams, uma por refeição.' + "\n" + MEAL_COMPOSITION_GUIDANCE
+    rules = 'Use IDs de porções já registradas (strings, cada ID no máximo uma vez) e/ou objetos {"foodId":"ID do catálogo","grams":100} com um peso inteiro adequado à porção. Pode adicionar, substituir, remover e mudar quantidades apenas por alimentos catálogo permitido. O código calcula os macros; não envie valores nutricionais. Mantenha a quantidade de refeições, os limites de alimentos por tipo de refeição, os limites do gerador (aveia até 60 g), suplementação e a meta fornecida; respeite preferências, praticidade e restrições. As metas não podem ser modificadas nesta etapa pela IA; use somente a meta fornecida pelo servidor. Se targetRecompositionAdjustment existir, a meta fornecida é o pequeno ajuste de macros energeticamente neutro previamente validado e ainda sujeito à confirmação. Na otimização com metas diárias preservadas, redistribua alimentos, porções e macros entre refeições somente quando corresponder às sugestões. Não é necessário preservar cada macro por refeição: preserve todos os totais diários dentro da margem de 5% em relação às metas e aos valores originais. Se editedPlanRepair=true, corrija as divergências de um plano editado em direção às metas registradas, sem criar novas metas; somente um indicador que já estava fora da meta pode variar mais de 5% do valor original, sempre se aproximando da meta. Mantenha cada refeição e confira a energia calculada de cada proposta contra allowedEnergyRange (min/max explícitos para cada refeição). Se precisar corrigir macros, distribua pequenas mudanças entre várias refeições em vez de concentrar tudo em uma só. Preserve as porções originais que já funcionam. Não desloque sua energia acima do maximumMealEnergyShift; esse limite é de reorganização, não uma nova meta. Quando houver nova meta profissional aprovada, siga a distribuição informada. Não invente porções, não repita o mesmo ID nem altere a suplementação. Se a proposta exigir mudança de meta sem aprovação, ou ingrediente não disponível, use supported:false ou partial:true apenas se uma parte justificável puder ser feita dentro das restrições. Layout: uma lista de listas de strings e/ou objetos foodId/grams, uma por refeição.' + "\n" + MEAL_COMPOSITION_GUIDANCE
   } else {
     return proposeWorkout(base)
   }

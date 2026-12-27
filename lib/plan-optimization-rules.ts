@@ -34,6 +34,34 @@ export function getExerciseCountRange(workoutTime: string) {
   }
 }
 
+// Only explicit, recognizable auxiliary exercise names are exempt from the
+// principal exercise limit. Compounds that incidentally engage core still count.
+export const MAX_CORE_COMPLEMENTS = 3
+export const MAX_TREADMILL_COMPLEMENTS = 1
+export type WorkoutExerciseKind = "principal" | "core" | "treadmill"
+export function workoutExerciseKind(exercise: unknown): WorkoutExerciseKind {
+  const name = typeof exercise === "string" ? exercise : (exercise as {name?: unknown} | null)?.name
+  const key = typeof name === "string" ? name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() : ""
+  if (/^(?:esteira|treadmill)(?: |$)|^(?:caminhada|corrida|cardio|trote|aquecimento)(?: [a-z]+){0,4} (?:na |em )?(?:esteira|treadmill)(?: |$)/.test(key)) return "treadmill"
+  if (/^(?:abdominal(?:es)?|abdominais|crunch|prancha|plank|dead ?bug|bird ?dog|pallof press|press pallof|press anti rotacao|hollow (?:body|hold)|quadrupedia alternada|russian twist|rotacao russa)(?: |$)|^(?:elevacao de pernas|elevacao de joelhos) (?:abdominal|para abdomen|suspens[oa]s?|na barra fixa|no solo)(?: |$)/.test(key)) return "core"
+  return "principal"
+}
+export function countWorkoutExercises(exercises: unknown[]) {
+  const counts = { principal: 0, core: 0, treadmill: 0 }
+  for (const exercise of exercises) counts[workoutExerciseKind(exercise)]++
+  return counts
+}
+export function hasTreadmillEquipment(equipment: unknown): boolean {
+  const values = Array.isArray(equipment) ? equipment : [equipment]
+  return values.some(value => typeof value === "string" && /^(gym|academia|esteira|treadmill)$/i.test(value.trim()))
+}
+export function validWorkoutExerciseCount(exercises: unknown[], workoutTime: string): boolean {
+  const n = countWorkoutExercises(exercises), range = getExerciseCountRange(workoutTime)
+  return n.principal >= range.min && n.principal <= range.max &&
+    n.core <= MAX_CORE_COMPLEMENTS && n.treadmill <= MAX_TREADMILL_COMPLEMENTS
+}
+export const WORKOUT_COMPLEMENT_GUIDANCE = "A faixa de exercícios por sessão vale APENAS para exercícios principais de musculação. Core/abdominais específicos e esteira são complementos opcionais contabilizados à parte, em qualquer objetivo. Preserve os principais quando incluir um complemento. Coloque os complementos depois dos exercícios principais quando adequado à sessão. Até 3 exercícios de core e 1 esteira por sessão como limites de estrutura, não metas obrigatórias. Inclua apenas se pertinente aos dados e preferências, respeitando equipamento, experiência, recuperação e duração total (incluindo os complementos). Esteira somente com equipamento disponível; registre 1 bloco com duração em minutos, sem intensidade alta obrigatória."
+
 export function getMealCountByGoal(goal: string | string[]) {
   const goals = Array.isArray(goal) ? goal : [goal]
 
