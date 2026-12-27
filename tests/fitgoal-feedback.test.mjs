@@ -821,3 +821,77 @@ test("photo audit calculates percentage differences and the separate feedback ma
   assert.deepEqual(audit.matchesFeedbackTargets,{calories:true,protein:true,carbs:false,fats:false})
   assert.match(audit.comparisonSummary,/Carboidratos: 350,2 de 410 g \(-14,6%\)/)
 })
+
+test("feedback spends existing credit across meals only once and preserves the actual catalog values",async()=>{
+  const {verifiedFoodCatalog,foodFromCatalog}=await load("catalog.mts")
+  const plan=structuredClone(dietPlan)
+  // Numeric accounting fixture: credit already reflects previous changes.
+  // The recorded balance is intentionally larger than the gap to exercise capping.
+  plan.meals[0].macroCredit={calories:15,protein:1,carbs:10,fats:1}
+  plan.meals[1].macroCredit={calories:80,protein:10,carbs:40,fats:20}
+  const target={calories:2040,protein:104,carbs:220,fats:82}
+  const c={...scientificCalculations,finalCalories:target.calories,protein:target.protein,carbs:target.carbs,fats:target.fats}
+  reset({dietPlan:plan,plans:{dietPlan:plan,workoutPlan},scientificCalculations:c,finalResults:{...generated,scientificTarget:target.calories}})
+  state.proposals=[ctx=>{
+    assert.deepEqual(ctx.macroCreditBudget.balanceToTarget,{calories:40,protein:4,carbs:0,fats:2})
+    assert.deepEqual(ctx.macroCreditBudget.existingCreditIncludedInBalance,{calories:40,protein:4,carbs:0,fats:2})
+    assert.equal(ctx.macroCreditBudget.existingCreditByMeal[1].credit.calories,25)
+    return {supported:true,edits:[{op:"replace",portionId:"m0f1",foodId:"taco-410",grams:75}],partial:false}
+  }]
+  const r=await preview();assert.equal(r.status,200,await r.clone().text())
+  assert.equal(state.calls.length,1);assert.equal(state.auditCalls.length,1);assert.equal(state.writes.length,0)
+  assert.deepEqual(state.auditCalls[0].creditMovement[0].released,{calories:80,protein:20,carbs:0,fats:0})
+  assert.deepEqual(state.auditCalls[0].creditMovement[0].added,{calories:119.25,protein:24,carbs:0,fats:1.875})
+  const out=await r.json();assert.match(out.changes.join(" "),/Créditos de macros/)
+  assert.equal((await apply(out.proposalToken)).status,200)
+  const saved=state.records.get("users/u1")
+  assert.deepEqual(saved.dietPlan.meals[0].foods[1],foodFromCatalog(verifiedFoodCatalog.find(f=>f.id==="taco-410"),75))
+  assert.deepEqual(saved.dietPlan.meals[0].macroCredit,{calories:0,protein:0,carbs:0,fats:0})
+  assert.deepEqual(saved.dietPlan.meals[1].macroCredit,{calories:.75,protein:0,carbs:0,fats:.125})
+  assert.deepEqual(saved.finalResults.actualMacros,{calories:2039.3,protein:104,carbs:220,fats:81.9})
+  assert.deepEqual(saved.scientificCalculations,c)
+  assert.deepEqual(saved.dietPlan,saved.plans.dietPlan)
+  assert.deepEqual(saved.workoutPlan,workoutPlan)
+})
+
+test("a moved food releases and spends equal macros, and impossible historical credit cannot increase the daily target",async()=>{
+  const plan=structuredClone(dietPlan)
+  plan.meals[1].macroCredit={calories:9999,protein:9999,carbs:9999,fats:9999}
+  reset({dietPlan:plan,plans:{dietPlan:plan,workoutPlan}})
+  state.proposals=[ctx=>{
+    assert.deepEqual(ctx.macroCreditBudget.existingCreditIncludedInBalance,{calories:0,protein:0,carbs:0,fats:0})
+    return {supported:true,edits:[{op:"move",portionId:"m1f1",mealIndex:2}],partial:false}
+  }]
+  const r=await preview();assert.equal(r.status,200,await r.clone().text())
+  const ledger=state.auditCalls[0].creditMovement
+  assert.deepEqual(ledger[1].released,ledger[2].added)
+  assert.equal((await apply((await r.json()).proposalToken)).status,200)
+  const saved=state.records.get("users/u1")
+  assert.deepEqual(saved.finalResults.actualMacros,numbers)
+  assert.deepEqual(saved.dietPlan.meals[1].macroCredit,{calories:0,protein:0,carbs:0,fats:0})
+  assert.equal(saved.dietPlan.meals[2].macroCredit,undefined)
+  assert.deepEqual(saved.scientificCalculations,scientificCalculations)
+})
+
+test("newly released credit is limited to the real remaining macro gap rather than the whole replaced food",async()=>{
+  reset()
+  state.proposals=[{supported:true,edits:[{op:"replace",portionId:"m0f1",foodId:"taco-410",grams:60}],partial:false}]
+  const r=await preview();assert.equal(r.status,200,await r.clone().text())
+  assert.equal((await apply((await r.json()).proposalToken)).status,200)
+  const saved=state.records.get("users/u1")
+  assert.deepEqual(saved.dietPlan.meals[0].macroCredit,{calories:0,protein:.8,carbs:0,fats:0})
+  assert.equal(saved.finalResults.actualMacros.protein,99.2)
+  assert.equal(saved.finalResults.actualMacros.calories,2015.4)
+  assert.deepEqual(saved.scientificCalculations,scientificCalculations)
+})
+
+test("a stored credit cannot authorize a proposal beyond the ordinary feedback target band",async()=>{
+  const plan=structuredClone(dietPlan)
+  plan.meals[0].macroCredit={calories:3000,protein:200,carbs:300,fats:100}
+  reset({dietPlan:plan,plans:{dietPlan:plan,workoutPlan}})
+  const proposal={supported:true,edits:[{op:"replace",portionId:"m0f1",foodId:"taco-410",grams:120}],partial:false}
+  state.proposals=[proposal,proposal]
+  const r=await preview();assert.equal(r.status,422,await r.clone().text())
+  assert.equal(state.auditCalls.length,0);assert.equal(state.writes.length,0)
+  assert.deepEqual(state.records.get("users/u1").dietPlan,plan)
+})
