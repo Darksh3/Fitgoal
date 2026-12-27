@@ -1001,7 +1001,7 @@ JSON OBRIGATÓRIO:
             console.log("[DIET] Attempt", attempt)
             const response = await generateWithTimeout(dietPrompt + correction, "diet", attempt)
             const candidate = safeJsonParseFromModel(response.choices[0]?.message?.content || "")
-            const balance = balanceDietPortions(candidate, mealConfig.names, targets, quizData)
+            const balance = balanceDietPortions(candidate, mealConfig.names, targets, quizData, mealConfig.distribution)
             console.log("[DIET BALANCE]", { status: balance.status, matched: balance.matched, adjusted: balance.adjusted })
             const parsed = balance.plan
             const validation = validateAndCalculateDiet(parsed, mealConfig.count, targets)

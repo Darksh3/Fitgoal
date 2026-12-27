@@ -126,7 +126,7 @@ test('não certifica composição real: valor matematicamente coerente ainda pre
   assert.equal(validate(plan).isValid, true)
 })
 
-test('o validador continua aceitando todos os 20 registros existentes do catálogo', () => {
+test('o validador continua aceitando todos os registros do catálogo', () => {
   for (const record of verifiedFoodCatalog) {
     for (const grams of [1, 50, 60]) {
       const food = foodFromCatalog(record, grams)

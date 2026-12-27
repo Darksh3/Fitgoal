@@ -19,8 +19,10 @@ const transform = async (source, dest, replacements) => {
 await copy("lib/plan-optimization-rules.ts", "rules.mts")
 await copy("lib/calorieCalculator.ts", "calorie-calculator.mts")
 await copy("lib/verified-food-catalog.ts", "catalog.mts")
+await copy("lib/diet-linear-solver.ts", "linear.mts")
 await transform("lib/diet-portion-balance.ts", "balance.mts", [
   ["@/lib/verified-food-catalog", "./catalog.mts"],
+  ["@/lib/diet-linear-solver", "./linear.mts"],
   ["@/lib/plan-optimization-rules", "./rules.mts"],
 ])
 await copy("tests/fixtures/fitgoal-route-mocks.mjs", "mocks.mts")
@@ -296,4 +298,73 @@ await run("diet route publishes a balanced candidate on first request and preser
   assert.ok(state.data.finalResults.macrosMatch && state.data.finalResults.valuesMatch)
   assert.notDeepEqual(state.data.dietPlan.meals[0].foods.map(food => food.quantity), proposed.map(food => food.quantity))
   assert.deepEqual(state.data.dietPlan.meals[0].foods.map(food => food.name), proposed.map(food => food.name))
+})
+
+await run("expanded references recognize safe aliases and keep unknown preparations fixed", async () => {
+  const known = { ...catalogItem(53, 50), name: "PÃO FRANCÊS", quantity: "50,0 gramas" }
+  const rice = { ...catalogItem(3, 120), name: "Arroz branco cozido", quantity: "120 g" }
+  const raw = { ...catalogItem(3, 100), name: "Arroz branco cru", source: "fixture" }
+  delete raw.catalogId
+  const unknown = { name: "Item de teste não catalogado", quantity: "100g", calories: 100, protein: 4, carbs: 12, fats: 4 }
+  const plan = { meals: [{ name: "Almoço", foods: [known, rice, raw, unknown] }] }
+  const target = sumFoods(plan.meals[0].foods)
+  const result = balanceDietPortions(plan, ["Almoço"], target, balanceProfile)
+  assert.equal(result.status, "reference_only")
+  assert.equal(result.matched, 2)
+  assert.deepEqual(result.plan.meals[0].foods[2], raw)
+  assert.deepEqual(result.plan.meals[0].foods[3], unknown)
+  assert.equal(result.plan.meals[0].foods[0].catalogId, "taco-53")
+  assert.equal(result.plan.meals[0].foods[1].catalogId, "taco-3")
+})
+
+await run("linear solver handles negative bounds and rejects impossible problems", async () => {
+  const { solveLinearProgram } = await localImport("linear.mts")
+  const result = solveLinearProgram([[1, 1], [-1, 0], [0, -1]], [5, -1, -2], [2, 1])
+  assert.ok(result)
+  assert.ok(Math.abs(result[0] - 3) < 1e-7 && Math.abs(result[1] - 2) < 1e-7)
+  assert.equal(solveLinearProgram([[1], [-1]], [1, -2], [1]), null)
+  assert.equal(solveLinearProgram([[-1]], [-1], [1]), null)
+})
+
+await run("solver can find feasible combinations beyond the former 50 percent cap", async () => {
+  const plan = { meals: [{ name: "Almoço", foods: [catalogItem(129, 100)] }] }
+  const target = sumFoods([catalogItem(129, 190)])
+  const result = balanceDietPortions(plan, ["Almoço"], target, balanceProfile)
+  assert.equal(result.status, "balanced")
+  assert.ok(Number.parseInt(result.plan.meals[0].foods[0].quantity) > 150)
+  assert.ok(validateAndCalculateDiet(result.plan, 1, target).isValid)
+})
+
+await run("five-meal synthetic high-demand fixture preserves unknown foods and all calorie/macro limits", async () => {
+  const names = getMealCountByGoal(["perder-peso", "ganhar-massa"]).names
+  const seeds = [
+    [[53, 55], [488, 100], [182, 100], [448, 180]],
+    [[129, 180], [410, 90], [561, 90]],
+    [[3, 250], [410, 130], [567, 90], [260, 10], [100, 80]],
+    [[179, 100], [7, 35], [448, 180], [557, 15]],
+    [[3, 180], [301, 100], [129, 100], [260, 10]],
+  ]
+  const unknown = { name: "Alimento sintético de teste externo", quantity: "100g", calories: 100, protein: 4, carbs: 12, fats: 4 }
+  const plan = { meals: names.map((name, i) => ({ name, foods: [...seeds[i].map(([row, grams]) => catalogItem(row, grams)), ...(i === 1 ? [unknown] : [])] })) }
+  const desiredGrams = [[65, 100, 160, 220], [300, 80, 120], [350, 110, 120, 13, 100], [165, 50, 230, 20], [240, 100, 110, 12]]
+  const target = sumFoods([...seeds.flatMap((items, i) => items.map(([row], j) => catalogItem(row, desiredGrams[i][j]))), unknown])
+  const original = structuredClone(plan)
+  const distribution = getMealCountByGoal(["perder-peso", "ganhar-massa"]).distribution
+  const result = balanceDietPortions(plan, names, target, balanceProfile, distribution)
+  assert.equal(result.status, "balanced")
+  assert.deepEqual(plan, original)
+  assert.equal(result.plan.meals[1].foods.at(-1).name, unknown.name)
+  assert.deepEqual(result.plan.meals[1].foods.at(-1), unknown)
+  assert.deepEqual(result.plan.meals.map(m => m.foods.length), plan.meals.map(m => m.foods.length))
+  const validation = validateAndCalculateDiet(result.plan, names.length, target)
+  assert.ok(validation.isValid, validation.errors.join("; "))
+  for (const k of ["protein", "carbs", "fats"]) assert.ok(Math.abs(validation.totals[k] - target[k]) <= 5)
+  assert.ok(Math.abs(validation.totals.calories - target.calories) <= target.calories * .02)
+})
+
+await run("catalog bread and oats remain limited in the same meal", async () => {
+  for (const foods of [[catalogItem(53, 40), catalogItem(52, 40)], [catalogItem(7, 35), catalogItem(7, 35)]]) {
+    const plan = { meals: [{ name: "Almoço", foods }] }
+    assert.match(balanceDietPortions(plan, ["Almoço"], sumFoods(foods), balanceProfile).errors[0], /acima do limite/)
+  }
 })
