@@ -1,9 +1,9 @@
 // Synthetic test doubles; never contact external services.
 export const state = {
-  data: {}, writes: [], prompts: [], models: [], invalidDiet: false, foodCounts: null, invalidWorkout: false, mutateBeforeCommit: false, throwModel: false, adjustmentResponse:null, adjustmentLogs:[],
+  data: {}, writes: [], prompts: [], models: [], invalidDiet: false, dietCandidate: null, foodCounts: null, invalidWorkout: false, mutateBeforeCommit: false, throwModel: false, adjustmentResponse:null, adjustmentLogs:[],
 }
 export function reset(data = {}, options={}) {
-  Object.assign(state, {data: structuredClone(data), writes: [], prompts: [], models: [], invalidDiet:false, foodCounts:null, invalidWorkout:false, mutateBeforeCommit:false, throwModel:false, adjustmentResponse:null, adjustmentLogs:[]}, options)
+  Object.assign(state, {data: structuredClone(data), writes: [], prompts: [], models: [], invalidDiet:false, dietCandidate:null, foodCounts:null, invalidWorkout:false, mutateBeforeCommit:false, throwModel:false, adjustmentResponse:null, adjustmentLogs:[]}, options)
 }
 export const auth = { async verifyIdToken(token, revocation) {
   if (token !== "test-user") throw new Error("invalid token")
@@ -46,6 +46,7 @@ export default class OpenAI {
    return modelResult({days:Array.from({length:n},(_,i)=>({day:"Dia "+(i+1),title:"Treino",focus:"Grupo",duration:"30 minutos",exercises:Array.from({length:6},(_,j)=>({name:"Exercício "+j,sets:3,reps:"8-12",rest:"60s",description:"Teste"}))}))})
   }
   if(state.invalidDiet) return modelResult({meals:[]})
+  if(!isGoal && state.dietCandidate) return modelResult(state.dietCandidate)
   const re=isGoal?/- Calorias: ([\d.]+) kcal\/dia\n- Proteínas: ([\d.]+)g\n- Carboidratos: ([\d.]+)g\n- Gorduras: ([\d.]+)g/:/   - Calorias: ([\d.]+) kcal\n   - Proteína: ([\d.]+)g\n   - Carboidratos: ([\d.]+)g\n   - Gorduras: ([\d.]+)g/
   const m=p.match(re)
   if(!m) throw new Error("could not parse targets")

@@ -1,4 +1,5 @@
 import OpenAI from "openai"
+import { balanceDietPortions, referenceFoodPrompt } from "@/lib/diet-portion-balance"
 import { requireUser } from "@/lib/require-user"
 import { calculateScientificCaloriesDetails, getNutritionGoalMode } from "@/lib/calorieCalculator"
 import { adminDb, admin } from "@/lib/firebaseAdmin"
@@ -775,6 +776,7 @@ CAMADA DE ADERÊNCIA (OBRIGATÓRIA):
   7) Forneça 1 opção de emergência (quando não der tempo).
 
 FONTES DE DADOS NUTRICIONAIS:
+${referenceFoodPrompt(quizData)}
 1. VOCÊ deve fornecer TODOS os valores nutricionais baseados em USDA/TACO
 2. Cite a fonte (USDA ou TACO) para cada alimento quando possível
 3. Use valores por 100g das tabelas oficiais e calcule proporcionalmente
@@ -998,8 +1000,12 @@ JSON OBRIGATÓRIO:
           try {
             console.log("[DIET] Attempt", attempt)
             const response = await generateWithTimeout(dietPrompt + correction, "diet", attempt)
-            const parsed = safeJsonParseFromModel(response.choices[0]?.message?.content || "")
+            const candidate = safeJsonParseFromModel(response.choices[0]?.message?.content || "")
+            const balance = balanceDietPortions(candidate, mealConfig.names, targets, quizData)
+            console.log("[DIET BALANCE]", { status: balance.status, matched: balance.matched, adjusted: balance.adjusted })
+            const parsed = balance.plan
             const validation = validateAndCalculateDiet(parsed, mealConfig.count, targets)
+            if (balance.errors?.length) validation.errors.push(...balance.errors)
             if (Array.isArray(parsed?.meals)) {
               for (const [index, meal] of parsed.meals.entries()) {
                 if (Array.isArray(meal?.foods) && meal.foods.length > 5) {
