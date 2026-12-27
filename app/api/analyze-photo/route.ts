@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { openai } from "@ai-sdk/openai"
 import { generateText } from "ai"
 import { adminDb } from "@/lib/firebase-admin"
+import { ACTIONABLE_FEEDBACK_GUIDANCE, buildDietFeedbackAudit, buildWorkoutFeedbackAudit, selectDietForAudit } from "@/lib/plan-feedback-audit"
 
 export async function POST(request: NextRequest) {
   try {
@@ -28,16 +29,14 @@ export async function POST(request: NextRequest) {
 
     const quiz = currentPlans?.quizData || {}
     
-    const dietPlan =
-      currentPlans?.dietPlan ||
-      currentPlans?.plans?.dietPlan ||
-      null
+    const dietPlan = selectDietForAudit(currentPlans)
     
     const workoutPlan =
       currentPlans?.workoutPlan ||
       currentPlans?.plans?.workoutPlan ||
       null
     
+    const { dietPlan: effectiveDietPlan, realDietTotals, ...nutritionalAudit } = buildDietFeedbackAudit(currentPlans, dietPlan)
     const evaluationContext = {
       perfil: {
         gender: quiz.gender,
@@ -75,16 +74,12 @@ export async function POST(request: NextRequest) {
         supplementType: quiz.supplementType,
       },
     
-      dietaAtual: dietPlan,
+      dietaAtual: effectiveDietPlan,
     
       treinoAtual: workoutPlan,
     
-      totaisNutricionais: {
-        calorieTarget: currentPlans?.finalResults?.scientificTarget,
-        actualMacros: currentPlans?.finalResults?.actualMacros,
-        caloriesMatch: currentPlans?.finalResults?.valuesMatch,
-        macrosMatch: currentPlans?.finalResults?.macrosMatch,
-      },
+      totaisNutricionais: nutritionalAudit,
+      workoutAudit: buildWorkoutFeedbackAudit(workoutPlan, quiz.workoutTime),
     }
     
     const analysisPrompt = `
@@ -123,7 +118,7 @@ export async function POST(request: NextRequest) {
     ETAPA 2 - AVALIAÇÃO DA DIETA:
     
     - Analise todas as refeições, alimentos e quantidades.
-    - Compare os totais nutricionais registrados com as metas
+    - Compare os totais nutricionais recalculados com as metas
       correspondentes ao plano.
     - Verifique possíveis inconsistências nos macros.
     - Considere suplementação, alergias, preferências alimentares
@@ -215,7 +210,8 @@ export async function POST(request: NextRequest) {
 - Não sugira alterações apenas para produzir feedback.
 - Quando o protocolo estiver adequado, explique por que
   ele deve ser mantido.
-    
+
+    ${ACTIONABLE_FEEDBACK_GUIDANCE}
     `
 
     console.log("[v0] API: Starting AI analysis")
@@ -292,8 +288,11 @@ export async function POST(request: NextRequest) {
       createdAt: new Date().toISOString(),
       userQuizData: userQuizData || {},
       currentPlansSnapshot: {
-        dietPlan: currentPlans?.dietPlan || null,
-        workoutPlan: currentPlans?.workoutPlan || null,
+        dietPlan,
+        workoutPlan,
+        realDietTotals,
+        nutritionalAudit,
+        finalResults: currentPlans?.finalResults ?? null,
         scientificCalculations: currentPlans?.scientificCalculations || null,
       },
     }

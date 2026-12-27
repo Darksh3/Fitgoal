@@ -4,6 +4,7 @@ import { generateText } from "ai"
 import { adminDb } from "@/lib/firebase-admin"
 import { FieldValue } from "firebase-admin/firestore"
 import { extractWorkoutFeedback, workoutFeedbackPrompt, type StructuredWorkoutFeedback } from "@/lib/workout-feedback-contract"
+import { ACTIONABLE_FEEDBACK_GUIDANCE, buildDietFeedbackAudit, buildWorkoutFeedbackAudit, selectDietForAudit } from "@/lib/plan-feedback-audit"
 
 export async function POST(request: NextRequest) {
   try {
@@ -48,34 +49,17 @@ export async function POST(request: NextRequest) {
     const currentPlans = userDoc.data() || {}
     console.log("[v0] API: User data fetched successfully")
 
-    const dietPlan = currentPlans?.dietPlan
-    const workoutPlan = currentPlans?.workoutPlan
+    const dietPlan = selectDietForAudit(currentPlans)
+    const workoutPlan = currentPlans?.workoutPlan ?? currentPlans?.plans?.workoutPlan ?? null
 
     // Use quiz data registered in Firebase
     const quiz = currentPlans?.quizData || {}
 
-    // Use the nutritional totals registered during plan generation
+    // Read the current foods and manual overlays; the generation record is
+    // historical comparison data, not a reliable current total.
     const finalResults = currentPlans?.finalResults
-    const savedMacros = finalResults?.actualMacros
-
-    const hasValidMacros =
-      savedMacros &&
-      ["calories", "protein", "carbs", "fats"].every(
-        (key) =>
-          typeof savedMacros[key] === "number" &&
-          Number.isFinite(savedMacros[key]) &&
-          savedMacros[key] >= 0
-      ) &&
-      savedMacros.calories > 0
-
-    const realDietTotals = hasValidMacros
-      ? {
-          calories: savedMacros.calories,
-          protein: savedMacros.protein,
-          carbs: savedMacros.carbs,
-          fats: savedMacros.fats,
-        }
-      : null
+    const { dietPlan: effectiveDietPlan, realDietTotals, ...nutritionalAudit } = buildDietFeedbackAudit(currentPlans, dietPlan)
+    const workoutAudit = buildWorkoutFeedbackAudit(workoutPlan, quiz.workoutTime)
 
     // Include all relevant personalization data
     const quizContext = {
@@ -125,7 +109,7 @@ export async function POST(request: NextRequest) {
       recommendedSupplement: quiz.recommendedSupplement,
     }
 
-    console.log("[v0] API: Registered diet totals available:", !!realDietTotals)
+    console.log("[v0] API: Recalculated diet totals available:", !!realDietTotals)
 
     console.log("[v0] API: Fetching previous analysis for comparison")
 
@@ -205,17 +189,12 @@ export async function POST(request: NextRequest) {
     const evaluationContext = {
       quizData: quizContext,
 
-      dietPlan: dietPlan ?? null,
+      dietPlan: effectiveDietPlan,
 
       workoutPlan: workoutPlan ?? null,
+      workoutAudit,
 
-      nutritionalData: {
-        actualMacros: realDietTotals,
-        scientificTarget: finalResults?.scientificTarget ?? null,
-        valuesMatch: finalResults?.valuesMatch ?? null,
-        macrosMatch: finalResults?.macrosMatch ?? null,
-        generatedAt: finalResults?.generatedAt ?? null,
-      },
+      nutritionalData: nutritionalAudit,
 
       previousEvaluation: previousAnalysis
         ? {
@@ -293,8 +272,8 @@ ETAPA 3 - AUDITORIA DO PLANO ALIMENTAR
 - Analise todas as refeições, alimentos e quantidades.
 - Analise as calorias, proteínas, carboidratos e gorduras
   registradas no plano.
-- Compare os totais registrados com as metas correspondentes
-  à geração do plano.
+- Compare os totais recalculados com as metas registradas
+  para a geração do plano; informe discrepâncias objetivas.
 - Identifique eventuais inconsistências entre os alimentos,
   refeições, suplementos e totais nutricionais.
 - Não trate valores registrados como medições confirmadas.
@@ -312,8 +291,8 @@ ETAPA 3 - AUDITORIA DO PLANO ALIMENTAR
 - Não determine novas metas individuais de calorias,
   déficit, superávit ou macros com base nas fotografias
   ou no biotipo.
-- Quando necessário, recomende revisão nutricional
-  profissional, explicando o motivo.
+- Quando houver uma limitação ou risco que exija revisão profissional,
+  descreva o motivo de forma objetiva, sem repetir encaminhamentos.
 
 ETAPA 4 - AUDITORIA DO PLANO DE TREINAMENTO
 
@@ -442,8 +421,8 @@ workoutFeedback, definido nas instruções ao final:
 REGRAS PARA PREENCHER O JSON:
 
 - Preencha todos os campos aplicáveis.
-- Utilize de 3 a 5 observações relevantes por seção,
-  quando houver informações suficientes.
+- Utilize de 1 a 5 observações relevantes por seção quando existirem;
+  não preencha listas artificialmente e não force ajustes.
 - Priorize a qualidade das observações.
 - Seja técnico, específico, crítico e respeitoso.
 - Não utilize motivação genérica.
@@ -459,19 +438,20 @@ REGRAS PARA PREENCHER O JSON:
 - O status "adequado" indica ausência de uma
   necessidade fundamentada de mudança nos dados
   disponíveis, não uma garantia de adequação.
-- Utilize "ajuste necessário" quando houver uma
-  inconsistência fundamentada ou necessidade de
-  revisão de informações essenciais.
-- ajustes.necessario deve ser true quando pelo menos
-  um dos planos precisar de revisão.
-- Quando não houver necessidade de revisão,
-  mantenha as respectivas sugestões vazias.
+- Utilize "ajuste necessário" quando houver uma inconsistência fundamentada,
+  incluindo quando depender de revisão de informações essenciais.
+- ajustes.necessario deve ser true quando pelo menos um dos planos precisar de ajuste.
+- Nas sugestões, inclua apenas propostas concretas e aplicáveis. Se não houver
+  proposta aplicável, mantenha a lista vazia e explique o impedimento em sobreDieta
+  ou sobreTreino e nas dicas. Não invente mudanças para ativar o botão.
 - A conclusão deve apresentar uma síntese
   individualizada da coerência dos planos.
 
 O feedback deve ajudar o usuário a entender o que
 está funcionando, o que precisa ser conferido e
 por que eventuais ajustes fazem sentido.
+
+${ACTIONABLE_FEEDBACK_GUIDANCE}
 `
 
     console.log("[v0] API: Starting AI analysis with multiple photos and real diet data")
@@ -656,6 +636,10 @@ por que eventuais ajustes fazem sentido.
           currentPlans?.scientificCalculations ?? null,
 
         finalResults: finalResults ?? null,
+        // Keep the exact source plan for revision checks and the read-only
+        // audit alongside it; never replace the stored snapshot with a display copy.
+        manualDietAdjustments: currentPlans?.manualDietAdjustments ?? null,
+        nutritionalAudit,
 
         realDietTotals: realDietTotals
           ? {
