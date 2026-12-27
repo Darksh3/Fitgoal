@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebaseAdmin"
 import { requireUser } from "@/lib/require-user"
 import { foodNameKey, foodPreferenceContext, readAdjustmentMacros, validateAdjustmentFood, validateAdjustmentMeal } from "@/lib/food-adjustment-validation"
-import { MEAL_COMPOSITION_GUIDANCE, MAX_RICE_GRAMS_PER_MEAL, getMealFoodLimit } from "@/lib/plan-optimization-rules"
+import { MEAL_COMPOSITION_GUIDANCE, MAX_RICE_GRAMS_PER_MEAL, getMealFoodLimit, NUTRITION_TARGET_TOLERANCE } from "@/lib/plan-optimization-rules"
 import { generateText } from "ai"
 import { openai } from "@ai-sdk/openai"
 
@@ -107,6 +107,7 @@ REGRAS OBRIGATÓRIAS:
 1. Cada alimento deve ser SIMPLES e INDIVIDUAL (nunca compostos como "iogurte com mel")
 2. Facilitar a medição - cada item deve ser mensurável separadamente
 3. Evite alimentos caros no Brasil. Para esta refeição, use de 1 a ${getMealFoodLimit(mealContext)} alimentos, apenas os necessários. Informe quantidade real e nutrientes de cada um. Se não puder propor refeição equivalente, não invente dados.
+4. A soma dos alimentos deve ficar dentro de ±${NUTRITION_TARGET_TOLERANCE * 100}% de CADA meta individual: calorias, proteínas, carboidratos e gorduras. Uma meta zero exige soma zero. Ajuste a escolha e as porções dos alimentos, nunca seus valores nutricionais artificialmente. Confira as quatro somas antes de responder.
 ${MEAL_COMPOSITION_GUIDANCE}
 
 Retorne JSON com nova refeição equivalente. Informe os valores de cada alimento na quantidade proposta. Os campos ilustram tipos e não são valores a copiar. Substitua todos os marcadores por valores JSON válidos:
@@ -141,53 +142,63 @@ Retorne JSON com nova refeição equivalente. Informe os valores de cada aliment
 
     console.log("[v0] Calling OpenAI...")
 
-    let aiResponse
-    try {
-      const result = await generateText({
-        model: openai("gpt-4o"),
-        prompt,
-        temperature: 0.7,
-        maxTokens: 1000,
-      })
-      aiResponse = result.text
-    } catch (aiError) {
-      console.error("[v0] OpenAI API error:", aiError)
-      return NextResponse.json(
-        {
-          error: "Erro na API de IA",
-
-        },
-        { status: 500 },
-      )
-    }
-
-
-
     let substitutionData
-    try {
-      // Clean the response to extract JSON
-      const jsonMatch = aiResponse.match(/\{[\s\S]*\}/)
-      const jsonString = jsonMatch ? jsonMatch[0] : aiResponse
-      substitutionData = JSON.parse(jsonString)
-    } catch {
-      return NextResponse.json({ error: "A IA não retornou um substituto válido. Nenhum alimento foi alterado." }, { status: 422 })
+    // Allow a single corrective attempt for a full meal; never save invalid candidates.
+    const maxAttempts = type === "meal" ? 2 : 1
+    let correction = ""
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      let aiResponse
+      try {
+        const result = await generateText({
+          model: openai("gpt-4o"),
+          prompt: attempt === 1 ? prompt : prompt + `\nCORREÇÃO: A proposta anterior foi rejeitada. Motivo(s): ${correction}. Refaça a refeição completa, confira as quatro somas usando as porções reais e respeite todas as restrições. Não copie os totais alvo; retorne o JSON completo.`,
+          temperature: attempt === 1 ? 0.7 : 0.3,
+          maxTokens: 1000,
+        })
+        aiResponse = result.text
+      } catch (aiError) {
+        console.error("[v0] OpenAI API error:", aiError)
+        return NextResponse.json({ error: "Erro na API de IA" }, { status: 500 })
+      }
+
+      let candidate
+      try {
+        const jsonMatch = aiResponse.match(/\{[\s\S]*\}/)
+        candidate = JSON.parse(jsonMatch ? jsonMatch[0] : aiResponse)
+      } catch {
+        if (type === "food") return NextResponse.json({ error: "A IA não retornou um substituto válido. Nenhum alimento foi alterado." }, { status: 422 })
+        correction = "JSON inválido ou incompleto"
+        continue
+      }
+
+      if (type === "food") {
+        const existing = new Set(mealFoods.map((food: any) => foodNameKey(typeof food === "string" ? food : food?.name)))
+        const substitutes = Array.isArray(candidate?.substitutes)
+          ? candidate.substitutes.map(validateAdjustmentFood).filter((food: any) => food && !existing.has(foodNameKey(food.name)))
+          : []
+        const uniqueSubstitutes = substitutes.filter((food: any, index: number) =>
+          substitutes.findIndex((other: any) => foodNameKey(other.name) === foodNameKey(food.name)) === index)
+        if (uniqueSubstitutes.length) {
+          substitutionData = { substitutes: uniqueSubstitutes }
+          break
+        }
+      } else {
+        const { meal, errors } = validateAdjustmentMeal(candidate?.meal, mealContext, normalizedMacros)
+        if (meal) {
+          substitutionData = { meal }
+          break
+        }
+        correction = errors.join("; ")
+        console.warn("[SUBSTITUTE MEAL] Candidate failed validation", { attempt })
+      }
     }
 
-    if (type === "food") {
-      const existing = new Set(mealFoods.map((food: any) => foodNameKey(typeof food === "string" ? food : food?.name)))
-      const substitutes = Array.isArray(substitutionData?.substitutes)
-        ? substitutionData.substitutes.map(validateAdjustmentFood).filter((food: any) => food && !existing.has(foodNameKey(food.name)))
-        : []
-      const uniqueSubstitutes = substitutes.filter((food: any, index: number) =>
-        substitutes.findIndex((other: any) => foodNameKey(other.name) === foodNameKey(food.name)) === index)
-      if (!uniqueSubstitutes.length) {
-        return NextResponse.json({ error: "Nenhum alimento equivalente válido foi encontrado." }, { status: 422 })
-      }
-      substitutionData = { substitutes: uniqueSubstitutes }
-    } else {
-      const meal = validateAdjustmentMeal(substitutionData?.meal, mealContext)
-      if (!meal) return NextResponse.json({ error: "Nenhuma refeição válida foi encontrada." }, { status: 422 })
-      substitutionData = { meal }
+    if (!substitutionData) {
+      return NextResponse.json({
+        error: type === "meal"
+          ? `Não foi encontrada uma refeição equivalente dentro da margem de ${NUTRITION_TARGET_TOLERANCE * 100}% para calorias e cada macro. A refeição original foi preservada.`
+          : "Nenhum alimento equivalente válido foi encontrado.",
+      }, { status: 422 })
     }
 
     try {

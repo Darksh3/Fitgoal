@@ -181,6 +181,57 @@ await run("meal replacement derives meal totals from foods rather than trusting 
   assert.equal(newMeal.totalCalories, syntheticFood.calories)
   assert.equal(newMeal.totalProtein, syntheticFood.protein)
 })
+// Synthetic values test arithmetic only, not the nutritional composition of real foods.
+const equivalentTarget = { calories: 600, protein: 30, carbs: 75, fats: 20 }
+const mealSwapRequest = { ...replacement, type: "meal", targetMacros: equivalentTarget }
+function mealCandidate(values = equivalentTarget, summary = {}) {
+  return { meal: { time: "12:00", foods: [{ name: "Alimento sintético", quantity: "200g", ...values }], ...summary } }
+}
+await run("meal substitution accepts inclusive 5% boundaries without changing reported nutrients", async () => {
+  for (const [direction, multiplier] of [["lower", 0.95], ["upper", 1.05]]) {
+    const actual = Object.fromEntries(Object.entries(equivalentTarget).map(([key, value]) => [key, value * multiplier]))
+    reset(existing, { adjustmentResponse: mealCandidate(actual) })
+    const r = await substitute(req(mealSwapRequest))
+    assert.equal(r.status, 200, direction + ": " + await r.clone().text())
+    const meal = (await r.json()).substitution.newMeal
+    assert.equal(meal.foods[0].calories, actual.calories)
+    assert.equal(meal.foods[0].protein, String(actual.protein) + "g")
+    assert.equal(meal.foods[0].carbs, String(actual.carbs) + "g")
+    assert.equal(meal.foods[0].fats, String(actual.fats) + "g")
+    assert.equal(state.prompts.length, 1)
+  }
+})
+await run("meal substitution rejects EACH macro outside tolerance even when the model invents matching totals", async () => {
+  for (const key of Object.keys(equivalentTarget)) {
+    const actual = { ...equivalentTarget, [key]: equivalentTarget[key] * 1.051 }
+    reset(existing, { adjustmentResponse: mealCandidate(actual, {
+      totalCalories: 600, totalProtein: "30g", totalCarbs: "75g", totalFats: "20g",
+    }) })
+    const r = await substitute(req(mealSwapRequest))
+    assert.equal(r.status, 422, key + ": " + await r.clone().text())
+    assert.equal(state.prompts.length, 2)
+    assert.equal(state.adjustmentLogs.length, 0)
+    assert.equal(state.writes.length, 0)
+  }
+})
+await run("meal substitution rejects nonzero values for a zero nutrient target", async () => {
+  reset(existing, { adjustmentResponse: mealCandidate({ calories: 100, protein: 10, carbs: 15, fats: 0.01 }) })
+  const r = await substitute(req({ ...replacement, type: "meal" }))
+  assert.equal(r.status, 422)
+  assert.equal(state.adjustmentLogs.length, 0)
+})
+await run("meal substitution retries a rejected meal only once and logs only the equivalent result", async () => {
+  reset(existing, { adjustmentResponse: attempt => attempt === 1
+    ? mealCandidate({ ...equivalentTarget, protein: 40 })
+    : mealCandidate() })
+  const r = await substitute(req(mealSwapRequest))
+  assert.equal(r.status, 200, await r.clone().text())
+  assert.equal(state.prompts.length, 2)
+  assert.match(state.prompts[1], /CORREÇÃO/)
+  assert.match(state.prompts[1], /protein: soma 40\.000, alvo 30/)
+  assert.equal(state.adjustmentLogs.length, 1)
+  assert.equal((await r.json()).substitution.newMeal.totalProtein, "30g")
+})
 await run("diet generation and goal update allow six only at lunch/dinner, reject seven and six snacks", async () => {
   for (const [route, body] of [[generate, { userId: "u1", scope: "diet" }], [goal, input]]) {
     reset(existing, { foodCounts: [3, 5, 6, 4, 6] })

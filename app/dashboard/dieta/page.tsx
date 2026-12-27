@@ -437,8 +437,12 @@ export default function DietPage() {
       const currentMeal = dietPlan.meals[mealIndex]
       console.log("[v0] Current meal to replace:", currentMeal)
 
-      const targetMacros = mealNutrition(currentMeal, mealIndex)
-      if (Object.values(targetMacros).some(value => value === null)) {
+      const targetMacros = mealNutrition(currentMeal, mealIndex, manualAdjustments)
+      const currentFoods = [
+        ...visibleMealFoods(currentMeal.foods, mealIndex, manualAdjustments.removedFoods).map(item => item.food),
+        ...manualAdjustments.addedFoods.filter(food => food.mealIndex === mealIndex),
+      ]
+      if (!currentFoods.length || Object.values(targetMacros).some(value => value === null)) {
         setError("Os dados nutricionais desta refeição estão incompletos. Gere uma dieta validada antes de substituir.")
         return
       }
@@ -454,11 +458,11 @@ export default function DietPage() {
         },
         body: JSON.stringify({
           type: "meal",
-          currentItem: currentMeal,
-          targetMacros: targetMacros || { calories: 0, protein: 0, carbs: 0, fats: 0 },
+          currentItem: { name: currentMeal.name, time: currentMeal.time, foods: currentFoods },
+          targetMacros,
           userPreferences: userPreferences || {},
           mealContext: currentMeal.name || `Refeição ${mealIndex + 1}`,
-          mealFoods: currentMeal.foods || [], // Passar alimentos da refeição
+          mealFoods: currentFoods, // Alimentos efetivamente exibidos na refeição
         }),
       })
 
@@ -480,6 +484,7 @@ export default function DietPage() {
           updatedMeals[mealIndex] = {
             ...result.substitution.newMeal,
             time: currentMeal.time, // Preserve original time
+            ...(currentMeal.macroCredit ? { macroCredit: currentMeal.macroCredit } : {}),
           }
 
           const updatedDietPlan = {
@@ -489,6 +494,7 @@ export default function DietPage() {
 
           await saveDietPlan(updatedDietPlan, {
             ...manualAdjustments,
+            addedFoods: manualAdjustments.addedFoods.filter(record => record.mealIndex !== mealIndex),
             removedFoods: manualAdjustments.removedFoods.filter(record =>
               record.mealIndex !== mealIndex || record.foodIndex < 0),
           })
@@ -501,7 +507,9 @@ export default function DietPage() {
       } else {
         const errorText = await response.text()
         console.error("[v0] API error response:", errorText)
-        setError("Erro ao substituir refeição. Tente novamente.")
+        setError(response.status === 422
+          ? "Não foi possível encontrar uma refeição equivalente em calorias e macros. A refeição original foi preservada."
+          : "Erro ao substituir refeição. Tente novamente.")
       }
     } catch (err) {
       console.error("[v0] Error replacing meal:", err)

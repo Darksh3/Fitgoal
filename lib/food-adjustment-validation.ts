@@ -1,4 +1,4 @@
-import { validateAndCalculateDiet, getMealFoodLimit, mealCompositionErrors, type NutritionTotals } from "@/lib/plan-optimization-rules"
+import { validateAndCalculateDiet, getMealFoodLimit, mealCompositionErrors, withinNutritionTarget, type NutritionTotals } from "@/lib/plan-optimization-rules"
 
 // The adjustment APIs historically return macro strings with units. Validate
 // those values WITHOUT changing quantities, inventing nutrients or force-fitting
@@ -50,21 +50,31 @@ export function validateAdjustmentFood(food: any) {
   }
 }
 
-export function validateAdjustmentMeal(meal: any, mealContext: string) {
-  if (!Array.isArray(meal?.foods) || meal.foods.length === 0 || meal.foods.length > getMealFoodLimit(mealContext)) return null
+export function validateAdjustmentMeal(meal: any, mealContext: string, targets: NutritionTotals) {
+  if (!Array.isArray(meal?.foods) || meal.foods.length === 0 || meal.foods.length > getMealFoodLimit(mealContext)) return { meal: null, errors: [`Use de 1 a ${getMealFoodLimit(mealContext)} alimentos nesta refeição.`] }
   const foods = meal.foods.map(validateAdjustmentFood)
-  if (foods.some((food: unknown) => !food) || new Set(foods.map((food: any) => foodNameKey(food.name))).size !== foods.length) return null
-  if (mealCompositionErrors({ name: mealContext, foods }).length) return null
+  if (foods.some((food: unknown) => !food) || new Set(foods.map((food: any) => foodNameKey(food.name))).size !== foods.length) return { meal: null, errors: ["Alimentos repetidos, inválidos ou com quantidades ou nutrientes inválidos."] }
+  const compositionErrors = mealCompositionErrors({ name: mealContext, foods })
+  if (compositionErrors.length) return { meal: null, errors: compositionErrors }
   const values = foods.map(readAdjustmentMacros) as NutritionTotals[]
   const sum = (key: keyof NutritionTotals) => values.reduce((total, value) => total + value[key], 0)
+  // Equivalence is checked before rounding, independently for every nutrient.
+  // Neither the reported meal summary nor the target may replace the actual sum.
+  const keys = ["calories", "protein", "carbs", "fats"] as const
+  const errors = keys.filter(key => !withinNutritionTarget(sum(key), targets[key]))
+    .map(key => `${key}: soma ${sum(key).toFixed(3)}, alvo ${targets[key]} (fora da tolerância).`)
+  if (errors.length) return { meal: null, errors }
   return {
-    name: mealContext,
-    time: typeof meal.time === "string" ? meal.time : "",
-    foods,
-    totalCalories: Number(sum("calories").toFixed(1)),
-    totalProtein: `${Number(sum("protein").toFixed(1))}g`,
-    totalCarbs: `${Number(sum("carbs").toFixed(1))}g`,
-    totalFats: `${Number(sum("fats").toFixed(1))}g`,
+    meal: {
+      name: mealContext,
+      time: typeof meal.time === "string" ? meal.time : "",
+      foods,
+      totalCalories: Number(sum("calories").toFixed(1)),
+      totalProtein: `${Number(sum("protein").toFixed(1))}g`,
+      totalCarbs: `${Number(sum("carbs").toFixed(1))}g`,
+      totalFats: `${Number(sum("fats").toFixed(1))}g`,
+    },
+    errors: [],
   }
 }
 

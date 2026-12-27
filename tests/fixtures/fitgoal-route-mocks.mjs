@@ -66,5 +66,6 @@ export async function generateText(cfg) {
   state.prompts.push(cfg.prompt)
   state.models.push(cfg.model)
   if (state.throwModel) throw new Error("model denied")
-  return { text: typeof state.adjustmentResponse === "string" ? state.adjustmentResponse : JSON.stringify(state.adjustmentResponse) }
+  const response = typeof state.adjustmentResponse === "function" ? state.adjustmentResponse(state.prompts.length) : state.adjustmentResponse
+  return { text: typeof response === "string" ? response : JSON.stringify(response) }
 }
