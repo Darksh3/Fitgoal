@@ -17,7 +17,7 @@ import {
 } from "lucide-react"
 import { motion } from "framer-motion"
 import { doc, getDoc } from "firebase/firestore"
-import { onAuthStateChanged } from "firebase/auth"
+import { EmailAuthProvider, linkWithCredential, onAuthStateChanged, sendEmailVerification } from "firebase/auth"
 import { db, auth } from "@/lib/firebaseClient"
 import Link from "next/link"
 import Image from "next/image"
@@ -38,58 +38,64 @@ export default function TrialPage() {
     phone: "",
   })
   const [loading, setLoading] = useState(false)
+  const [password, setPassword] = useState("")
+  const [verificationPending, setVerificationPending] = useState(false)
+  const [expirationDate, setExpirationDate] = useState<string | null>(null)
+  const [plansReady, setPlansReady] = useState(false)
+  const [welcomeEmailSent, setWelcomeEmailSent] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
   const [redirectCountdown, setRedirectCountdown] = useState(90)
 
-  // Load user data
+  // Load only the authenticated account's data. Never reuse an anonymous global cache.
   useEffect(() => {
+    let loadedUid: string | null | undefined
+    let disposed = false
+    let loadVersion = 0
     const unsubscribe = onAuthStateChanged(auth!, async (currentUser) => {
+      if (disposed) return
+      const uid = currentUser?.uid ?? null
+      const accountChanged = loadedUid !== uid
+      loadedUid = uid
       setUser(currentUser)
+      setVerificationPending(Boolean(currentUser?.email && !currentUser.emailVerified))
 
-      if (currentUser) {
-        try {
-          const userDocRef = doc(db!, "users", currentUser.uid)
-          const userDocSnap = await getDoc(userDocRef)
+      if (!accountChanged) {
+        if (currentUser?.email) setFormData(prev => ({ ...prev, email: currentUser.email || "" }))
+        return
+      }
 
-          if (userDocSnap.exists()) {
-            const userData = userDocSnap.data()
-            setFormData((prev) => ({
-              ...prev,
-              email: userData.email || currentUser.email || "",
-              name: userData.name || "",
-              phone: userData.phone || userData.personalData?.phone || "",
-            }))
-          } else {
-            setFormData((prev) => ({
-              ...prev,
-              email: currentUser.email || "",
-            }))
-          }
-        } catch (error) {
-          console.error("[TRIAL] Erro ao buscar dados do usuário:", error)
+      const version = ++loadVersion
+      setFormData({ email: currentUser?.email || "", name: "", phone: "" })
+      setPassword("")
+      setError(null)
+      setSuccess(false)
+      setExpirationDate(null)
+      setPlansReady(false)
+      setWelcomeEmailSent(false)
+      setRedirectCountdown(90)
+      setLoading(false)
+      if (!currentUser) return
+
+      try {
+        const userDocSnap = await getDoc(doc(db!, "users", uid!))
+        if (disposed || loadVersion !== version || loadedUid !== uid || auth?.currentUser?.uid !== uid) return
+        if (userDocSnap.exists()) {
+          const userData = userDocSnap.data()
+          setFormData(prev => ({
+            email: auth?.currentUser?.email || prev.email || userData.email || userData.quizData?.email || "",
+            name: prev.name || userData.name || userData.quizData?.name || "",
+            phone: prev.phone || userData.phone || userData.personalData?.phone || userData.quizData?.phone || "",
+          }))
         }
-      } else {
-        // Carregar dados do localStorage se não estiver autenticado
-        if (typeof window !== "undefined") {
-          const quizDataStr = localStorage.getItem("quizData")
-          if (quizDataStr) {
-            try {
-              const quizData = JSON.parse(quizDataStr)
-              setFormData((prev) => ({
-                ...prev,
-                email: prev.email || quizData.email || "",
-                name: prev.name || quizData.name || "",
-                phone: prev.phone || quizData.phone || "",
-              }))
-            } catch (e) {
-              console.log("[TRIAL] Erro ao ler quizData:", e)
-            }
-          }
-        }
+      } catch (error) {
+        if (!disposed && loadVersion === version && loadedUid === uid) console.error("[TRIAL] Erro ao buscar dados do usuário:", error)
       }
     })
-    return () => unsubscribe()
+    return () => {
+      disposed = true
+      unsubscribe()
+    }
   }, [])
 
   // Countdown para redirecionamento após sucesso
@@ -131,7 +137,29 @@ export default function TrialPage() {
     return null
   }
 
+  const resendVerification = async () => {
+    const current = auth?.currentUser
+    if (!current?.email || current.emailVerified || current.uid !== user?.uid) return
+    setLoading(true)
+    setError(null)
+    try {
+      await sendEmailVerification(current)
+      if (auth?.currentUser?.uid === current.uid) setVerificationPending(true)
+    } catch {
+      if (auth?.currentUser?.uid === current.uid) setError("Não foi possível reenviar o email agora. Tente novamente em instantes.")
+    } finally {
+      if (auth?.currentUser?.uid === current.uid) setLoading(false)
+    }
+  }
+
   const handleStartTrial = async () => {
+    let current = auth?.currentUser
+    const uid = current?.uid
+    if (!current || !uid || uid !== user?.uid) {
+      setError("Entre na sua conta ou retome o quiz antes de ativar o teste.")
+      return
+    }
+    const stillCurrent = () => auth?.currentUser?.uid === uid
     const validationError = validateForm()
     if (validationError) {
       setError(validationError)
@@ -142,38 +170,68 @@ export default function TrialPage() {
     setError(null)
 
     try {
+      const email = formData.email.trim().toLowerCase()
+      if (!current.email) {
+        // Link credentials to the quiz UID instead of creating a different
+        // user or giving the account a server-defined password.
+        if (password.length < 8) throw new Error("Crie uma senha com pelo menos 8 caracteres.")
+        try {
+          const linked = await linkWithCredential(current, EmailAuthProvider.credential(email, password))
+          current = linked.user
+          if (!stillCurrent()) return
+          setUser(current)
+        } catch {
+          throw new Error("Não foi possível vincular esse email. Se você já tem uma conta, entre com ela ou recupere a senha.")
+        }
+        setPassword("")
+        setVerificationPending(true)
+        try {
+          await sendEmailVerification(current)
+        } catch {
+          if (stillCurrent()) setError("Conta vinculada, mas o email não foi enviado. Use a opção de reenviar.")
+        }
+        return
+      }
+      if (current.email.toLowerCase() !== email) {
+        throw new Error("Use o email vinculado à sua conta.")
+      }
+
+      await current.reload()
+      if (!stillCurrent()) return
+      if (!current.emailVerified) {
+        setVerificationPending(true)
+        return
+      }
+
+      const token = await current.getIdToken(true)
+      if (!stillCurrent()) return
       const response = await fetch("/api/start-trial", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
-          email: formData.email.trim(),
+          email,
           name: formData.name.trim(),
           phone: formData.phone.replace(/\D/g, ""),
-          uid: user?.uid || undefined,
+          uid: current.uid,
         }),
       })
-
-      if (!response.ok) {
-        const errorData = await response.json()
-        throw new Error(errorData.error || "Erro ao ativar trial")
+      const result = await response.json().catch(() => null)
+      if (!stillCurrent()) return
+      if (!response.ok || result?.success !== true) {
+        throw new Error(result?.error || "Erro ao ativar trial")
       }
-
-      const result = await response.json()
-      console.log("[TRIAL] Trial ativado com sucesso:", result)
-      
+      setExpirationDate(result.expirationDate || null)
+      setPlansReady(result.plansReady === true)
+      setWelcomeEmailSent(result.welcomeEmailSent === true)
+      setVerificationPending(false)
       setSuccess(true)
-      setFormData({ email: "", name: "", phone: "" })
-
-      // Se não está autenticado, limpar dados do localStorage
-      if (typeof window !== "undefined" && !user) {
-        localStorage.removeItem("quizData")
-      }
+      setPassword("")
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : "Erro ao ativar trial"
       console.error("[TRIAL] Erro:", errorMsg)
-      setError(errorMsg)
+      if (stillCurrent()) setError(errorMsg)
     } finally {
-      setLoading(false)
+      if (stillCurrent()) setLoading(false)
     }
   }
 
@@ -261,10 +319,37 @@ export default function TrialPage() {
                     type="email"
                     placeholder="seu@email.com"
                     value={formData.email}
+                    readOnly={Boolean(user?.email)}
                     onChange={(e) => handleInputChange(e, "email")}
                     className="bg-slate-700/40 text-white placeholder:text-slate-400 border-slate-600 focus:border-lime-500"
                   />
                 </div>
+
+                {user && !user.email && (
+                  <div>
+                    <label className="block text-sm font-medium text-gray-300 mb-2">Crie sua senha</label>
+                    <Input type="password" autoComplete="new-password" minLength={8}
+                      placeholder="Pelo menos 8 caracteres" value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="bg-slate-700/40 text-white placeholder:text-slate-400 border-slate-600 focus:border-lime-500" />
+                  </div>
+                )}
+
+                {!user && (
+                  <p className="text-sm text-gray-400">
+                    <Link href="/auth" className="text-lime-400 underline">Entre na sua conta</Link>{" "}
+                    ou <Link href="/quiz" className="text-lime-400 underline">retome o quiz</Link> para vincular seu teste.
+                  </p>
+                )}
+
+                {verificationPending && (
+                  <div className="bg-lime-900/20 border border-lime-600/50 p-3 rounded-lg text-sm text-gray-200 space-y-2">
+                    <p>Confirme seu email pelo link de verificação. Depois, volte aqui e clique em “Iniciar Teste Gratuito”. Seus sete dias só começam após a ativação.</p>
+                    <button type="button" disabled={loading} onClick={resendVerification} className="text-lime-400 underline">
+                      Reenviar email de confirmação
+                    </button>
+                  </div>
+                )}
 
                 {/* Telefone */}
                 <div>
@@ -308,7 +393,7 @@ export default function TrialPage() {
                   whileHover={{ scale: 1.01 }}
                   whileTap={{ scale: 0.99 }}
                   onClick={handleStartTrial}
-                  disabled={loading}
+                  disabled={loading || !user}
                   className={[
                     "w-full relative overflow-hidden rounded-2xl py-4 px-8",
                     "text-white font-bold text-lg tracking-wide",
@@ -387,13 +472,15 @@ export default function TrialPage() {
                   <div className="flex items-center justify-center gap-2 text-lime-400">
                     <Calendar className="w-4 h-4" />
                     <span className="text-sm font-semibold">
-                      Válido até {new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toLocaleDateString("pt-BR")}
+                      Válido até {expirationDate ? new Date(expirationDate).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "a data registrada na sua conta"}
                     </span>
                   </div>
                   <p className="text-xs text-gray-400">
-                    Enviamos um email com seus dados de acesso
+                    {welcomeEmailSent ? "Enviamos a confirmação do seu teste por email." : "Use o email e a senha cadastrados para acessar sua conta."}
                   </p>
                 </div>
+
+                {!plansReady && <p className="text-sm text-amber-300">Seu teste está ativo, mas há planos pendentes. Consulte seu painel para verificar e tentar novamente.</p>}
 
                 <p className="text-sm text-gray-400">
                   Redirecionando para seu painel em{" "}
@@ -427,3 +514,4 @@ export default function TrialPage() {
     </div>
   )
 }
+

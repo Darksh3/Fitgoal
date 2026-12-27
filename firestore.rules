@@ -6,8 +6,34 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.admin == true;
     }
 
+    // Billing/trial entitlements are written by trusted server handlers only.
+    // The quiz may still create/edit personal data and plan adjustments.
+    function entitlementFields() {
+      return ["subscriptionStatus", "subscriptionExpiresAt", "expirationDate",
+              "plan", "hasPaid", "hasTrialActivated", "trialActivatedAt",
+              "trialActivatedBy", "linkedUserId", "stripeCustomerId",
+              "subscriptionId", "customerId", "planType", "planDuration",
+              "subscription", "orderBumps", "paymentStatus"];
+    }
+
+    function owner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function safeInitialFields() {
+      // The existing quiz can set hasPaid: false for a brand-new lead.
+      return !request.resource.data.keys().hasAny(entitlementFields().removeAll(["hasPaid"])) &&
+        request.resource.data.get("hasPaid", false) == false;
+    }
+
+    function entitlementsUnchanged() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(entitlementFields());
+    }
+
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read: if owner(userId);
+      allow create: if owner(userId) && safeInitialFields();
+      allow update: if owner(userId) && entitlementsUnchanged();
       
       // Admin pode ler/escrever dados de qualquer usuário
       allow read, write: if isAdmin();
@@ -40,9 +66,9 @@ service cloud.firestore {
 
     match /progressPhotos/{photoId} {
       allow read: if request.auth != null && request.auth.uid == resource.data.userId;
-      allow list: if request.auth != null;
       allow create: if request.auth != null && request.auth.uid == request.resource.data.userId;
-      allow update: if request.auth != null && request.auth.uid == resource.data.userId;
+      allow update: if request.auth != null && request.auth.uid == resource.data.userId
+        && request.resource.data.userId == resource.data.userId;
       allow delete: if request.auth != null && request.auth.uid == resource.data.userId;
       
       // Admin pode ler/escrever/deletar qualquer foto
@@ -50,7 +76,9 @@ service cloud.firestore {
     }
 
     match /leads/{leadId} {
-      allow read, write: if request.auth != null && request.auth.uid == leadId;
+      allow read: if owner(leadId);
+      allow create: if owner(leadId) && safeInitialFields();
+      allow update: if owner(leadId) && entitlementsUnchanged();
       allow read, write, delete: if isAdmin();
       allow list: if request.auth != null && request.auth.uid == leadId;
       allow list: if isAdmin();
@@ -78,3 +106,4 @@ service cloud.firestore {
     }
   }
 }
+

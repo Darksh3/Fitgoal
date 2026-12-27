@@ -387,6 +387,8 @@ export default function AnaliseCorporalPage() {
       ? optimizationPreview : null
     const busy = optimizationBusy?.key === key
     const message = optimizationMessages[key]
+    const suggestions = photo.analysis.ajustes?.[area]?.sugestoes
+    const canPreview = Boolean(suggestions?.length || (area === "dieta" && photo.nutritionTargetRequest?.status === "approved"))
     if (applied || legacyApplied) {
       return (
         <p className="text-sm font-medium text-green-700 dark:text-green-400 flex items-center gap-2 mt-3">
@@ -398,7 +400,7 @@ export default function AnaliseCorporalPage() {
 
     return (
       <div className="space-y-2 mt-3">
-        {!preview && (
+        {!preview && canPreview && (
           <Button
             size="sm"
             onClick={() => requestOptimizationPreview(photo.id, area)}
@@ -409,6 +411,9 @@ export default function AnaliseCorporalPage() {
             {busy && optimizationBusy?.action === "preview" ? "Preparando alterações..." : area === "dieta" ?
               "Aderir feedback à dieta" : "Aderir feedback ao treino"}
           </Button>
+        )}
+        {!preview && !canPreview && (
+          <p className="text-xs text-muted-foreground">Não há alteração aplicável nesta avaliação. Confira as observações e os dados do plano antes de preparar mudanças.</p>
         )}
         {preview && (
           <div className="space-y-3 p-3 rounded-lg border bg-background text-foreground">
@@ -1440,13 +1445,11 @@ export default function AnaliseCorporalPage() {
                                     )}
 
                                   {photo.analysis.ajustes.dieta &&
-                                    photo.analysis.ajustes.dieta.status === "ajuste necessário" &&
-                                    photo.analysis.ajustes.dieta.sugestoes &&
-                                    photo.analysis.ajustes.dieta.sugestoes.length > 0 && (
+                                    photo.analysis.ajustes.dieta.status === "ajuste necessário" && (
                                       <div className="space-y-1">
                                         <p className="text-sm font-semibold">Dieta:</p>
                                         <ul className="space-y-1">
-                                          {photo.analysis.ajustes.dieta.sugestoes.map((sug: string, idx: number) => (
+                                          {(photo.analysis.ajustes.dieta.sugestoes || []).map((sug: string, idx: number) => (
                                             <li key={idx} className="text-sm flex items-start gap-2">
                                               <span className="text-yellow-600 flex-shrink-0">➤</span>
                                               <span>{sug}</span>

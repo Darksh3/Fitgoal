@@ -52,6 +52,21 @@ export const calculateWeeksToGoal = (timeToGoal: string): number => {
   }
 }
 
+// Interprete os objetivos declarados antes de usar a diferença de peso.
+export function getNutritionGoalMode(quizData: any): "recomposicao" | "perda-de-peso" | "ganho-de-massa" | "ganho-de-peso" | "outro" {
+  const goals = Array.isArray(quizData?.goal) ? quizData.goal : [quizData?.goal]
+  // Uma fase definida explicitamente em uma atualização de metas mantém sua prioridade.
+  if (quizData?.phase === "cutting") return "perda-de-peso"
+  if (quizData?.phase === "bulking") return "ganho-de-massa"
+  const loss = goals.includes("perder-peso") || goals.includes("emagrecer")
+  const muscle = goals.includes("ganhar-massa")
+  if (loss && muscle) return "recomposicao"
+  if (loss) return "perda-de-peso"
+  if (muscle) return "ganho-de-massa"
+  if (goals.includes("ganhar-peso")) return "ganho-de-peso"
+  return "outro"
+}
+
 export const calculateScientificCaloriesDetails = (quizData: any) => {
   if (!quizData) return { finalCalories: 2200, tmb: 0, tdee: 0, dailyCalorieAdjustment: 0 }
 
@@ -115,7 +130,11 @@ export const calculateScientificCaloriesDetails = (quizData: any) => {
   let dailyCalorieAdjustment = 0
   const weightDifference = targetWeight - weight
 
-  if (weightDifference < -0.5) {
+  if (getNutritionGoalMode(quizData) === "recomposicao") {
+    // Na recomposição, a meta na balança não define o ajuste energético pelo prazo.
+    // Use a estimativa de manutenção como referência inicial, não como promessa de resultado.
+    dailyCalorieAdjustment = 0
+  } else if (weightDifference < -0.5) {
     // Perda de peso
     const weightToLose = Math.abs(weightDifference)
     if (timeToGoal && weightToLose > 0) {

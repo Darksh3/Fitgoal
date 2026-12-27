@@ -2,13 +2,30 @@ export interface Food {
   name: string
   quantity: string
   calories: number
+  protein?: number | string
+  carbs?: number | string
+  fats?: number | string
+}
+
+export interface Supplement {
+  name: string
+  quantity?: string
+  portion?: string
+  calories: number | string
+  protein: number | string
+  carbs: number | string
+  fats?: number | string
+  fat?: number | string
+  timing?: string
+  benefits?: string
 }
 
 export interface Meal {
   name: string
   time: string
-  foods: string[] | Food[]
+  foods: (string | Food)[]
   calories: string
+  totalCalories?: number | string
   macros: {
     protein: string
     carbs: string
@@ -29,6 +46,7 @@ export interface DietPlan {
   carbs: string
   fats: string
   meals: Meal[]
+  supplements?: Supplement[]
   tips?: string[]
   totalDailyCalories?: string
   totalProtein?: string

@@ -1,5 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { adminAuth } from "@/lib/firebase-admin"
+import { adminDb } from "@/lib/firebaseAdmin"
+import { requireUser } from "@/lib/require-user"
+import { foodNameKey, foodPreferenceContext, readAdjustmentMacros, validateAdjustmentFood } from "@/lib/food-adjustment-validation"
 import { generateText } from "ai"
 import { openai } from "@ai-sdk/openai"
 
@@ -15,33 +17,23 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "JSON inválido na requisição" }, { status: 400 })
     }
 
-    const { foodName, mealContext, mealFoods, availableMacros, userPreferences } = requestData
+    const { foodName, mealContext, mealFoods, availableMacros, userPreferences } = requestData || {}
 
-    if (!foodName || !mealContext || !availableMacros) {
+    if (typeof foodName !== "string" || !foodName.trim() || typeof mealContext !== "string" || !mealContext.trim() || !availableMacros || (mealFoods != null && !Array.isArray(mealFoods))) {
       return NextResponse.json(
         { error: "Parâmetros obrigatórios ausentes: foodName, mealContext, availableMacros" },
         { status: 400 }
       )
     }
 
-    // Verificar autenticação
-    const authHeader = request.headers.get("authorization")
-    if (!authHeader?.startsWith("Bearer ")) {
-      console.log("[v0] Missing or invalid auth header")
-      return NextResponse.json({ error: "Token de autorização necessário" }, { status: 401 })
-    }
-
-    const token = authHeader.split("Bearer ")[1]
-    let decodedToken
-    try {
-      decodedToken = await adminAuth.verifyIdToken(token)
-    } catch (authError) {
-      console.error("[v0] Auth token verification failed:", authError)
-      return NextResponse.json({ error: "Token inválido" }, { status: 401 })
-    }
-
-    const userId = decodedToken.uid
-    console.log("[v0] User authenticated:", userId)
+    const credit = readAdjustmentMacros(availableMacros)
+    if (!credit) return NextResponse.json({ error: "Macros disponíveis inválidos." }, { status: 400 })
+    const identity = await requireUser(request)
+    if (identity instanceof Response) return identity
+    if (!adminDb) return NextResponse.json({ error: "Dados do quiz indisponíveis." }, { status: 503 })
+    const userDoc = await adminDb.collection("users").doc(identity.uid).get()
+    const quiz = userDoc.data()?.quizData ?? (await adminDb.collection("leads").doc(identity.uid).get()).data()?.quizData
+    const preferenceContext = foodPreferenceContext(quiz, userPreferences)
 
     // Extrair nomes dos alimentos já presentes
     const existingFoodNames = (mealFoods || [])
@@ -89,7 +81,8 @@ export async function POST(request: NextRequest) {
 NOVO ALIMENTO PARA ADICIONAR: "${foodName}"
 REFEIÇÃO ATUAL: ${mealContext}
 ALIMENTOS JÁ NA REFEIÇÃO: ${existingFoodNames.length > 0 ? existingFoodNames.join(", ") : "nenhum"}
-MACROS DISPONÍVEIS (macroCredit): ${availableMacros.calories} kcal, ${availableMacros.protein}g proteína, ${availableMacros.carbs}g carboidrato, ${availableMacros.fats}g gordura
+MACROS DISPONÍVEIS (macroCredit): ${credit.calories} kcal, ${credit.protein}g proteína, ${credit.carbs}g carboidrato, ${credit.fats}g gordura
+${preferenceContext}
 
 REGRAS:
 1. Se o alimento é SIMPLES e SAUDÁVEL, considere adicioná-lo
@@ -97,7 +90,7 @@ REGRAS:
 3. Se já existe algo similar na refeição, REJEITE
 4. Se é algo NÃO SAUDÁVEL (frituras, ultra processado, muito açúcar), REJEITE com "Alimento não é saudável"
 5. Se precisa de MUITA quantidade e não cabe nos macros, REJEITE
-6. Prefira alimentos simples e individuais para fácil medição
+6. Prefira alimentos simples e individuais para fácil medição. Informe a quantidade positiva real e os nutrientes correspondentes, sem preencher macros artificialmente.
 
 Se ACEITAR, retorne JSON:
 {
@@ -128,34 +121,48 @@ Se REJEITAR, retorne JSON:
       maxTokens: 500,
     })
 
-    console.log("[v0] AI response text:", response.text)
+
 
     let result
     try {
       const jsonMatch = response.text.match(/\{[\s\S]*\}/)
       if (!jsonMatch) {
-        console.error("[v0] No JSON found in response:", response.text)
+
         throw new Error("Sem JSON na resposta")
       }
       result = JSON.parse(jsonMatch[0])
-      console.log("[v0] Parsed AI response:", result)
+
     } catch (e) {
-      console.error("[v0] JSON parse error in add-food response:", e, "Response:", response.text)
+
       result = null
     }
 
-    if (!result) {
+    if (!result || typeof result.canAdd !== "boolean") {
       console.error("[v0] Invalid result from AI")
       return NextResponse.json(
-        { error: "Resposta inválida da IA", details: response.text },
-        { status: 500 }
+        { error: "Resposta inválida da IA. Nenhum alimento foi alterado." },
+        { status: 422 }
       )
     }
 
-    console.log("[v0] Returning success response:", result)
+    if (!result.canAdd) {
+      return NextResponse.json({
+        success: true,
+        canAdd: false,
+        message: typeof result.message === "string" ? result.message : "Este alimento não se encaixa.",
+        ...(typeof result.reason === "string" ? { reason: result.reason } : {}),
+      })
+    }
+    const food = validateAdjustmentFood(result.food)
+    const existing = new Set((mealFoods || []).map((item: any) => foodNameKey(typeof item === "string" ? item : item?.name)))
+    if (!food || existing.has(foodNameKey(food.name))) {
+      return NextResponse.json({ error: "A IA não retornou alimento e quantidade válidos. Nenhuma alteração foi feita." }, { status: 422 })
+    }
     return NextResponse.json({
       success: true,
-      ...result,
+      canAdd: true,
+      message: typeof result.message === "string" ? result.message : "Alimento sugerido.",
+      food,
     })
   } catch (error) {
     console.error("[v0] Erro ao adicionar alimento:", error)
@@ -165,3 +172,4 @@ Se REJEITAR, retorne JSON:
     )
   }
 }
+

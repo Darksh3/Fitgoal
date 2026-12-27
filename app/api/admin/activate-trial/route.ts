@@ -2,8 +2,11 @@ import { NextResponse } from "next/server"
 import { adminDb, auth, admin } from "@/lib/firebaseAdmin"
 import { isAdminRequest } from "@/lib/adminServerVerify"
 import { Resend } from "resend"
+import { randomBytes } from "node:crypto"
+import { generatePlansForAuthorizedUser } from "@/lib/server-plan-generation"
 
-const ADMIN_DEFAULT_PASSWORD = "Fitgo4l"
+export const maxDuration = 120
+
 
 const resend = new Resend(process.env.RESEND_API_KEY)
 
@@ -78,9 +81,9 @@ export async function POST(request: Request) {
                                                                                                                                   <div style="background-color: #1e293b; border-radius: 8px; padding: 20px; margin: 24px 0;">
                                                                                                                                               <p style="color: #94a3b8; margin: 0 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">Seus dados de acesso</p>
                                                                                                                                                           <p style="margin: 4px 0; color: #cbd5e1;"><strong>Email:</strong> ${cleanEmail}</p>
-                                                                                                                                                                      <p style="margin: 4px 0; color: #cbd5e1;"><strong>Senha:</strong> <code style="background-color: #0f172a; padding: 2px 8px; border-radius: 4px; color: #84cc16;">${ADMIN_DEFAULT_PASSWORD}</code></p>
+                                                                                                                                                                      <p style="margin: 4px 0; color: #cbd5e1;">Use sua senha pessoal. Caso ainda não tenha uma, use “Esqueceu a senha?” na tela de login para cadastrá-la.</p>
                                                                                                                                                                                 </div>
-                                                                                                                                                                                          <p style="color: #94a3b8; font-size: 14px;">Recomendamos que você altere sua senha após o primeiro acesso.</p>
+                                                                                                                                                                                          <p style="color: #94a3b8; font-size: 14px;">Não enviamos senhas por email.</p>
                                                                                                                                                                                                     <div style="text-align: center; margin: 32px 0;">
                                                                                                                                                                                                                 <a href="${loginUrl}" style="background-color: #84cc16; color: #000000; padding: 14px 32px; text-decoration: none; border-radius: 8px; display: inline-block; font-weight: bold; font-size: 16px;">
                                                                                                                                                                                                                               Acessar Minha Conta
@@ -175,7 +178,7 @@ export async function POST(request: Request) {
           const trialExpirationDate = new Date()
             trialExpirationDate.setDate(trialExpirationDate.getDate() + trialDays)
 
-          const tempPassword = ADMIN_DEFAULT_PASSWORD
+          const newPrivatePassword = randomBytes(32).toString("base64url")
 
           // Buscar usuário no Firebase Auth pelo email
           let firebaseUser = await getUserByEmailSafe(cleanEmail)
@@ -203,7 +206,7 @@ export async function POST(request: Request) {
                                         const createParams: any = {
                                                           uid: existingUid,
                                                           email: cleanEmail,
-                                                          password: tempPassword,
+                                                          password: newPrivatePassword,
                                                           displayName: existingData.name || leadData.name || cleanEmail.split("@")[0],
                                                           emailVerified: false,
                                         }
@@ -219,12 +222,20 @@ export async function POST(request: Request) {
           if (firebaseUser) {
                       userId = firebaseUser.uid
                       isNewUser = false
-                      await auth.updateUser(userId, { password: tempPassword })
+                      if (firebaseUser.email && firebaseUser.email.toLowerCase() !== cleanEmail) {
+                        return NextResponse.json({ error: "O UID está vinculado a outro email." }, { status: 409 })
+                      }
+                      if (existingUserId && existingUserId !== userId) {
+                        return NextResponse.json({ error: "Dados antigos com UID divergente. Revise a vinculação antes de ativar." }, { status: 409 })
+                      }
+                      if (!firebaseUser.email) {
+                        await auth.updateUser(userId, { email: cleanEmail, password: newPrivatePassword, emailVerified: false })
+                      }
           } else {
                       // Criar usuário novo do zero
               const createParams: any = {
                             email: cleanEmail,
-                            password: tempPassword,
+                            password: newPrivatePassword,
                             displayName: leadData.name || leadData.firstName || cleanEmail.split("@")[0],
                             emailVerified: false,
               }
@@ -241,7 +252,10 @@ export async function POST(request: Request) {
           // FIX: usar o docId correto — se já existe documento no Firestore com outro UID,
           // atualizar ESSE documento para evitar duplicidade e garantir que o usuário
           // ao fazer login carregue os dados corretos.
-          const firestoreDocId = existingUserId || userId
+          if (existingUserId && existingUserId !== userId) {
+                        return NextResponse.json({ error: "Dados antigos com UID divergente. Revise a vinculação antes de ativar." }, { status: 409 })
+                      }
+                      const firestoreDocId = userId
 
           // Se for apenas extensão de dias e o usuário já existe no Firestore, manter o plano atual.
           if (action === "extend" && existingUserId) {
@@ -271,7 +285,7 @@ export async function POST(request: Request) {
                             email: cleanEmail,
                             name: userName,
                             isNewUser: false,
-                            tempPassword,
+                            tempPassword: null,
                             expirationDate: extendedDate.toISOString(),
                             plansGenerated: true,
                             plansError: null,
@@ -315,36 +329,23 @@ export async function POST(request: Request) {
                       })
           }
 
-          const appUrl = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || ""
-            let plansGenerated = false
-            let plansError = null
-
-          if (appUrl) {
-                      try {
-                                    const controller = new AbortController()
-                                    const timeoutId = setTimeout(() => controller.abort(), 10000)
-
-                        const plansRes = await fetch(`${appUrl}/api/generate-plans-on-demand`, {
-                                        method: "POST",
-                                        headers: { "Content-Type": "application/json" },
-                                        body: JSON.stringify({ userId: firestoreDocId }),
-                                        signal: controller.signal,
-                        })
-
-                        clearTimeout(timeoutId)
-
-                        if (plansRes.ok) {
-                                        plansGenerated = true
-                        } else {
-                                        plansError = await plansRes.text()
-                        }
-                      } catch (err: any) {
-                                    plansError = err?.name === "AbortError"
-                                      ? "Timeout ao gerar planos"
-                                                    : (err?.message || "Erro ao gerar planos")
-                      }
-          } else {
-                      plansError = "APP_URL não configurada — planos não foram gerados automaticamente"
+          let plansGenerated = false
+          let plansError: string | null = null
+          const controller = new AbortController()
+          const abort = () => controller.abort()
+          request.signal.addEventListener("abort", abort, { once: true })
+          const timeoutId = setTimeout(abort, 90_000)
+          try {
+            if (request.signal.aborted) abort()
+            const plansRes = await generatePlansForAuthorizedUser(firestoreDocId, controller.signal)
+            const data = await plansRes.json().catch(() => null)
+            plansGenerated = data?.plansReady === true
+            if (!plansGenerated) plansError = "Assinatura ativa; geração dos planos ainda não concluída."
+          } catch {
+            plansError = "Não foi possível concluir a geração dos planos."
+          } finally {
+            clearTimeout(timeoutId)
+            request.signal.removeEventListener("abort", abort)
           }
 
           return NextResponse.json({
@@ -353,7 +354,7 @@ export async function POST(request: Request) {
                       email: cleanEmail,
                       name: userName,
                       isNewUser,
-                      tempPassword,
+                      tempPassword: null,
                       expirationDate: trialExpirationDate.toISOString(),
                       plansGenerated,
                       plansError,
@@ -361,8 +362,9 @@ export async function POST(request: Request) {
   } catch (error: any) {
             console.error("[admin] Error activating trial:", error)
             return NextResponse.json(
-                  { error: error?.message || "Erro interno ao ativar trial" },
+                  { error: "Erro interno ao ativar trial" },
                   { status: 500 }
                       )
   }
 }
+

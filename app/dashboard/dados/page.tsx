@@ -8,6 +8,10 @@ import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { ArrowLeft, User, Save, Edit, Calendar, Target, RefreshCw, Trash2, AlertTriangle } from "lucide-react"
 import { db, auth } from "@/lib/firebaseClient"
+import { useAuthState } from "react-firebase-hooks/auth"
+import ProtectedRoute from "@/components/protected-route"
+import { signOut } from "firebase/auth"
+import { readUserCache, writeUserCache } from "@/lib/client-plan-view"
 import { doc, getDoc, setDoc } from "firebase/firestore"
 
 interface QuizData {
@@ -26,6 +30,11 @@ interface QuizData {
   phase?: string
   currentBF?: string
   targetBF?: string
+  trainingDays?: string
+  strengthTraining?: string
+  foodRestrictions?: string
+  supplementType?: string
+  email?: string
 }
 
 interface PersonalData {
@@ -53,6 +62,9 @@ interface Measurements {
 
 export default function DadosPage() {
   const router = useRouter()
+  const [user, authLoading] = useAuthState(auth)
+  const [loadedUid, setLoadedUid] = useState<string | null>(null)
+  const [syncVersion, setSyncVersion] = useState(0)
   const [quizData, setQuizData] = useState<QuizData | null>(null)
   const [personalData, setPersonalData] = useState<PersonalData>({
     age: "",
@@ -102,6 +114,7 @@ export default function DadosPage() {
       setEditedPhase(quizData.phase || "")
       setEditedCurrentBF(quizData.currentBF || "")
       setEditedTargetBF(quizData.targetBF || "")
+      setEditedGoal("")
 
       if (Array.isArray(quizData.goal) && quizData.goal.length > 0) {
         setEditedGoal(quizData.goal[0])
@@ -112,266 +125,142 @@ export default function DadosPage() {
   }, [quizData])
 
   useEffect(() => {
-    const loadAndSyncData = async () => {
-      setIsLoading(true)
-
-      let localQuizData = null
-      let localPersonalData = null
-      let localMeasurements = null
-
-      const savedQuizData = localStorage.getItem("quizData")
-      const savedPersonalData = localStorage.getItem("personalData")
-      const savedMeasurements = localStorage.getItem("measurements")
-
-      if (savedQuizData) {
-        localQuizData = JSON.parse(savedQuizData)
-      }
-
-      if (savedPersonalData) {
-        localPersonalData = JSON.parse(savedPersonalData)
-      }
-
-      if (savedMeasurements) {
-        localMeasurements = JSON.parse(savedMeasurements)
-      }
-
-      if (auth.currentUser) {
-        try {
-          // Tentar carregar do users collection (onde o quizData é salvo)
-          const userDoc = await getDoc(doc(db, "users", auth.currentUser.uid))
-
-          let firestoreQuizData = null
-          let firestorePersonalData = null
-          let firestoreMeasurements = null
-
-          if (userDoc.exists()) {
-            const userData = userDoc.data()
-            firestoreQuizData = userData?.quizData
-            firestorePersonalData = userData?.personalData
-            firestoreMeasurements = userData?.measurements
-          } else {
-            // Se não existe em users, tentar em leads (compatibilidade)
-            const leadsDoc = await getDoc(doc(db, "leads", auth.currentUser.uid))
-            if (leadsDoc.exists()) {
-              const leadsData = leadsDoc.data()
-              firestoreQuizData = leadsData?.quizData
-              firestorePersonalData = leadsData?.personalData
-              firestoreMeasurements = leadsData?.measurements
-            }
-          }
-
-          // Merge com prioridade: Firestore > localStorage > vazio
-          const finalQuizData = {
-            ...localQuizData,
-            ...firestoreQuizData,
-            // Garantir que campos importantes sempre estejam preenchidos
-            // experience pode vir de "experience" ou "strengthTraining" dependendo de quando foi salvo
-            experience: firestoreQuizData?.experience || firestoreQuizData?.strengthTraining || localQuizData?.experience || localQuizData?.strengthTraining || "",
-            strengthTraining: firestoreQuizData?.strengthTraining || firestoreQuizData?.experience || localQuizData?.strengthTraining || localQuizData?.experience || "",
-            workoutTime: firestoreQuizData?.workoutTime || localQuizData?.workoutTime || "",
-            trainingDaysPerWeek: firestoreQuizData?.trainingDaysPerWeek || localQuizData?.trainingDaysPerWeek || "",
-          }
-          setQuizData(finalQuizData)
-          localStorage.setItem("quizData", JSON.stringify(finalQuizData))
-
-          const finalPersonalData = {
-            age: firestorePersonalData?.age || localPersonalData?.age || finalQuizData?.age || "",
-            height: firestorePersonalData?.height || localPersonalData?.height || finalQuizData?.height || "",
-            phone: firestorePersonalData?.phone || localPersonalData?.phone || "",
-            email: firestorePersonalData?.email || localPersonalData?.email || auth.currentUser.email || "",
-            address: firestorePersonalData?.address || localPersonalData?.address || "",
-            emergencyContact: firestorePersonalData?.emergencyContact || localPersonalData?.emergencyContact || "",
-            medicalConditions: firestorePersonalData?.medicalConditions || localPersonalData?.medicalConditions || "",
-            allergies: firestorePersonalData?.allergies || localPersonalData?.allergies || "",
-          }
-          setPersonalData(finalPersonalData)
-          localStorage.setItem("personalData", JSON.stringify(finalPersonalData))
-
-          const finalMeasurements = {
-            weight: firestoreMeasurements?.weight || localMeasurements?.weight || finalQuizData?.currentWeight || "",
-            height: firestoreMeasurements?.height || localMeasurements?.height || finalQuizData?.height || "",
-            chest: firestoreMeasurements?.chest || localMeasurements?.chest || "",
-            waist: firestoreMeasurements?.waist || localMeasurements?.waist || "",
-            thigh: firestoreMeasurements?.thigh || localMeasurements?.thigh || "",
-            leftArm: firestoreMeasurements?.leftArm || localMeasurements?.leftArm || "",
-            rightArm: firestoreMeasurements?.rightArm || localMeasurements?.rightArm || "",
-            leftLeg: firestoreMeasurements?.leftLeg || localMeasurements?.leftLeg || "",
-            rightLeg: firestoreMeasurements?.rightLeg || localMeasurements?.rightLeg || "",
-          }
-          setMeasurements(finalMeasurements)
-          localStorage.setItem("measurements", JSON.stringify(finalMeasurements))
-
-          // Verificar dados antigos
-          if (firestoreQuizData?.email && auth.currentUser.email && firestoreQuizData.email !== auth.currentUser.email) {
-            setHasOldData(true)
-          }
-        } catch (error) {
-          console.error("[v0] Error fetching from Firestore:", error)
-          setQuizData(localQuizData)
-          const preFilledData = {
-            ...localPersonalData,
-            age: localQuizData?.age || localPersonalData?.age || "",
-            height: localQuizData?.height || localPersonalData?.height || "",
-            email: auth.currentUser.email || localPersonalData?.email || "",
-          }
-          setPersonalData(preFilledData)
-
-          const preFilledMeasurements = {
-            ...localMeasurements,
-            weight: localQuizData?.currentWeight || localMeasurements?.weight || "",
-            height: localQuizData?.height || localMeasurements?.height || "",
-          }
-          setMeasurements(preFilledMeasurements)
-        }
-      } else {
-        setQuizData(localQuizData)
-        const preFilledData = {
-          ...localPersonalData,
-          age: localQuizData?.age || localPersonalData?.age || "",
-          height: localQuizData?.height || localPersonalData?.height || "",
-        }
-        setPersonalData(preFilledData)
-
-        const preFilledMeasurements = {
-          ...localMeasurements,
-          weight: localQuizData?.currentWeight || localMeasurements?.weight || "",
-          height: localQuizData?.height || localMeasurements?.height || "",
-        }
-        setMeasurements(preFilledMeasurements)
-      }
-
+    if (authLoading) return
+    let cancelled = false
+    setIsLoading(true)
+    setLoadedUid(null)
+    setQuizData(null)
+    setEditedGoal("")
+    setEditedPhase("")
+    setEditedCurrentBF("")
+    setEditedTargetBF("")
+    setEditedCurrentWeight("")
+    setEditedTargetWeight("")
+    setEditedTimeToGoal("")
+    setEditedTrainingDays("")
+    setEditedWorkoutTime("")
+    setRegenerationMessage("")
+    setHasOldData(false)
+    setIsEditing(false)
+    setPersonalData({ age: "", height: "", phone: "", email: "", address: "", emergencyContact: "", medicalConditions: "", allergies: "" })
+    setMeasurements({ weight: "", height: "", chest: "", waist: "", thigh: "", leftArm: "", rightArm: "", leftLeg: "", rightLeg: "" })
+    if (!user) {
       setIsLoading(false)
+      return
     }
 
+    const uid = user.uid
+    const stillCurrent = () => !cancelled && auth.currentUser?.uid === uid
+    const loadAndSyncData = async () => {
+      const cachedQuiz = readUserCache<QuizData>(localStorage, uid, "quizData")
+      const cachedPersonal = readUserCache<PersonalData>(localStorage, uid, "personalData")
+      const cachedMeasurements = readUserCache<Measurements>(localStorage, uid, "measurements")
+      try {
+        const userDoc = await getDoc(doc(db, "users", uid))
+        const userData = userDoc.exists() ? userDoc.data() : null
+        const leadDoc = !userData?.quizData ? await getDoc(doc(db, "leads", uid)) : null
+        if (!stillCurrent()) return
+        const leadData = leadDoc?.exists() ? leadDoc.data() : null
+        const firestoreQuiz = userData?.quizData || leadData?.quizData
+        const finalQuiz = {
+          ...cachedQuiz, ...firestoreQuiz,
+          experience: firestoreQuiz?.experience || firestoreQuiz?.strengthTraining || cachedQuiz?.experience || cachedQuiz?.strengthTraining || "",
+          strengthTraining: firestoreQuiz?.strengthTraining || firestoreQuiz?.experience || cachedQuiz?.strengthTraining || cachedQuiz?.experience || "",
+          workoutTime: firestoreQuiz?.workoutTime || cachedQuiz?.workoutTime || "",
+          trainingDaysPerWeek: firestoreQuiz?.trainingDaysPerWeek || cachedQuiz?.trainingDaysPerWeek || "",
+        } as QuizData
+        const finalPersonal = {
+          age: finalQuiz.age || "", height: finalQuiz.height || "", phone: "", email: user.email || "",
+          address: "", emergencyContact: "", medicalConditions: "", allergies: "",
+          ...cachedPersonal, ...(userData?.personalData || leadData?.personalData || {}),
+        }
+        const finalMeasurements = {
+          weight: finalQuiz.currentWeight || "", height: finalQuiz.height || "", chest: "", waist: "",
+          thigh: "", leftArm: "", rightArm: "", leftLeg: "", rightLeg: "",
+          ...cachedMeasurements, ...(userData?.measurements || leadData?.measurements || {}),
+        }
+        setQuizData(finalQuiz)
+        setPersonalData(finalPersonal)
+        setMeasurements(finalMeasurements)
+        writeUserCache(localStorage, uid, "quizData", { ...finalQuiz, uid })
+        writeUserCache(localStorage, uid, "personalData", finalPersonal)
+        writeUserCache(localStorage, uid, "measurements", finalMeasurements)
+        setHasOldData(Boolean(firestoreQuiz?.email && user.email &&
+          String(firestoreQuiz.email).toLowerCase() !== user.email.toLowerCase()))
+      } catch (error) {
+        if (!stillCurrent()) return
+        console.error("[DADOS] Erro ao carregar conta:", error)
+        // No account-wide legacy cache: only data bound to this authenticated UID.
+        setQuizData(cachedQuiz)
+        if (cachedPersonal) setPersonalData(cachedPersonal)
+        if (cachedMeasurements) setMeasurements(cachedMeasurements)
+      } finally {
+        if (stillCurrent()) {
+          setLoadedUid(uid)
+          setIsLoading(false)
+          setIsSyncing(false)
+        }
+      }
+    }
     loadAndSyncData()
-  }, [])
+    return () => { cancelled = true }
+  }, [user, authLoading, syncVersion])
 
   const handleSave = async () => {
-    setIsSyncing(true)
-
-    localStorage.setItem("personalData", JSON.stringify(personalData))
-    localStorage.setItem("measurements", JSON.stringify(measurements))
-
-    if (auth.currentUser) {
-      try {
-        await setDoc(
-          doc(db, "users", auth.currentUser.uid),
-          {
-            personalData: personalData,
-            measurements: measurements,
-            updatedAt: new Date().toISOString(),
-          },
-          { merge: true },
-        )
-      } catch (error) {
-        console.error("[v0] Error saving to Firestore:", error)
-      }
-    }
-
-    setIsSyncing(false)
-    setIsEditing(false)
-  }
-
-  const handleSync = async () => {
-    if (!auth.currentUser) return
-
+    if (!user || loadedUid !== user.uid || auth.currentUser?.uid !== user.uid) return
     setIsSyncing(true)
     try {
-      const leadsDoc = await getDoc(doc(db, "leads", auth.currentUser.uid))
-
-      if (leadsDoc.exists()) {
-        const firestoreData = leadsDoc.data()
-
-        if (firestoreData?.name) {
-          const updatedQuizData = { ...quizData, ...firestoreData }
-          setQuizData(updatedQuizData)
-          localStorage.setItem("quizData", JSON.stringify(updatedQuizData))
-        }
-
-        try {
-          const userDoc = await getDoc(doc(db, "users", auth.currentUser.uid))
-          if (userDoc.exists() && userDoc.data().personalData) {
-            setPersonalData(userDoc.data().personalData)
-            localStorage.setItem("personalData", JSON.stringify(userDoc.data().personalData))
-          }
-
-          if (userDoc.exists() && userDoc.data().measurements) {
-            setMeasurements(userDoc.data().measurements)
-            localStorage.setItem("measurements", JSON.stringify(userDoc.data().measurements))
-          }
-        } catch (error) { }
-      }
+      await setDoc(doc(db, "users", user.uid), {
+        personalData, measurements, updatedAt: new Date().toISOString(),
+      }, { merge: true })
+      if (auth.currentUser?.uid !== user.uid) return
+      writeUserCache(localStorage, user.uid, "personalData", personalData)
+      writeUserCache(localStorage, user.uid, "measurements", measurements)
+      setIsEditing(false)
     } catch (error) {
-      console.error("[v0] Error during manual sync:", error)
+      console.error("[DADOS] Erro ao salvar:", error)
+      alert("Não foi possível salvar os dados. Tente novamente.")
+    } finally {
+      setIsSyncing(false)
     }
-    setIsSyncing(false)
+  }
+
+  const handleSync = () => {
+    if (!user || auth.currentUser?.uid !== user.uid) return
+    setIsSyncing(true)
+    setSyncVersion(version => version + 1)
   }
 
   const handleCleanup = async () => {
-    if (!auth.currentUser?.email) return
-
+    if (!user || loadedUid !== user.uid || auth.currentUser?.uid !== user.uid) return
+    // Never make a destructive request merely because stored and Auth emails differ.
+    const confirmed = window.prompt("Esta ação exclui sua conta e seus registros principais. Ela é irreversível. Para confirmar, digite EXCLUIR.")
+    if (confirmed !== "EXCLUIR") return
     setIsCleaningUp(true)
     try {
       const response = await fetch("/api/cleanup-user", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          email: auth.currentUser.email,
-        }),
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${await user.getIdToken()}` },
+        body: JSON.stringify({ userId: user.uid, confirmDelete: true }),
       })
-
-      const result = await response.json()
-
-      // Se dados ainda estão sendo processados, tentar novamente após delay
-      if (result.code === "INCOMPLETE_DATA") {
-        console.log("[CLEANUP] Dados ainda estão sendo gerados, tentando novamente em 3 segundos...")
-        setTimeout(() => {
-          handleCleanup()
-        }, 3000)
-        return
+      const result = await response.json().catch(() => null)
+      if (!response.ok || !result?.success) throw new Error(result?.error || "Não foi possível excluir a conta.")
+      for (const key of ["quizData", "personalData", "measurements", "userProgress"]) {
+        localStorage.removeItem(`fitgoal:${user.uid}:${key}`)
       }
-
-      if (result.success) {
-        localStorage.removeItem("quizData")
-        localStorage.removeItem("personalData")
-        localStorage.removeItem("measurements")
-
-        setQuizData(null)
-        setPersonalData({
-          age: "",
-          height: "",
-          phone: "",
-          email: "",
-          address: "",
-          emergencyContact: "",
-          medicalConditions: "",
-          allergies: "",
-        })
-        setMeasurements({
-          weight: "",
-          height: "",
-          chest: "",
-          waist: "",
-          thigh: "",
-          leftArm: "",
-          rightArm: "",
-          leftLeg: "",
-          rightLeg: "",
-        })
-        setHasOldData(false)
-
-        alert("Limpeza completa realizada! Você pode refazer o quiz agora.")
-      } else {
-        console.error("[v0] Cleanup failed:", result)
-        alert("Erro na limpeza: " + result.error)
+      try {
+        const legacy = JSON.parse(localStorage.getItem("quizData") || "null")
+        if (legacy?.uid === user.uid) localStorage.removeItem("quizData")
+      } catch { }
+      if (auth.currentUser?.uid === user.uid) {
+        await signOut(auth)
+        router.replace("/auth")
       }
     } catch (error) {
-      console.error("[v0] Error during cleanup:", error)
-      alert("Erro durante a limpeza. Tente novamente.")
+      alert(error instanceof Error ? error.message : "Erro durante a exclusão.")
+    } finally {
+      setIsCleaningUp(false)
     }
-    setIsCleaningUp(false)
   }
 
   const getGoalText = (goals: string[]) => {
@@ -387,7 +276,7 @@ export default function DadosPage() {
     return goals.map((goal) => goalMap[goal] || goal).join(", ")
   }
 
-  if (isLoading) {
+  if (authLoading || isLoading || (user && loadedUid !== user.uid)) {
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
         <div className="text-center">
@@ -397,6 +286,8 @@ export default function DadosPage() {
       </div>
     )
   }
+
+  if (!user) return <ProtectedRoute><div /></ProtectedRoute>
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900 p-6">
@@ -423,7 +314,7 @@ export default function DadosPage() {
                 className="px-5 py-2 text-sm font-semibold rounded-full transition-all border-2 bg-red-600/80 hover:bg-red-700 text-white border-red-500/50 disabled:opacity-50"
               >
                 <Trash2 className={`h-4 w-4 mr-2 inline ${isCleaningUp ? "animate-spin" : ""}`} />
-                {isCleaningUp ? "Limpando..." : "Limpar Dados"}
+                {isCleaningUp ? "Excluindo..." : "Excluir minha conta"}
               </button>
             )}
             <button
@@ -550,7 +441,12 @@ export default function DadosPage() {
                   <select
                     id="goal"
                     value={editedGoal}
-                    onChange={(e) => setEditedGoal(e.target.value)}
+                    onChange={(e) => {
+                      const goal = e.target.value
+                      setEditedGoal(goal)
+                      setEditedPhase(goal === "perder-peso" || goal === "cutting" ? "cutting" :
+                        goal === "ganhar-massa" || goal === "bulking" ? "bulking" : "")
+                    }}
                     className="mt-1 w-full bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white rounded-xl px-3 py-2 focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
                   >
                     <option value="perder-peso">Perder peso</option>
@@ -569,7 +465,12 @@ export default function DadosPage() {
                 <select
                   id="phase"
                   value={editedPhase}
-                  onChange={(e) => setEditedPhase(e.target.value)}
+                  onChange={(e) => {
+                    const phase = e.target.value
+                    setEditedPhase(phase)
+                    if (phase === "cutting") setEditedGoal("perder-peso")
+                    if (phase === "bulking") setEditedGoal("ganhar-massa")
+                  }}
                   className="mt-1 w-full bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white rounded-xl px-3 py-2 focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
                 >
                   <option value="">Selecione...</option>
@@ -628,12 +529,12 @@ export default function DadosPage() {
                 </div>
                 <div>
                   <Label htmlFor="timeToGoal" className="text-gray-600 dark:text-gray-400 text-sm">
-                    Prazo para meta
+                    Prazo estimado (recalculado ao atualizar)
                   </Label>
                   <Input
                     id="timeToGoal"
                     value={editedTimeToGoal}
-                    onChange={(e) => setEditedTimeToGoal(e.target.value)}
+                    readOnly
                     placeholder="3 meses"
                     className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
                   />
@@ -673,71 +574,61 @@ export default function DadosPage() {
               <div className="flex flex-col lg:flex-row gap-3 items-start">
                 <button
                   onClick={async () => {
-                    if (!auth.currentUser) {
+                    const session = user
+                    if (!session || loadedUid !== session.uid || auth.currentUser?.uid !== session.uid) {
                       alert("Faça login para atualizar seus objetivos.")
+                      return
+                    }
+
+                    const phase = ["perder-peso", "cutting"].includes(editedGoal) && (!editedPhase || editedPhase === "cutting") ? "cutting" :
+                      ["ganhar-massa", "bulking"].includes(editedGoal) && (!editedPhase || editedPhase === "bulking") ? "bulking" : null
+                    if (!phase) {
+                      setRegenerationMessage("A atualização automática de dieta suporta apenas cutting ou bulking. Para outros objetivos, mantenha seu plano ou refaça o quiz.")
+                      return
+                    }
+                    const currentWeight = Number(String(editedCurrentWeight || quizData?.currentWeight || "").replace(",", "."))
+                    const targetWeight = Number(String(editedTargetWeight || quizData?.targetWeight || "").replace(",", "."))
+                    const trainingDays = Number(editedTrainingDays || quizData?.trainingDays || quizData?.trainingDaysPerWeek)
+                    const genderValue = String(quizData?.gender || "").toLowerCase()
+                    const gender = ["homem", "male", "masculino"].includes(genderValue) ? "masculino" :
+                      ["mulher", "female", "feminino"].includes(genderValue) ? "feminino" : null
+                    if (![currentWeight, targetWeight].every(value => Number.isFinite(value) && value > 0) ||
+                        !Number.isInteger(trainingDays) || trainingDays < 1 || trainingDays > 7 || !gender || !quizData?.bodyType) {
+                      setRegenerationMessage("Confira peso, dias de treino e dados do quiz antes de continuar.")
                       return
                     }
 
                     setIsRegenerating(true)
                     setRegenerationMessage("")
-
                     try {
-                      const updatedQuizData = {
-                        ...quizData,
-                        goal: editedGoal ? [editedGoal] : quizData?.goal,
-                    phase: editedPhase || quizData?.phase || "",
-                    currentBF: editedCurrentBF || quizData?.currentBF || "",
-                    targetBF: editedTargetBF || quizData?.targetBF || "",
-                        currentWeight: editedCurrentWeight || quizData?.currentWeight,
-                        targetWeight: editedTargetWeight || quizData?.targetWeight,
-                        timeToGoal: editedTimeToGoal || quizData?.timeToGoal,
-                        trainingDaysPerWeek: editedTrainingDays || quizData?.trainingDaysPerWeek,
-                        workoutTime: editedWorkoutTime || quizData?.workoutTime,
-                      }
-
                       const response = await fetch("/api/update-goal-plan", {
-                                    method: "POST",
-                                    headers: { "Content-Type": "application/json" },
-                                    body: JSON.stringify({
-                                      userId: auth.currentUser.uid,
-                                      currentWeight: parseFloat(editedCurrentWeight || quizData?.currentWeight || "70"),
-                                      targetWeight: parseFloat(editedTargetWeight || quizData?.targetWeight || "70"),
-                                      gender: quizData?.gender || "masculino",
-                                      bodyType: quizData?.bodyType || "mesomorfo",
-                                      trainingDays: parseInt(editedTrainingDays || quizData?.trainingDays || quizData?.trainingDaysPerWeek || "3"),
-                                      phase: editedGoal === "perder-peso" ? "cutting" : "bulking",
-                                      age: quizData?.age ? parseInt(quizData.age) : undefined,
-                                      height: quizData?.height ? parseInt(quizData.height) : undefined,
-                                                                            currentBF: editedCurrentBF || quizData?.currentBF || undefined,
-                                      targetBF: editedTargetBF || quizData?.targetBF || undefined,
-foodRestrictions: quizData?.foodRestrictions,
-                                      supplementType: quizData?.supplementType,
-                                    }),
-                                  })
-
-                      if (!response.ok) {
-                        const errorData = await response.text()
-                        throw new Error(errorData || "Erro ao regenerar planos")
+                        method: "POST",
+                        headers: { "Content-Type": "application/json", Authorization: `Bearer ${await session.getIdToken()}` },
+                        body: JSON.stringify({
+                          userId: session.uid, currentWeight, targetWeight, gender,
+                          bodyType: quizData.bodyType, trainingDays, phase,
+                          age: quizData?.age ? Number(quizData.age) : undefined,
+                          height: quizData?.height ? Number(quizData.height) : undefined,
+                          currentBF: editedCurrentBF || quizData?.currentBF || undefined,
+                          targetBF: editedTargetBF || quizData?.targetBF || undefined,
+                          foodRestrictions: quizData?.foodRestrictions,
+                          workoutTime: editedWorkoutTime || quizData?.workoutTime,
+                        }),
+                      })
+                      const result = await response.json().catch(() => null)
+                      if (!response.ok || !result?.success || !result.quizData) {
+                        throw new Error(result?.error || "Não foi possível atualizar o objetivo.")
                       }
-
-                      await setDoc(doc(db, "users", auth.currentUser.uid), {
-                        quizData: updatedQuizData,
-                        currentWeight: updatedQuizData.currentWeight,
-                        targetWeight: updatedQuizData.targetWeight,
-                      }, { merge: true })
-
-                      localStorage.setItem("quizData", JSON.stringify(updatedQuizData))
+                      if (auth.currentUser?.uid !== session.uid) return
+                      // The API persists the full quiz and accepted diet in one transaction.
+                      // Use its canonical response; never overwrite it with a stale UI snapshot.
+                      const updatedQuizData = result.quizData as QuizData
+                      writeUserCache(localStorage, session.uid, "quizData", { ...updatedQuizData, uid: session.uid })
                       setQuizData(updatedQuizData)
-
-                      // Forçar reload da página para carregar novos planos
-                      setTimeout(() => {
-                        window.location.href = "/dashboard"
-                      }, 2000)
-                      setRegenerationMessage("Objetivo atualizado e planos regenerados com sucesso.")
-                      setTimeout(() => setRegenerationMessage(""), 7000)
+                      setRegenerationMessage("Objetivo atualizado e nova dieta validada. O treino anterior foi mantido; você pode regenerá-lo na página de treino.")
                     } catch (error) {
                       console.error("[DADOS] Erro ao regenerar planos:", error)
-                      setRegenerationMessage("Não foi possível atualizar o objetivo. Tente novamente.")
+                      setRegenerationMessage(error instanceof Error ? error.message : "Não foi possível atualizar o objetivo. Tente novamente.")
                     } finally {
                       setIsRegenerating(false)
                     }
@@ -745,10 +636,10 @@ foodRestrictions: quizData?.foodRestrictions,
                   disabled={isRegenerating}
                   className="rounded-2xl bg-blue-600 hover:bg-blue-700 text-white px-5 py-3 font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {isRegenerating ? "Regenerando..." : "Atualizar objetivo e gerar planos"}
+                  {isRegenerating ? "Regenerando..." : "Atualizar objetivo e gerar dieta"}
                 </button>
                 <p className="text-sm text-gray-600 dark:text-gray-400 max-w-2xl">
-                  Os dados restantes do seu quiz serão mantidos. Apenas objetivo, peso, prazo e volume de treino serão usados para atualizar o plano.
+                  Os dados restantes do seu quiz serão mantidos. O prazo é recalculado pelo servidor. A atualização gera uma dieta validada e preserva o treino existente.
                 </p>
               </div>
             </CardContent>

@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { X } from "lucide-react"
 import FloatingChat from "@/components/floating-chat"
+import { formattedNutrition, nutritionNumber, planNutrition, readUserCache, writeUserCache, type ManualDietAdjustments } from "@/lib/client-plan-view"
 import {
   User,
   TrendingUp,
@@ -42,6 +43,8 @@ interface QuizData {
   height: string
   age: string
   trainingDaysPerWeek: string
+  calorieGoal?: number | string
+  initialWeight?: string
 }
 
 interface DietPlan {
@@ -49,11 +52,12 @@ interface DietPlan {
   protein?: string
   carbs?: string
   fats?: string
-  totalDailyCalories?: number
-  totalProtein?: number
-  totalCarbs?: number
-  totalFats?: number
+  totalDailyCalories?: number | string
+  totalProtein?: number | string
+  totalCarbs?: number | string
+  totalFats?: number | string
   meals?: any[]
+  supplements?: any[]
 }
 
 interface Meal {
@@ -74,6 +78,8 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true)
   const [quizData, setQuizData] = useState<QuizData | null>(null)
   const [dietPlan, setDietPlan] = useState<DietPlan | null>(null)
+  const [scientificTarget, setScientificTarget] = useState<number | null>(null)
+  const [manualAdjustments, setManualAdjustments] = useState<ManualDietAdjustments | undefined>()
   const [currentTime, setCurrentTime] = useState("")
   const [isDemoMode, setIsDemoMode] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -91,7 +97,7 @@ export default function DashboardPage() {
     totalGoals: 18,
     overallProgress: 0,
     caloriesConsumed: 0,
-    caloriesTarget: 2200, // Will be calculated dynamically
+    caloriesTarget: 0, // Unavailable until a registered target is loaded
     proteins: 0,
     carbs: 0,
     fats: 0,
@@ -104,25 +110,39 @@ export default function DashboardPage() {
     if (demoMode === "true") {
       setIsDemoMode(true)
       setLoading(false)
-      const savedQuizData = localStorage.getItem("quizData")
-      if (savedQuizData) {
-        setQuizData(JSON.parse(savedQuizData))
-      }
+      try {
+        const savedQuizData = localStorage.getItem("quizData")
+        const demoData = savedQuizData ? JSON.parse(savedQuizData) : null
+        // Do not turn real account data into an unauthenticated demo.
+        if (demoData && !demoData.uid) setQuizData(demoData)
+      } catch { }
       return
     }
 
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       console.log("[v0] Usuário autenticado:", user ? user.uid : "anonymous")
+      setLoading(true)
+      setUser(user)
+      setQuizData(null)
+      setDietPlan(null)
+      setScientificTarget(null)
+      setManualAdjustments(undefined)
+      setSubscriptionExpired(false)
+      setSubscriptionExpiresAt(null)
+      setInitialWeight(null)
+      setCurrentWeightSlider(null)
+      setWeightDirty(false)
+      setPhotoProgressBonus(0)
       if (user) {
-        setUser(user)
-        loadProgressData()
+        loadProgressData(user.uid)
         await loadPhotoProgressBonus(user.uid)
         await loadQuizDataAndGeneratePlans(user)
+        if (auth.currentUser?.uid === user.uid) setLoading(false)
       } else {
         console.log("[v0] Usuário não autenticado, redirecionando para /auth")
         router.push("/auth")
+        setLoading(false)
       }
-      setLoading(false)
     })
 
     const updateTime = () => {
@@ -176,9 +196,10 @@ export default function DashboardPage() {
       try {
         const userDocRef = doc(db, "users", user.uid)
         const docSnap = await getDoc(userDocRef)
+        if (auth.currentUser?.uid !== user.uid) return
         if (docSnap.exists()) {
           const data = docSnap.data()
-          console.log("[v0] Dados do usuário encontrados no Firestore:", data)
+          console.log("[v0] Dados do usuário encontrados no Firestore")
 
           // VERIFICAR EXPIRAÇÃO DA ASSINATURA
           if (data.subscriptionExpiresAt) {
@@ -218,43 +239,53 @@ export default function DashboardPage() {
           }
 
           if (data.quizData) {
-            foundQuizData = data.quizData as QuizData
-            // Se houver um currentWeight separado (mais atualizado), usar ele
-            if (data.currentWeight) {
-              foundQuizData.currentWeight = data.currentWeight.toString()
-            }
-            // Se houver um initialWeight separado (mais atualizado), usar ele
-            if (data.initialWeight) {
-              (foundQuizData as any).initialWeight = data.initialWeight.toString()
-            }
+            foundQuizData = { ...data.quizData } as QuizData
+            if (data.currentWeight != null) foundQuizData.currentWeight = String(data.currentWeight)
 
-            // Se não houver initialWeight, usar currentWeight e salvar
-            if (!data.initialWeight && foundQuizData.currentWeight) {
-              console.log("[v0] Setando initialWeight pela primeira vez para usuário:", user.uid)
-                (foundQuizData as any).initialWeight = foundQuizData.currentWeight
-
-              // Salvar no Firestore
+            const initial = nutritionNumber(data.initialWeight) ?? nutritionNumber(foundQuizData.initialWeight)
+            if (initial !== null && initial > 0) {
+              // A conta antiga pode ter apenas quizData.initialWeight. Não sobrescrever.
+              foundQuizData.initialWeight = String(initial)
+            } else if (foundQuizData.currentWeight && nutritionNumber(foundQuizData.currentWeight) !== null) {
+              const value = String(foundQuizData.currentWeight)
+              foundQuizData.initialWeight = value
+              console.log("[v0] Definindo peso inicial do usuário");
               try {
                 await updateDoc(userDocRef, {
-                  initialWeight: foundQuizData.currentWeight,
-                  "quizData.initialWeight": foundQuizData.currentWeight,
+                  initialWeight: value,
+                  "quizData.initialWeight": value,
                 })
               } catch (error) {
                 console.error("[v0] Erro ao salvar initialWeight:", error)
               }
             }
-
+            if (auth.currentUser?.uid !== user.uid) return
             setQuizData(foundQuizData)
+            writeUserCache(localStorage, user.uid, "quizData", { ...foundQuizData, uid: user.uid })
           }
 
-          if (data.dietPlan) {
-            setDietPlan(data.dietPlan)
-            console.log("[v0] Diet plan loaded:", data.dietPlan)
-          }
+          const existingDiet = [data.dietPlan, data.plans?.dietPlan].find(plan =>
+            Array.isArray(plan?.meals) && plan.meals.length > 0)
+          const existingWorkout = [data.workoutPlan, data.plans?.workoutPlan].find(plan =>
+            Array.isArray(plan?.days) && plan.days.length > 0)
+          setDietPlan(existingDiet || null)
+          setScientificTarget(nutritionNumber(data.scientificCalculations?.finalCalories) ??
+            nutritionNumber(data.finalResults?.scientificTarget))
+          setManualAdjustments(data.manualDietAdjustments)
 
-          if (foundQuizData && (!data.dietPlan || !data.workoutPlan)) {
-            console.log("[v0] Planos não encontrados, gerando automaticamente...")
-            await generatePlans(user.uid)
+          if (foundQuizData && (!existingDiet || !existingWorkout) && !data.planGenerationStatus?.checkedAt) {
+            const scope = existingDiet ? "workout" : existingWorkout ? "diet" : "both"
+            await generatePlans(user, scope)
+            // A resposta 422 pode incluir uma gravação parcial válida. O Firestore é a autoridade.
+            const refreshed = await getDoc(userDocRef)
+            if (auth.currentUser?.uid !== user.uid) return
+            const fresh = refreshed.data()
+            const freshDiet = [fresh?.dietPlan, fresh?.plans?.dietPlan].find(plan =>
+              Array.isArray(plan?.meals) && plan.meals.length > 0)
+            setDietPlan(freshDiet || null)
+            setScientificTarget(nutritionNumber(fresh?.scientificCalculations?.finalCalories) ??
+              nutritionNumber(fresh?.finalResults?.scientificTarget))
+            setManualAdjustments(fresh?.manualDietAdjustments)
           }
         } else {
           console.warn("No user document found in Firestore for this UID.")
@@ -264,66 +295,49 @@ export default function DashboardPage() {
       }
     }
 
-    if (!foundQuizData) {
-      const savedQuizData = localStorage.getItem("quizData")
-      if (savedQuizData) {
-        try {
-          foundQuizData = JSON.parse(savedQuizData)
-          setQuizData(foundQuizData)
-          console.log("[v0] Dados do quiz carregados do localStorage:", foundQuizData)
-        } catch (error) {
-          console.error("Error parsing quiz data from localStorage:", error)
-        }
-      }
+    if (!foundQuizData && auth.currentUser?.uid === user.uid) {
+      const cached = readUserCache<QuizData>(localStorage, user.uid, "quizData")
+      if (cached) setQuizData(cached)
     }
   }
 
-  const generatePlans = async (userId: string) => {
+  const generatePlans = async (user: any, scope: "diet" | "workout" | "both") => {
     try {
       const response = await fetch("/api/generate-plans-on-demand", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Authorization: `Bearer ${await user.getIdToken()}`,
         },
-        body: JSON.stringify({
-          userId: userId,
-        }),
+        body: JSON.stringify({ userId: user.uid, scope }),
       })
-
-      if (response.ok) {
-        console.log("[v0] Planos gerados com sucesso")
+      const result = await response.json().catch(() => null)
+      if (response.ok && result?.success) {
+        console.log("[v0] Geração solicitada concluída")
       } else {
-        console.error("[v0] Erro ao gerar planos:", response.statusText)
+        console.warn("[v0] Geração parcial ou não concluída:", response.status, result?.plansStatus)
       }
     } catch (error) {
       console.error("[v0] Erro ao gerar planos:", error)
     }
   }
 
-  const loadProgressData = () => {
-    const savedProgress = localStorage.getItem("userProgress")
-    if (savedProgress) {
-      const progress = JSON.parse(savedProgress)
-      if (dietPlan?.totalDailyCalories) {
-        progress.caloriesTarget = Math.round(dietPlan.totalDailyCalories)
-      }
-      setProgressData(progress)
-    } else {
-      const initialProgress = {
-        consecutiveDays: 0,
-        completedWorkouts: 0,
-        goalsAchieved: 0,
-        totalGoals: 18,
-        overallProgress: 0,
-        caloriesConsumed: 0,
-        caloriesTarget: dietPlan?.totalDailyCalories ? Math.round(dietPlan.totalDailyCalories) : 2200,
-        proteins: dietPlan?.totalProtein ? Math.round(dietPlan.totalProtein) : 0,
-        carbs: dietPlan?.totalCarbs ? Math.round(dietPlan.totalCarbs) : 0,
-        fats: dietPlan?.totalFats ? Math.round(dietPlan.totalFats) : 0,
-      }
-      setProgressData(initialProgress)
-      localStorage.setItem("userProgress", JSON.stringify(initialProgress))
+  const loadProgressData = (uid: string) => {
+    const initialProgress = {
+      consecutiveDays: 0,
+      completedWorkouts: 0,
+      goalsAchieved: 0,
+      totalGoals: 18,
+      overallProgress: 0,
+      caloriesConsumed: 0,
+      caloriesTarget: 0,
+      proteins: 0,
+      carbs: 0,
+      fats: 0,
     }
+    const cached = readUserCache<typeof initialProgress>(localStorage, uid, "userProgress")
+    setProgressData({ ...initialProgress, ...cached })
+    if (!cached) writeUserCache(localStorage, uid, "userProgress", initialProgress)
   }
 
   const handleSignOut = async () => {
@@ -347,135 +361,9 @@ export default function DashboardPage() {
   }
 
   const getDisplayTotals = () => {
-    let totalCalories = 0
-    let totalProtein = 0
-    let totalCarbs = 0
-    let totalFats = 0
-
-    // Incluir suplementos no cálculo de macros
-    if (dietPlan?.supplements && Array.isArray(dietPlan.supplements)) {
-      dietPlan.supplements.forEach((supplement: any) => {
-        totalCalories += Number(supplement.calories) || 0
-        totalProtein += Number(supplement.protein) || 0
-        totalCarbs += Number(supplement.carbs) || 0
-        totalFats += Number(supplement.fat) || 0
-      })
-    }
-
-    // Somar calorias e macros de todas as refeições
-    if (dietPlan?.meals && Array.isArray(dietPlan.meals)) {
-      dietPlan.meals.forEach((meal: any) => {
-        let mealCalories = 0
-        let mealProtein = 0
-        let mealCarbs = 0
-        let mealFats = 0
-
-        // Tentar somar de alimentos individuais
-        if (Array.isArray(meal.foods)) {
-          meal.foods.forEach((food: any) => {
-            if (typeof food === "object" && food.calories) {
-              const caloriesStr = food.calories.toString()
-              const match = caloriesStr.match(/(\d+(?:\.\d+)?)/)
-              if (match) {
-                mealCalories += Number.parseFloat(match[1])
-              }
-
-              if (food.protein) {
-                const proteinMatch = food.protein.toString().match(/(\d+(?:\.\d+)?)/)
-                if (proteinMatch) mealProtein += Number.parseFloat(proteinMatch[1])
-              }
-              if (food.carbs) {
-                const carbsMatch = food.carbs.toString().match(/(\d+(?:\.\d+)?)/)
-                if (carbsMatch) mealCarbs += Number.parseFloat(carbsMatch[1])
-              }
-              if (food.fats) {
-                const fatsMatch = food.fats.toString().match(/(\d+(?:\.\d+)?)/)
-                if (fatsMatch) mealFats += Number.parseFloat(fatsMatch[1])
-              }
-            } else if (typeof food === "string") {
-              const match = food.match(/(\d+(?:\.\d+)?)\s*kcal/i)
-              if (match) {
-                mealCalories += Number.parseFloat(match[1])
-              }
-            }
-          })
-        }
-
-        // Fallback: usar calorias da refeição se não encontrou em alimentos
-        if (mealCalories === 0 && meal.calories) {
-          const caloriesStr = meal.calories.toString()
-          const match = caloriesStr.match(/(\d+(?:\.\d+)?)/)
-          if (match) {
-            mealCalories = Number.parseFloat(match[1])
-          }
-        }
-
-        totalCalories += mealCalories
-
-        // Usar macros calculados dos alimentos ou meal.macros
-        if (mealProtein > 0 || mealCarbs > 0 || mealFats > 0) {
-          totalProtein += mealProtein
-          totalCarbs += mealCarbs
-          totalFats += mealFats
-        } else if (meal.macros) {
-          totalProtein += Number.parseFloat(meal.macros.protein?.match(/(\d+\.?\d*)/)?.[1] || "0")
-          totalCarbs += Number.parseFloat(meal.macros.carbs?.match(/(\d+\.?\d*)/)?.[1] || "0")
-          totalFats += Number.parseFloat(meal.macros.fats?.match(/(\d+\.?\d*)/)?.[1] || "0")
-        } else if (mealCalories > 0) {
-          // Estimar macros usando proporções padrão
-          totalProtein += (mealCalories * 0.25) / 4
-          totalCarbs += (mealCalories * 0.45) / 4
-          totalFats += (mealCalories * 0.3) / 9
-        }
-      })
-    }
-
-    // Usar totalDailyCalories como goal se não houver calorias calculadas
-    let goalCalories = quizData?.calorieGoal ? Math.round(quizData.calorieGoal) : 2200
-
-    return {
-      calories: `${goalCalories} kcal`,
-      protein: totalProtein > 0 ? `${Math.round(totalProtein)}g` : "0g",
-      carbs: totalCarbs > 0 ? `${Math.round(totalCarbs)}g` : "0g",
-      fats: totalFats > 0 ? `${Math.round(totalFats)}g` : "0g",
-    }
-  }
-
-  const calculateTotalMacros = (meals: Meal[]) => {
-    if (!Array.isArray(meals) || meals.length === 0) {
-      return { calories: "0", protein: "0", carbs: "0", fats: "0" }
-    }
-
-    let totalCalories = 0
-    let totalProtein = 0
-    let totalCarbs = 0
-    let totalFats = 0
-
-    meals.forEach((meal) => {
-      if (meal && typeof meal === "object") {
-        const caloriesMatch = meal.calories?.match(/(\d+)/)
-        if (caloriesMatch) {
-          totalCalories += Number.parseInt(caloriesMatch[1])
-        }
-
-        if (meal.macros && typeof meal.macros === "object") {
-          const proteinMatch = meal.macros.protein?.match(/(\d+\.?\d*)/)
-          const carbsMatch = meal.macros.carbs?.match(/(\d+\.?\d*)/)
-          const fatsMatch = meal.macros.fats?.match(/(\d+\.?\d*)/)
-
-          if (proteinMatch) totalProtein += Number.parseFloat(proteinMatch[1])
-          if (carbsMatch) totalCarbs += Number.parseFloat(carbsMatch[1])
-          if (fatsMatch) totalFats += Number.parseFloat(fatsMatch[1])
-        }
-      }
-    })
-
-    return {
-      calories: totalCalories > 0 ? `${totalCalories}` : "0",
-      protein: totalProtein > 0 ? `${Math.round(totalProtein)}` : "0",
-      carbs: totalCarbs > 0 ? `${Math.round(totalCarbs)}` : "0",
-      fats: totalFats > 0 ? `${Math.round(totalFats)}` : "0",
-    }
+    const totals = formattedNutrition(planNutrition(dietPlan, manualAdjustments))
+    const target = scientificTarget ?? nutritionNumber(quizData?.calorieGoal)
+    return { ...totals, goal: target === null ? "Dados não disponíveis" : `${target} kcal` }
   }
 
   const getModelImage = () => {
@@ -490,16 +378,9 @@ export default function DashboardPage() {
       return quizData.name.charAt(0).toUpperCase() + quizData.name.slice(1).toLowerCase()
     }
 
-    const savedQuizData = localStorage.getItem("quizData")
-    if (savedQuizData) {
-      try {
-        const parsedData = JSON.parse(savedQuizData)
-        if (parsedData.name && parsedData.name.trim() !== "") {
-          return parsedData.name.charAt(0).toUpperCase() + parsedData.name.slice(1).toLowerCase()
-        }
-      } catch (error) {
-        console.error("Error parsing localStorage quiz data:", error)
-      }
+    if (user) {
+      const cached = readUserCache<QuizData>(localStorage, user.uid, "quizData")
+      if (cached?.name?.trim()) return cached.name.charAt(0).toUpperCase() + cached.name.slice(1).toLowerCase()
     }
 
     return user?.email?.split("@")[0] || "Usuário"
@@ -539,11 +420,9 @@ export default function DashboardPage() {
         setQuizData({ ...quizData, currentWeight: newWeight.toString() })
       }
 
-      const savedQuizData = localStorage.getItem("quizData")
-      if (savedQuizData) {
-        const parsed = JSON.parse(savedQuizData)
-        parsed.currentWeight = newWeight.toString()
-        localStorage.setItem("quizData", JSON.stringify(parsed))
+      const cached = readUserCache<QuizData>(localStorage, user.uid, "quizData")
+      if (cached) {
+        writeUserCache(localStorage, user.uid, "quizData", { ...cached, uid: user.uid, currentWeight: String(newWeight) })
       }
     } catch (error) {
       console.error("[v0] Erro ao salvar peso:", error)
@@ -557,7 +436,7 @@ export default function DashboardPage() {
 
     try {
       const userDoc = await getDoc(doc(db, "users", userId))
-      if (userDoc.exists()) {
+      if (userDoc.exists() && auth.currentUser?.uid === userId) {
         const data = userDoc.data()
         const photoCount = data.photoProgressCount || 0
         setPhotoProgressBonus(photoCount * 5) // 5% por foto
@@ -602,68 +481,16 @@ export default function DashboardPage() {
   }, [currentWeightSlider, photoProgressBonus, quizData])
 
   useEffect(() => {
-    if (dietPlan) {
-      const calories = (() => {
-        if (dietPlan.totalDailyCalories && !isNaN(dietPlan.totalDailyCalories)) {
-          return Math.round(dietPlan.totalDailyCalories)
-        }
-        if (dietPlan.calories) {
-          const parsed = Number.parseInt(dietPlan.calories.toString().replace(/\D/g, ""))
-          return !isNaN(parsed) ? parsed : 2200
-        }
-        return 2200
-      })()
-
-      const proteins = (() => {
-        if (dietPlan.totalProtein && !isNaN(dietPlan.totalProtein)) {
-          return Math.round(dietPlan.totalProtein)
-        }
-        if (dietPlan.protein) {
-          const parsed = Number.parseInt(dietPlan.protein.toString().replace(/\D/g, ""))
-          return !isNaN(parsed) ? parsed : 0
-        }
-        return 0
-      })()
-
-      const carbs = (() => {
-        if (dietPlan.totalCarbs && !isNaN(dietPlan.totalCarbs)) {
-          return Math.round(dietPlan.totalCarbs)
-        }
-        if (dietPlan.carbs) {
-          const parsed = Number.parseInt(dietPlan.carbs.toString().replace(/\D/g, ""))
-          return !isNaN(parsed) ? parsed : 0
-        }
-        return 0
-      })()
-
-      const fats = (() => {
-        if (dietPlan.totalFats && !isNaN(dietPlan.totalFats)) {
-          return Math.round(dietPlan.totalFats)
-        }
-        if (dietPlan.fats) {
-          const parsed = Number.parseInt(dietPlan.fats.toString().replace(/\D/g, ""))
-          return !isNaN(parsed) ? parsed : 0
-        }
-        return 0
-      })()
-
-      console.log("[v0] Using diet plan values:", {
-        calories,
-        proteins,
-        carbs,
-        fats,
-        rawDietPlan: dietPlan,
-      })
-
-      setProgressData((prev) => ({
-        ...prev,
-        caloriesTarget: calories,
-        proteins,
-        carbs,
-        fats,
-      }))
-    }
-  }, [dietPlan])
+    const target = scientificTarget ?? nutritionNumber(quizData?.calorieGoal)
+    const totals = planNutrition(dietPlan, manualAdjustments)
+    setProgressData((prev) => ({
+      ...prev,
+      caloriesTarget: target ?? 0,
+      proteins: totals.protein ?? 0,
+      carbs: totals.carbs ?? 0,
+      fats: totals.fats ?? 0,
+    }))
+  }, [dietPlan, quizData, scientificTarget, manualAdjustments])
 
   // Tela de bloqueio para assinatura expirada
   if (subscriptionExpired) {
@@ -1143,10 +970,10 @@ export default function DashboardPage() {
               <CardContent>
                 <div className="space-y-3">
                   <p className="text-gray-700 dark:text-gray-300">
-                    Calorias consumidas hoje: {progressData.caloriesConsumed} / {getDisplayTotals().calories}
+                    Calorias registradas hoje: {progressData.caloriesConsumed} / Meta: {getDisplayTotals().goal}
                   </p>
                   <p className="text-sm text-gray-600 dark:text-gray-400">
-                    Proteínas: {getDisplayTotals().protein} | Carboidratos: {getDisplayTotals().carbs} | Gorduras:{" "}
+                    Plano: {getDisplayTotals().calories} | Proteínas: {getDisplayTotals().protein} | Carboidratos: {getDisplayTotals().carbs} | Gorduras:{" "}
                     {getDisplayTotals().fats}
                   </p>
                   <p className="text-blue-600 dark:text-blue-400 font-medium flex items-center">

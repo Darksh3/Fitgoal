@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useAuthState } from "react-firebase-hooks/auth"
 import { auth, db } from "@/lib/firebaseClient"
+import { writeUserCache } from "@/lib/client-plan-view"
 import { doc, getDoc, updateDoc } from "firebase/firestore"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -63,9 +64,12 @@ function ExerciseSubstituteButton({
         throw new Error("Missing required parameters: userId, dayIndex, or exerciseIndex")
       }
 
+      const session = auth.currentUser
+      if (!session || session.uid !== userId) throw new Error("Sessão inválida")
+
       const res = await fetch("/api/substitute-exercise", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${await session.getIdToken()}` },
         body: JSON.stringify({
           userId,
           dayIndex,
@@ -133,6 +137,7 @@ export default function TreinoPage() {
   const [user, loading] = useAuthState(auth)
   const [userData, setUserData] = useState<UserData | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [loadedUid, setLoadedUid] = useState<string | null>(null)
   const [actualTrainingFrequency, setActualTrainingFrequency] = useState<string>("")
   const [isRegenerating, setIsRegenerating] = useState(false)
   const router = useRouter()
@@ -155,23 +160,15 @@ export default function TreinoPage() {
   // O documento consultado é identificado pelo UID autenticado. E-mail vazio
   // (sessão anônima convertida em conta) não prova que os dados são de outra pessoa.
   // Nunca acione uma exclusão no servidor apenas por uma comparação de e-mails/nomes.
-  const syncUserData = (firestoreData: UserData) => {
-    if (typeof window === "undefined") return firestoreData
-    try {
-      if (firestoreData.quizData) {
-        // Substitua o cache antigo; não misture campos de outra conta.
-        localStorage.setItem("quizData", JSON.stringify(firestoreData.quizData))
-      } else {
-        localStorage.removeItem("quizData")
-      }
-    } catch (error) {
-      console.error("[TREINO] Error syncing data:", error)
+  const syncUserData = (firestoreData: UserData, uid: string) => {
+    if (typeof window !== "undefined" && firestoreData.quizData) {
+      writeUserCache(localStorage, uid, "quizData", { ...firestoreData.quizData, uid })
     }
     return firestoreData
   }
 
   const generatePlans = async () => {
-    if (!user) return
+    if (!user || auth.currentUser?.uid !== user.uid) return
 
     try {
       setIsRegenerating(true)
@@ -181,22 +178,23 @@ export default function TreinoPage() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Authorization: `Bearer ${await user.getIdToken()}`,
         },
         body: JSON.stringify({
           userId: user.uid,
-          email: user.email,
           forceRegenerate: true,
+          scope: "workout",
         }),
       })
 
       const result = await response.json().catch(() => null)
-      if (response.ok && result?.success) {
-        window.location.reload()
-      } else if (result?.plansStatus?.workout === "saved") {
-        alert("Seu treino foi gerado. A dieta ainda não passou pela validação.")
+      if (auth.currentUser?.uid !== user.uid) return
+      if ((response.ok && result?.success) || result?.plansStatus?.workout === "saved") {
         window.location.reload()
       } else {
-        alert(result?.error || "Não foi possível gerar os planos agora. Tente novamente.")
+        alert(result?.plansStatus?.workout === "preserved"
+          ? "Não foi possível validar o novo treino. Seu treino anterior foi preservado."
+          : result?.error || "Não foi possível gerar o treino agora. Tente novamente.")
         console.error("[TREINO] Failed to generate plans:", response.status)
       }
     } catch (error) {
@@ -208,27 +206,28 @@ export default function TreinoPage() {
   }
 
   const handleExerciseSubstitution = async (dayIndex: number, exerciseIndex: number, newExercise: Exercise) => {
-    if (!userData?.workoutPlan || !user) return
+    if (!userData?.workoutPlan || !user || auth.currentUser?.uid !== user.uid) return
+    if (!userData.workoutPlan.days[dayIndex]?.exercises[exerciseIndex]) return
 
-    const updatedWorkoutPlan = { ...userData.workoutPlan }
-    updatedWorkoutPlan.days[dayIndex].exercises[exerciseIndex] = newExercise
+    const updatedWorkoutPlan = {
+      ...userData.workoutPlan,
+      days: userData.workoutPlan.days.map((day, index) => index === dayIndex ? {
+        ...day, exercises: day.exercises.map((exercise, i) => i === exerciseIndex ? newExercise : exercise),
+      } : day),
+    }
 
-    // Update local state
-    setUserData({
-      ...userData,
-      workoutPlan: updatedWorkoutPlan,
-    })
-
-    // Save to Firestore
+    // Persist both plan mirrors before displaying an unconfirmed client edit.
     try {
-      console.log("[TREINO] Saving exercise substitution to Firestore...")
       const userDocRef = doc(db, "users", user.uid)
       await updateDoc(userDocRef, {
         workoutPlan: updatedWorkoutPlan,
+        "plans.workoutPlan": updatedWorkoutPlan,
+        updatedAt: new Date().toISOString(),
       })
-      console.log("[TREINO] Exercise substitution saved successfully")
+      if (auth.currentUser?.uid === user.uid) setUserData({ ...userData, workoutPlan: updatedWorkoutPlan })
     } catch (error) {
       console.error("[TREINO] Error saving exercise substitution:", error)
+      throw new Error("Não foi possível salvar a substituição.")
     }
   }
 
@@ -504,50 +503,51 @@ export default function TreinoPage() {
   }
 
   useEffect(() => {
+    if (loading) return
+    let cancelled = false
+    setUserData(null)
+    setLoadedUid(null)
+    setActualTrainingFrequency("")
+    setIsLoading(true)
+    if (!user) {
+      setIsLoading(false)
+      return
+    }
+
+    const uid = user.uid
+    const stillCurrent = () => !cancelled && auth.currentUser?.uid === uid
     const fetchUserData = async () => {
-      if (user) {
-        try {
-          const [leadsDoc, userDoc] = await Promise.all([
-            getDoc(doc(db, "leads", user.uid)),
-            getDoc(doc(db, "users", user.uid)),
-          ])
-
-          let data: UserData = {}
-
-          const leadData = leadsDoc.exists() ? leadsDoc.data() : null
-          const storedData = userDoc.exists() ? userDoc.data() : null
-          // Prioridade para o mesmo documento utilizado pela geração e otimização.
-          data.quizData = storedData?.quizData || leadData?.quizData || leadData || undefined
-
-          const directPlan = storedData?.workoutPlan
-          const nestedPlan = storedData?.plans?.workoutPlan
-          if (Array.isArray(directPlan?.days) && directPlan.days.length) {
-            data.workoutPlan = directPlan
-          } else if (Array.isArray(nestedPlan?.days) && nestedPlan.days.length) {
-            data.workoutPlan = nestedPlan
-          }
-          data = syncUserData(data)
-          setUserData(data)
-
-          // Calculate and set training frequency
-          const frequency = `${data.workoutPlan?.days?.length || 0}x por semana`
-          setActualTrainingFrequency(frequency)
-
-          setIsLoading(false)
-        } catch (error) {
-          console.error("[TREINO] Erro ao buscar dados:", error)
+      try {
+        const [leadsDoc, userDoc] = await Promise.all([
+          getDoc(doc(db, "leads", uid)),
+          getDoc(doc(db, "users", uid)),
+        ])
+        if (!stillCurrent()) return
+        const leadData = leadsDoc.exists() ? leadsDoc.data() : null
+        const storedData = userDoc.exists() ? userDoc.data() : null
+        const data: UserData = {}
+        data.quizData = storedData?.quizData || leadData?.quizData || leadData || undefined
+        const directPlan = storedData?.workoutPlan
+        const nestedPlan = storedData?.plans?.workoutPlan
+        if (Array.isArray(directPlan?.days) && directPlan.days.length) data.workoutPlan = directPlan
+        else if (Array.isArray(nestedPlan?.days) && nestedPlan.days.length) data.workoutPlan = nestedPlan
+        syncUserData(data, uid)
+        setUserData(data)
+        setActualTrainingFrequency(`${data.workoutPlan?.days?.length || 0}x por semana`)
+      } catch (error) {
+        console.error("[TREINO] Erro ao buscar dados:", error)
+      } finally {
+        if (stillCurrent()) {
+          setLoadedUid(uid)
           setIsLoading(false)
         }
       }
     }
-
-    if (!loading) {
-      fetchUserData()
-    }
+    fetchUserData()
+    return () => { cancelled = true }
   }, [user, loading])
 
-
-  if (loading || isLoading) {
+  if (loading || isLoading || (user && loadedUid !== user.uid)) {
     return (
       <ProtectedRoute>
         <div className="container mx-auto px-4 py-8">
@@ -561,6 +561,8 @@ export default function TreinoPage() {
       </ProtectedRoute>
     )
   }
+
+  if (!user) return <ProtectedRoute><div /></ProtectedRoute>
 
   const workoutPlan = userData?.workoutPlan
 
