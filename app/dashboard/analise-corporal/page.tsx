@@ -174,6 +174,7 @@ interface ProgressPhoto {
     monitoring: string
     macroTargets: { calories: number; protein: number; carbs: number; fats: number } | null
     macroRationale: string | null
+    weightGoalReview?: {recommended:true; rationale:string; discussion:string}
   }
   phaseNeedsReview?: boolean
   nutritionTargetRequest?: { status: "pending" | "approved" | "applied"; phase?: string }
@@ -473,7 +474,7 @@ export default function AnaliseCorporalPage() {
             ) : (
               <Button variant="outline" size="sm" className="w-full"
                 disabled={Boolean(optimizationBusy)} onClick={() => requestNutritionReview(photo.id)}>
-                {busy && optimizationBusy?.action === "review" ? "Registrando..." : "Solicitar revisão das metas nutricionais"}
+                {busy && optimizationBusy?.action === "review" ? "Registrando..." : photo.nutritionStrategy?.weightGoalReview ? "Solicitar revisão da meta de peso e nutrição" : "Solicitar revisão das metas nutricionais"}
               </Button>
             )}
           </div>
@@ -1447,6 +1448,14 @@ export default function AnaliseCorporalPage() {
                                   } as Record<string, string>)[photo.nutritionStrategy.phase] || "Estratégia em avaliação"}</p>
                                   <p className="text-sm">{photo.nutritionStrategy.rationale}</p>
                                   <p className="text-sm"><strong>Acompanhamento:</strong> {photo.nutritionStrategy.monitoring}</p>
+                                  {photo.nutritionStrategy.weightGoalReview?.recommended && (
+                                    <div className="space-y-1 text-sm">
+                                      <p className="font-semibold">Vale revisar a meta de peso e o prazo</p>
+                                      <p>{photo.nutritionStrategy.weightGoalReview.rationale}</p>
+                                      <p><strong>Para discutir na revisão:</strong> {photo.nutritionStrategy.weightGoalReview.discussion}</p>
+                                      <p className="text-xs text-muted-foreground">A meta de peso cadastrada e o plano não serão alterados automaticamente.</p>
+                                    </div>
+                                  )}
                                   {photo.nutritionStrategy.macroTargets && (
                                     <div className="space-y-1 text-sm">
                                       <p className="font-semibold">Proposta de ajuste de macros, sem alterar as calorias</p>

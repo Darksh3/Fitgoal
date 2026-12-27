@@ -298,3 +298,15 @@ test("exercises principal/core/treadmill are counted separately in every duratio
   assert.equal(workoutExerciseKind("Abdominal infra"),"core")
   assert.equal(workoutExerciseKind("Corrida leve na esteira"),"treadmill")
 })
+
+test("8% is an explicit feedback-only tolerance and never changes the default 5% validator",()=>{
+  assert.equal(withinNutritionTarget(107,100),false)
+  assert.equal(withinNutritionTarget(107,100,.08),true)
+  assert.equal(withinNutritionTarget(108.01,100,.08),false)
+  assert.equal(withinNutritionTarget(0.01,0,.08),false)
+  assert.equal(withinNutritionTarget(110,100,.15),false)
+  const p=fixture()
+  for(const m of p.meals) m.foods[0].protein*=1.07
+  assert.equal(validateAndCalculateDiet(structuredClone(p),4,totals).isValid,false)
+  assert.equal(validateAndCalculateDiet(structuredClone(p),4,totals,{},.08).isValid,true)
+})

@@ -21,14 +21,15 @@ await copy("lib/client-plan-view.ts", "view.mts")
 await copy("lib/calorieCalculator.ts", "calorie.mts")
 await copy("lib/verified-food-catalog.ts", "catalog.mts")
 await copy("lib/diet-linear-solver.ts", "solver.mts")
+await transform("lib/diet-feedback-receipt.ts","receipt.mts",[["@/lib/plan-optimization-rules","./rules.mts"]])
 await copy("lib/workout-feedback-contract.ts", "workout-feedback.mts")
 await transform("lib/plan-feedback-audit.ts", "audit.mts", [
   ["@/lib/plan-optimization-rules", "./rules.mts"],
   ["@/lib/client-plan-view", "./view.mts"],
-  ["@/lib/calorieCalculator", "./calorie.mts"],
+  ["@/lib/calorieCalculator", "./calorie.mts"], ["@/lib/diet-feedback-receipt", "./receipt.mts"],
 ])
 await writeFile(join(temp, "mock.mjs"), `
-export const state = { records: new Map(), calls: [], writes: [], proposals: [], analysis: null }
+export const state = { records: new Map(), calls: [], writes: [], proposals: [], auditDecisions: [], auditCalls: [], analysis: null }
 export const NextResponse = Response
 export const FieldValue = { serverTimestamp: () => "2026-12-27T12:00:00.000Z", delete: () => null }
 export const adminAuth = { verifyIdToken: async token => {
@@ -76,9 +77,16 @@ export default class OpenAI {
   static APIConnectionError = class extends Error {}
   static APIError = class extends Error {}
   chat = { completions: { create: async cfg => {
+    const ctx=JSON.parse(cfg.messages.at(-1).content)
+    if(ctx.auditKind==="dietQuality"){
+      state.auditCalls.push(ctx)
+      const decision=state.auditDecisions.shift()
+      const model=typeof decision==="function"?decision(ctx):decision??{better:true,rationale:"A proposta sintética melhora a distribuição conforme o feedback.",checks:{objective:true,preferences:true,mealCoherence:true,feedback:true},coverage:ctx.feedback.map((_,index)=>({index,status:"contemplada",changedMeals:ctx.changedMeals,reason:"Alteração de teste vinculada às refeições."}))}
+      return {choices:[{finish_reason:"stop",message:{content:JSON.stringify(model)}}]}
+    }
     state.calls.push(cfg.messages.at(-1).content)
     const item = state.proposals.shift()
-    const proposal = typeof item === "function" ? item(JSON.parse(cfg.messages.at(-1).content)) : item
+    const proposal = typeof item === "function" ? item(ctx) : item
     return { choices: [{ finish_reason: "stop", message: { content: JSON.stringify(proposal) } }] }
   } } }
 }
@@ -86,7 +94,7 @@ export default class OpenAI {
 const replacements = [
   ["next/server", "./mock.mjs"], ["@/lib/firebase-admin", "./mock.mjs"],
   ["firebase-admin/firestore", "./mock.mjs"], ["@/lib/plan-optimization-rules", "./rules.mts"],
-  ["@/lib/verified-food-catalog", "./catalog.mts"], ["@/lib/diet-linear-solver", "./solver.mts"], ["@/lib/workout-feedback-contract", "./workout-feedback.mts"],
+  ["@/lib/verified-food-catalog", "./catalog.mts"], ["@/lib/diet-linear-solver", "./solver.mts"], ["@/lib/diet-feedback-receipt", "./receipt.mts"], ["@/lib/workout-feedback-contract", "./workout-feedback.mts"],
   ["@/lib/plan-feedback-audit", "./audit.mts"], ['from "openai"', 'from "./mock.mjs"'],
   ["@ai-sdk/openai", "./mock.mjs"], ['from "ai"', 'from "./mock.mjs"'],
 ]
@@ -120,7 +128,7 @@ function reset(overrides = {}, photoOverrides = {}) {
     currentPlansSnapshot:{dietPlan:user.dietPlan, workoutPlan:user.workoutPlan, scientificCalculations:user.scientificCalculations, finalResults:user.finalResults},
     ...photoOverrides })
   state.records = new Map([["users/u1",user],["progressPhotos/p1",photo]])
-  state.calls = []; state.writes = []; state.proposals = []; state.analysis = analysis
+  state.calls = []; state.writes = []; state.proposals = []; state.auditDecisions=[];state.auditCalls=[]; state.analysis = analysis
 }
 const req = (body, token="test-user") => new Request("https://fitgoal.test/api", {method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify(body)})
 const preview = () => optimize(req({area:"dieta",action:"preview",photoId:"p1"}))
@@ -587,7 +595,7 @@ test("diet retry distinguishes repeated portions, supplies exact rejected layout
     assert.match(ctx.previousValidationError,/m0f1 já utilizada em Refeição 1/)
     assert.deepEqual(ctx.rejectedLayout,duplicate)
     assert.equal(ctx.calculatedLedger,null)
-    assert.deepEqual(ctx.acceptedDailyRanges.protein,{target:100,min:95,max:105})
+    assert.deepEqual(ctx.acceptedDailyRanges.protein,{target:100,min:92,max:108})
     return ok(redistribute.map(row=>row.map(portionId=>({portionId}))))
   }]
   const r=await preview();assert.equal(r.status,200,await r.clone().text())
@@ -641,7 +649,7 @@ test("bounded catalog gram fitting corrects protein overshoot and fat shortfall 
   const c={...scientificCalculations,finalCalories:2264.2,protein:92,carbs:220,fats:112.5}
   const f={...generated,scientificTarget:2264.2,actualMacros:total,actualGenerated:"2264 kcal"}
   reset({dietPlan:plan,plans:{dietPlan:plan,workoutPlan},scientificCalculations:c,finalResults:f})
-  state.proposals=[ok([["m0f0",{foodId:"taco-410",grams:130}],["m1f0",{foodId:"taco-260",grams:22}],...originalLayout.slice(2)])]
+  state.proposals=[ok([["m0f0",{foodId:"taco-410",grams:130}],["m1f0",{foodId:"taco-260",grams:20}],...originalLayout.slice(2)])]
   const r=await preview();assert.equal(r.status,200,await r.clone().text())
   assert.equal(state.calls.length,1);assert.equal(state.writes.length,0)
   const proposed=await r.json()
@@ -653,10 +661,93 @@ test("bounded catalog gram fitting corrects protein overshoot and fat shortfall 
   assert.ok(grams>=98&&grams<130)
   assert.deepEqual(selected,foodFromCatalog(chicken,grams))
   const adjustedOil=saved.dietPlan.meals[1].foods[1], oilGrams=Number(adjustedOil.quantity.replace("g",""))
-  assert.ok(oilGrams>22&&oilGrams<=27)
+  assert.ok(oilGrams>20&&oilGrams<=25)
   assert.deepEqual(adjustedOil,foodFromCatalog(oil,oilGrams))
   assert.deepEqual(saved.dietPlan.meals.slice(2),plan.meals.slice(2))
   assert.deepEqual(saved.workoutPlan,workoutPlan)
   assert.deepEqual(saved.scientificCalculations,c)
-  for(const key of Object.keys(total)) assert.ok(Math.abs(saved.finalResults.actualMacros[key]-total[key])<=total[key]*.05)
+  for(const key of Object.keys(total)) assert.ok(Math.abs(saved.finalResults.actualMacros[key]-total[key])<=total[key]*.08)
+})
+
+test("feedback proposal accepts 5–8% only after independent quality review and reuses a signed validation on the next photo",async()=>{
+  reset()
+  const layout=[["m0f0",{foodId:"taco-410",grams:80}],...originalLayout.slice(1)]
+  state.proposals=[ok(layout)]
+  state.auditDecisions=[ctx=>{
+    assert.deepEqual(ctx.changedMeals,[0])
+    assert.equal(ctx.totalsBefore.protein,100)
+    assert.ok(Math.abs(ctx.totalsAfter.protein-105.6)<.001)
+    assert.equal(ctx.approvedMealTarget.protein,100)
+    return {better:true,rationale:"Mudança sintética conferida com a recomendação.",checks:{objective:true,preferences:true,mealCoherence:true,feedback:true},coverage:[{index:0,status:"contemplada",changedMeals:[0],reason:"A nova composição foi conferida."}]}
+  }]
+  const r=await preview();assert.equal(r.status,200,await r.clone().text())
+  assert.equal(state.auditCalls.length,1);assert.equal(state.writes.length,0)
+  const proposed=await r.json()
+  assert.match(proposed.changes.join(" "),/Auditoria de pertinência/)
+  const applied=await apply(proposed.proposalToken);assert.equal(applied.status,200,await applied.clone().text())
+  const saved=structuredClone(state.records.get("users/u1"))
+  assert.equal(saved.finalResults.actualMacros.protein,105.6)
+  assert.equal(saved.finalResults.optimizationReceipt.tolerance,.08)
+  assert.deepEqual(saved.scientificCalculations,scientificCalculations)
+  assert.equal(buildDietFeedbackAudit(saved,saved.dietPlan,"u1").targetTolerancePercent,8)
+  assert.equal(buildDietFeedbackAudit(saved,saved.dietPlan,"u1").matchesTargets.protein,true)
+
+  // A subsequent assessment must not treat 105.6 as the new target. A
+  // 120g choice, even after the bounded fit's 25% reduction, exceeds 108g.
+  reset(saved)
+  const tooFar=[["m0f0",{foodId:"taco-410",grams:120}],...originalLayout.slice(1)]
+  state.proposals=[ctx=>{assert.deepEqual(ctx.acceptedDailyRanges.protein,{target:100,min:92,max:108});return ok(tooFar)},ok(tooFar)]
+  const denied=await preview()
+  assert.equal(denied.status,422,await denied.clone().text())
+  assert.equal(state.calls.length,2);assert.equal(state.auditCalls.length,0);assert.equal(state.writes.length,0)
+  // A client-writable marker cannot manufacture proof or transfer it.
+  const tampered=structuredClone(saved)
+  tampered.finalResults.optimizationReceipt.signature="0".repeat(64)
+  reset(tampered)
+  assert.equal((await preview()).status,422)
+  assert.equal(state.calls.length,0)
+  assert.equal(buildDietFeedbackAudit(saved,saved.dietPlan,"other-user").targetTolerancePercent,5)
+})
+
+test("a numerically valid diet that is not a relevant improvement is rejected before creating any preview",async()=>{
+  reset()
+  state.proposals=[ok(redistribute),ok(redistribute)]
+  state.auditDecisions=[{better:false,rationale:"A mudança não atende ao objetivo."},{better:false,rationale:"A segunda proposta também não melhora."}]
+  const r=await preview()
+  assert.equal(r.status,422,await r.clone().text())
+  assert.match((await r.json()).error,/auditoria de qualidade/)
+  assert.equal(state.auditCalls.length,2);assert.equal(state.writes.length,0)
+  assert.deepEqual(state.records.get("users/u1").dietPlan,dietPlan)
+})
+
+test("quality audit cannot claim an unchanged meal as evidence; partial coverage is explicitly reported",async()=>{
+  reset({}, {analysis:{...analysis,ajustes:{...analysis.ajustes,dieta:{status:"ajuste necessário",sugestoes:["Redistribuir uma porção entre refeições.","Melhorar a variedade do cardápio."]}}}})
+  state.proposals=[ok(redistribute),{supported:false,layout:[]}]
+  state.auditDecisions=[{better:true,rationale:"A redistribuição é pertinente mas não muda a variedade.",checks:{objective:true,preferences:true,mealCoherence:true,feedback:true},coverage:[
+    {index:0,status:"contemplada",changedMeals:[1,2],reason:"A porção foi movida do almoço para o lanche."},
+    {index:1,status:"não aplicada",changedMeals:[],reason:"A variedade permaneceu a mesma."}
+  ]}]
+  const result=await preview();assert.equal(result.status,200,await result.clone().text())
+  const body=await result.json();assert.equal(body.partial,true)
+  assert.match(body.changes.join(" "),/Sugestão 2 — NÃO APLICADA/)
+  assert.equal(state.writes.length,0)
+  reset();state.proposals=[ok(redistribute),ok(redistribute)]
+  const fabricated={better:true,rationale:"A proposta alega uma alteração não demonstrada.",checks:{objective:true,preferences:true,mealCoherence:true,feedback:true},coverage:[{index:0,status:"contemplada",changedMeals:[0],reason:"A primeira refeição supostamente mudou."}]}
+  state.auditDecisions=[fabricated,fabricated]
+  assert.equal((await preview()).status,422)
+  assert.equal(state.writes.length,0)
+})
+
+test("weight goal discussion is separately recorded without modifying the user goal; repeated autonomous macro-target shifts are blocked",async()=>{
+  recompFixture()
+  const weightGoalReview={recommended:true,rationale:"O objetivo combinado merece uma conversa sobre o prazo registrado e os dados de evolução.",discussion:"Rever a meta em conjunto com histórico e indicadores não visuais."}
+  state.analysis={...analysis,nutritionStrategy:{...macroStrategy,macroTargets:null,macroRationale:null,weightGoalReview}}
+  const userBefore=structuredClone(state.records.get("users/u1"))
+  const r=await analyze(req({userId:"u1",photos:[{photoType:"front",photoUrl:"https://example.invalid/test.png"}]}))
+  assert.equal(r.status,200,await r.clone().text())
+  const out=await r.json();assert.deepEqual(out.nutritionStrategy.weightGoalReview,weightGoalReview)
+  assert.deepEqual(parseNutritionStrategy(out.nutritionStrategy).weightGoalReview,weightGoalReview)
+  assert.deepEqual(state.records.get("users/u1"),userBefore)
+  assert.match(state.calls[0],/meta de peso e o prazo/)
+  assert.equal(validateRecompositionMacroTarget(parseNutritionStrategy(macroStrategy),qRecomp,{...scientificCalculations,targetSource:"recomposition-macro-adjustment"}),null)
 })

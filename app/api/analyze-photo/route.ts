@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
       currentPlans?.plans?.workoutPlan ||
       null
     
-    const { dietPlan: effectiveDietPlan, realDietTotals, ...nutritionalAudit } = buildDietFeedbackAudit(currentPlans, dietPlan)
+    const { dietPlan: effectiveDietPlan, realDietTotals, ...nutritionalAudit } = buildDietFeedbackAudit(currentPlans, dietPlan, userId)
     const evaluationContext = {
       perfil: {
         gender: quiz.gender,

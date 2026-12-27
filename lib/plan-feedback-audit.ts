@@ -1,4 +1,5 @@
-import { getExerciseCountRange, countWorkoutExercises, workoutExerciseKind, parseTreadmillMinutes, WORKOUT_COMPLEMENT_GUIDANCE, withinNutritionTarget, MEAL_COMPOSITION_GUIDANCE, type NutritionTotals } from "@/lib/plan-optimization-rules"
+import { getExerciseCountRange, countWorkoutExercises, workoutExerciseKind, parseTreadmillMinutes, WORKOUT_COMPLEMENT_GUIDANCE, withinNutritionTarget, NUTRITION_TARGET_TOLERANCE, DIET_FEEDBACK_TOLERANCE, MEAL_COMPOSITION_GUIDANCE, type NutritionTotals } from "@/lib/plan-optimization-rules"
+import { verifiedDietFeedbackReceipt, dietPlanDigest } from "@/lib/diet-feedback-receipt"
 import { getNutritionGoalMode } from "@/lib/calorieCalculator"
 import { mealNutrition, nutritionNumber, sumNutrition, visibleMealFoods, type ManualDietAdjustments, type ViewNutrition } from "@/lib/client-plan-view"
 
@@ -26,7 +27,7 @@ export function hasActiveDietOverlay(plan: any, raw: any): boolean {
     Array.isArray(meal?.foods) && visibleMealFoods(meal.foods, index, changes.removedFoods).length !== meal.foods.length))
 }
 
-export function buildDietFeedbackAudit(userData: any, plan = selectDietForAudit(userData)) {
+export function buildDietFeedbackAudit(userData: any, plan = selectDietForAudit(userData), uid?: string) {
   const q = userData?.quizData ?? {}
   const changes = manualChanges(userData?.manualDietAdjustments)
   const hasMeals = Array.isArray(plan?.meals) && plan.meals.length > 0
@@ -62,8 +63,11 @@ export function buildDietFeedbackAudit(userData: any, plan = selectDietForAudit(
     protein: nutritionNumber(c?.protein), carbs: nutritionNumber(c?.carbs), fats: nutritionNumber(c?.fats),
   }
   const recorded = Object.fromEntries(nutrientKeys.map(k => [k, nutritionNumber(f?.actualMacros?.[k])])) as ViewNutrition
+  const receipt = verifiedDietFeedbackReceipt(uid, f?.optimizationReceipt, target, f?.actualMacros)
+  const tolerance = receipt?.planHash === dietPlanDigest(plan) && !hasActiveDietOverlay(plan,userData?.manualDietAdjustments)
+    ? DIET_FEEDBACK_TOLERANCE : NUTRITION_TARGET_TOLERANCE
   const matchesTargets = Object.fromEntries(nutrientKeys.map(k => [k,
-    actual[k] === null || target[k] === null ? null : withinNutritionTarget(actual[k]!, target[k]!),
+    actual[k] === null || target[k] === null ? null : withinNutritionTarget(actual[k]!, target[k]!, tolerance),
   ]))
   const generationMatchesCurrent = Object.fromEntries(nutrientKeys.map(k => [k,
     actual[k] === null || recorded[k] === null ? null : round(actual[k]!) === round(recorded[k]!),
@@ -81,6 +85,7 @@ export function buildDietFeedbackAudit(userData: any, plan = selectDietForAudit(
     supplementAccepted: accepts ?? null, supplementConflict,
     scientificTarget: target.calories, scientificTargets: target,
     generationRecordedMacros: recorded, generationMatchesCurrent, matchesTargets, differencesFromTarget,
+    targetTolerancePercent:tolerance*100, feedbackOptimizationTolerancePercent:DIET_FEEDBACK_TOLERANCE*100,
     hasActiveManualAdjustments: hasActiveDietOverlay(plan, userData?.manualDietAdjustments),
     generatedAt: f?.generatedAt ?? null,
     generationFlags: { valuesMatch: f?.valuesMatch ?? null, macrosMatch: f?.macrosMatch ?? null },
@@ -120,6 +125,7 @@ export type NutritionStrategy = {
   monitoring: string
   macroTargets: NutritionTotals | null
   macroRationale: string | null
+  weightGoalReview?: {recommended:true; rationale:string; discussion:string}
 }
 const phases: NutritionPhase[] = ["recomposicao", "cutting", "bulking", "manter", "dados_insuficientes"]
 const boundedText = (v: unknown, limit: number) => typeof v === "string" && v.trim().length >= 12 && v.length <= limit ? v.trim() : null
@@ -133,10 +139,15 @@ export function parseNutritionStrategy(raw: any): NutritionStrategy | null {
   const valid = raw.phase === "recomposicao" && t && typeof t === "object" && !Array.isArray(t) &&
     nutrientKeys.every(k => typeof t[k] === "number" && Number.isFinite(t[k]) && t[k] > 0)
   const macroRationale = boundedText(raw.macroRationale, 1000)
+  const w=raw.weightGoalReview
+  const weightRationale=w && boundedText(w.rationale,1000)
+  const discussion=w && boundedText(w.discussion,800)
+  const weightGoalReview=w?.recommended===true&&weightRationale&&discussion ? {rationale:weightRationale,discussion} : null
   return {
     phase: raw.phase, rationale, monitoring,
     macroTargets: valid && macroRationale ? Object.fromEntries(nutrientKeys.map(k => [k, t[k]])) as NutritionTotals : null,
     macroRationale: valid ? macroRationale : null,
+    ...(weightGoalReview ? {weightGoalReview:{recommended:true as const,...weightGoalReview}} : {}),
   }
 }
 
@@ -171,7 +182,7 @@ export function validateRecompositionMacroTarget(strategy: NutritionStrategy | n
       !Number.isFinite(Number(quiz?.age)) || Number(quiz.age) < 18 ||
       !Array.isArray(quiz.healthConditions) || quiz.healthConditions.some((v: unknown) => typeof v !== "string" || v.trim()) ||
       quiz.allergies !== "nao" || (Array.isArray(quiz.dietaryRestrictions) ? quiz.dietaryRestrictions.length : quiz.dietaryRestrictions) ||
-      !c || c.targetSource === "nutrition-professional-review" || typeof c.finalCalories !== "number" || t.calories !== c.finalCalories) return null
+      !c || ["nutrition-professional-review","recomposition-macro-adjustment"].includes(c.targetSource) || typeof c.finalCalories !== "number" || t.calories !== c.finalCalories) return null
   const keys = ["protein", "carbs", "fats"] as const
   if (keys.some(k => typeof c[k] !== "number" || !Number.isFinite(c[k]) || c[k] <= 0 ||
       !withinNutritionTarget(t[k], c[k])) || keys.every(k => t[k] === c[k])) return null
@@ -192,7 +203,8 @@ ESTRATÉGIA NUTRICIONAL E OBJETIVO DE LONGO PRAZO:
 - Avalie se faz sentido manter a estratégia, continuar recomposição, ou discutir uma fase temporária de foco em ganho de massa (bulking) ou perda de gordura (cutting). Use objetivos, rotina, histórico documentado de evolução, resposta ao treino e plano atual; não decida por aparência, estimativa de gordura em foto, biotipo ou prazo isolado. Se faltam dados de evolução ou segurança, explicite isso e prefira manter ou "dados_insuficientes". Não defina déficit/superávit, peso a perder/ganhar, prazo rígido ou nova meta calórica pela fotografia. A eventual fase diferente é proposta para revisão, não ordem automática. Preserve o objetivo de longo prazo e critérios de acompanhamento.
 - Para recomposição já em curso, se houver uma razão concreta sustentada pelos dados não visuais do plano/quiz para alterar as metas de macros, pode propor macroTargets contendo calories, protein, carbs, fats. As calorias devem permanecer exatamente as registradas; cada macro deve ficar dentro de 5% da meta registrada, com energia dos macros preservada, valores compatíveis com faixas gerais adultas e suplementação inalterada. Isso não é uma licença para mudar metas para encaixar uma dieta que falhou. Não sugira ajuste se não houver motivo, se houver contraindicação, menor de idade, alergia/restrição desconhecida, meta/consumo desconhecido ou dieta não validada. Se ajuste maior ou nova energia for necessário, solicite revisão. A decisão efetiva é feita pelo servidor e exige prévia e confirmação do usuário.
 - Metas registradas neste momento (pode haver dados ausentes): ${JSON.stringify({calories:c?.finalCalories??null,protein:c?.protein??null,carbs:c?.carbs??null,fats:c?.fats??null})}.
-- Adicione apenas o metadado nutritionStrategy, separado das listas de ajustes: {"phase":"recomposicao|cutting|bulking|manter|dados_insuficientes","rationale":"justificativa dos dados disponíveis","monitoring":"critérios de acompanhamento e quando reavaliar sem prometer mudança corporal","macroTargets":null,"macroRationale":null}. Para pequeno ajuste de macros pertinente use objeto macroTargets com os quatro números e explique a necessidade em macroRationale; caso contrário, mantenha null. Não escreva "scientificTargets" ou outros nomes internos ao cliente.
+- Examine a meta de peso e o prazo registrados à luz do objetivo de longo prazo, medidas ou evolução autodeclarada, rotina, adesão e histórico; uma recomposição pode justificar discutir a meta em vez de perseguir um prazo rígido. Se houver conflito concreto respaldado por dados não visuais, use weightGoalReview: {"recommended":true,"rationale":"por que vale reavaliar a meta registrada, com evidências e incertezas","discussion":"o que discutir na revisão e quais indicadores acompanhar"}. Não proponha números de peso, ritmo de perda/ganho, prazo ou metas calóricas novos, não faça recomendação por aparência nem trate peso como medida de qualidade do físico. Se faltarem dados para saber, indique as informações necessárias; retorne null se não houver motivo.
+- Adicione apenas o metadado nutritionStrategy, separado das listas de ajustes: {"phase":"recomposicao|cutting|bulking|manter|dados_insuficientes","rationale":"justificativa dos dados disponíveis","monitoring":"critérios de acompanhamento e quando reavaliar sem prometer mudança corporal","macroTargets":null,"macroRationale":null,"weightGoalReview":null}. Para pequeno ajuste de macros pertinente use objeto macroTargets com os quatro números e explique a necessidade em macroRationale; caso contrário, mantenha null. Não escreva "scientificTargets" ou outros nomes internos ao cliente.
 `
 }
 
@@ -201,7 +213,7 @@ DIRETRIZES PARA AJUSTES APLICÁVEIS:
 - Priorize clareza, pertinência e ações concretas. Não use frases como "vale avaliar com um nutricionista/treinador" como substituto de uma proposta verificável. Quando uma revisão profissional for realmente necessária (por exemplo, informação clínica, alteração de meta nutricional individual ou dados insuficientes), explique uma vez, com motivo e dados que faltam. Não repita encaminhamentos em cada item.
 - Na dieta, use exclusivamente os totais recalculados em actualMacros e os totais de cada refeição. generationRecordedMacros e generationFlags descrevem somente o histórico da geração; nunca trate essa marcação como prova da dieta atual. Compare os quatro indicadores atuais com scientificTargets e informe diferenças conhecidas. Null significa desconhecido; não preencha com zero ou estimativa inventada. Se houver conflito de suplementos ou dados fora das metas, explique quais dados precisam ser conferidos antes da aplicação.
 - Quando houver dados válidos e motivo para ajuste alimentar, indique a refeição de origem e destino (se pertinente), nome do alimento existente, alteração concreta de composição/porção ou alternativa de alimento compatível, e justifique seu efeito na distribuição, variedade ou praticidade. As quantidades propostas são sugestões sujeitas ao recálculo de composição e à validação no servidor, não números garantidos. Mantenha as metas diárias validadas, a suplementação registrada e o número de refeições; somente quando o formato em lote incluir nutritionStrategy, esse metadado separado pode propor uma redistribuição de metas de macros energeticamente neutra, baseada em informações não visuais. Não prescreva novas calorias, déficit/superávit ou doses de suplemento com base na foto. Nunca sugira restrições excessivas ou mudanças baseadas só na aparência.
-- Na otimização de dieta, a IA pode reformular todas as refeições, trocar alimentos e realocar energia e macros de forma coerente com as recomendações e as respostas do quiz, mantendo as metas diárias validadas e a estrutura de refeições. Não restrinja as mudanças a pequenas correções no cardápio original nem recomende trocas sem justificativa. Não confunda isso com o botão de substituir uma refeição, que preserva seus macros. Só sugira alimentos que respeitem as preferências e restrições informadas.
+- Na otimização de dieta, a IA pode reformular todas as refeições, trocar alimentos e realocar energia e macros de forma coerente com as recomendações e as respostas do quiz, mantendo as metas diárias validadas e a estrutura de refeições. A otimização por feedback aceita até ±8% de cada meta diária válida, sem acumular diferenças em relação à dieta anterior; geração e substituição de refeição continuam com ±5%. Isso é uma margem de validação, não uma meta a perseguir ou autorização de alterar as metas. Analise a pertinência de todas as propostas antes de indicá-las; descreva o benefício concreto comparando o plano atual com a mudança, considere cada ângulo disponível apenas como observação qualitativa e use dados do quiz, rotina e evolução para fundamentar mudanças nutricionais. Não restrinja as mudanças a pequenas correções no cardápio original nem recomende trocas sem justificativa. Não confunda isso com o botão de substituir uma refeição, que preserva seus macros. Só sugira alimentos que respeitem as preferências e restrições informadas.
 - No treino, se o objetivo for reduzir o total de séries de uma sessão, a ação deve diminuir séries efetivamente; não troque exercícios por outros com o mesmo volume. Prefira indicar os isoladores existentes e as séries antes/depois, preservando os movimentos principais. Se mencionar uma faixa de séries por sessão, confira a soma após as mudanças. Para core, conte dias distintos, nunca dois exercícios no mesmo dia como duas sessões; não peça simultaneamente aumentar a frequência e evitar incluir em outros dias. Separe sugestões de redução de volume, inclusão, manutenção e progressão, em vez de misturá-las no mesmo item.
 - No treino, cite o dia, o exercício atual, séries/repetições registrados e o ajuste específico (reduzir séries, substituir, remover ou incluir), justificando com a estrutura semanal e os objetivos. Identifique quais exercícios preservar e evite recomendações conflitantes. Respeite o intervalo de exercícios PRINCIPAIS por sessão informado nos dados; não trate a contagem dentro do intervalo como erro por si só. ${WORKOUT_COMPLEMENT_GUIDANCE} O core e a esteira não exigem substituir um exercício principal para encaixar na contagem. A necessidade deve decorrer do plano, do quiz e da rotina, não da aparência nas fotos. Se o cliente selecionou mais de 60 minutos, não imponha teto de 60 minutos de musculação; estime seu tempo com exercícios, séries e descansos, usando o intervalo de 8–12 exercícios principais quando for o cadastrado. Para esteira pertinente, indique explicitamente o dia e quantos minutos adicionais de caminhada confortável, sem contar esse tempo no limite de musculação. Não altere a frequência semanal nem sugira aumento de carga/volume por foto. Não transforme revisão de técnica, dor, progressão de carga/repetições ao longo do tempo, alternância de exercícios por semana, periodização não suportada ou cardio não representável em alteração automática de exercício; coloque orientações de acompanhamento nas dicas, não na lista de mudanças aplicáveis.
 - Nas listas de ajustes, inclua somente mudanças concretas que tenham evidência e possam ser preparadas como prévia; se os dados impedirem uma proposta, explique o impedimento no texto de avaliação ou dicas. Uma solicitação de revisão de meta não é autorização para aplicá-la. Não force quantidade de sugestões, não invente problemas e mantenha o plano quando for coerente. Cada alteração passa por validação e confirmação do cliente.

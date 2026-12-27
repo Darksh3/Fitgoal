@@ -176,6 +176,8 @@ export type NutritionTotals = {
 
 // Daily plan tolerance; distinct from checking the internal arithmetic of the targets.
 export const NUTRITION_TARGET_TOLERANCE = 0.05
+// Only full-day feedback optimization uses this band; generation/substitution retain 5%.
+export const DIET_FEEDBACK_TOLERANCE = 0.08
 
 // Product sanity guard for a daily plan of four or five meals. This is not a
 // meal-by-meal calorie prescription or a percentage change from the old plan.
@@ -184,10 +186,11 @@ export function flexibleMealEnergyRange(targetCalories: number) {
   return { min: targetCalories * 0.05, max: targetCalories * 0.5 }
 }
 
-export function withinNutritionTarget(actual: number, target: number): boolean {
+export function withinNutritionTarget(actual: number, target: number, tolerance: number = NUTRITION_TARGET_TOLERANCE): boolean {
+  if (tolerance !== NUTRITION_TARGET_TOLERANCE && tolerance !== DIET_FEEDBACK_TOLERANCE) return false
   if (!Number.isFinite(actual) || !Number.isFinite(target) || actual < 0 || target < 0) return false
   if (target === 0) return actual === 0
-  return Math.abs(actual - target) <= target * NUTRITION_TARGET_TOLERANCE + Number.EPSILON * Math.max(actual, target) * 4
+  return Math.abs(actual - target) <= target * tolerance + Number.EPSILON * Math.max(actual, target) * 4
 }
 
 // Convert nutrition values into valid numbers
@@ -294,6 +297,7 @@ export function validateAndCalculateDiet(
   expectedMealCount: number,
   targets: NutritionTotals,
   minimums: Partial<NutritionTotals> = {},
+  tolerance: number = NUTRITION_TARGET_TOLERANCE,
 ) {
   const errors: string[] = []
 
@@ -445,22 +449,22 @@ export function validateAndCalculateDiet(
   }
 
   // Apply one proportional daily tolerance to each nutrient independently.
-  if (!withinNutritionTarget(totals.calories, targets.calories)) {
+  if (!withinNutritionTarget(totals.calories, targets.calories, tolerance)) {
     errors.push(
       `Calorias fora da meta. Esperado: ${targets.calories.toFixed(1)} kcal, gerado: ${totals.calories.toFixed(1)} kcal.`
     )
   }
-  if (!withinNutritionTarget(totals.protein, targets.protein)) {
+  if (!withinNutritionTarget(totals.protein, targets.protein, tolerance)) {
     errors.push(
       `Proteína fora da meta. Esperado: ${targets.protein.toFixed(1)}g, gerado: ${totals.protein.toFixed(1)}g.`
     )
   }
-  if (!withinNutritionTarget(totals.carbs, targets.carbs)) {
+  if (!withinNutritionTarget(totals.carbs, targets.carbs, tolerance)) {
     errors.push(
       `Carboidratos fora da meta. Esperado: ${targets.carbs.toFixed(1)}g, gerado: ${totals.carbs.toFixed(1)}g.`
     )
   }
-  if (!withinNutritionTarget(totals.fats, targets.fats)) {
+  if (!withinNutritionTarget(totals.fats, targets.fats, tolerance)) {
     errors.push(
       `Gorduras fora da meta. Esperado: ${targets.fats.toFixed(1)}g, gerado: ${totals.fats.toFixed(1)}g.`
     )

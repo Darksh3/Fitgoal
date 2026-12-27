@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
     // Read the current foods and manual overlays; the generation record is
     // historical comparison data, not a reliable current total.
     const finalResults = currentPlans?.finalResults
-    const { dietPlan: effectiveDietPlan, realDietTotals, ...nutritionalAudit } = buildDietFeedbackAudit(currentPlans, dietPlan)
+    const { dietPlan: effectiveDietPlan, realDietTotals, ...nutritionalAudit } = buildDietFeedbackAudit(currentPlans, dietPlan, userId)
     const workoutAudit = buildWorkoutFeedbackAudit(workoutPlan, quiz.workoutTime)
 
     // Include all relevant personalization data
@@ -291,7 +291,7 @@ ETAPA 2 - ANÁLISE VISUAL
 
 ETAPA 3 - AUDITORIA DO PLANO ALIMENTAR
 
-- Analise todas as refeições, alimentos e quantidades.
+- Analise todas as refeições, alimentos e quantidades; compare a proposta de ajuste com o que já funciona no plano. Considere metas de peso/prazo e evolução documentada, distinguindo observações visuais qualitativas de evidências sobre ingestão, rotina ou gasto. Se a meta parecer incompatível com a recomposição, explique os dados e o que discutir na revisão, sem escolher novos números pela imagem.
 - Analise as calorias, proteínas, carboidratos e gorduras
   registradas no plano.
 - Compare os totais recalculados com as metas registradas
@@ -620,7 +620,7 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
         nutritionStrategy = { ...nutritionStrategy, macroTargets: validTarget,
           macroRationale: validTarget ? nutritionStrategy.macroRationale : null }
         phaseNeedsReview = needsPhaseReview(nutritionStrategy, quiz, currentPlans)
-        if (phaseNeedsReview || validTarget) {
+        if (phaseNeedsReview || validTarget || nutritionStrategy.weightGoalReview) {
           analysis.ajustes = { ...analysis.ajustes, necessario: true, dieta: {
             ...analysis.ajustes?.dieta, status: "ajuste necessário",
             sugestoes: Array.isArray(analysis.ajustes?.dieta?.sugestoes) ? analysis.ajustes.dieta.sugestoes : [],
