@@ -1,6 +1,6 @@
 import OpenAI from "openai"
 import { requireUser } from "@/lib/require-user"
-import { calculateScientificCaloriesDetails } from "@/lib/calorieCalculator"
+import { calculateScientificCaloriesDetails, getNutritionGoalMode } from "@/lib/calorieCalculator"
 import { adminDb, admin } from "@/lib/firebaseAdmin"
 import { getExerciseCountRange, normalizeWorkoutTime, getMealCountByGoal, validateAndCalculateDiet, type NutritionTotals } from "@/lib/plan-optimization-rules"
 
@@ -475,6 +475,8 @@ export async function POST(req: Request) {
       })
       console.log(`🎯 [CRITICAL] User ${userId} requested EXACTLY ${requestedDays} training days`)
 
+      const nutritionGoalMode = getNutritionGoalMode(quizData)
+      console.log("[NUTRITION GOAL]", nutritionGoalMode)
       const scientificCalcs = wantsDiet ? calculateScientificCalories(quizData) : {
         finalCalories: 0, protein: 0, carbs: 0, fats: 0,
         supplementCalories: 0, supplementProtein: 0, supplementCarbs: 0, supplementFats: 0,
@@ -623,6 +625,8 @@ NÃO adicione o suplemento nas refeições! Ele será incluído automaticamente.
         }
 
 CLIENTE: ${quizData.gender}, ${quizData.age} anos, ${quizData.currentWeight}kg, objetivo: ${goalsArray.join(", ")}, biotipo: ${quizData.bodyType}, prazo: ${quizData.timeToGoal}
+ESTRATÉGIA NUTRICIONAL DO SISTEMA: ${nutritionGoalMode}
+${nutritionGoalMode === "recomposicao" ? "Considere em conjunto os objetivos de desenvolvimento muscular e alteração da composição corporal. A meta de peso e o prazo são referências, não obrigações de atingir certo peso. Não transforme uma meta de peso maior em superávit obrigatório nem altere as metas de refeições fornecidas." : ""}
 ${quizData.phase ? `FASE ATUAL: ${quizData.phase.toUpperCase()} — ${quizData.phase === "cutting" ? "Priorizar déficit calórico, preservar massa magra, mais proteína" : quizData.phase === "bulking" ? "Priorizar superávit calórico, foco em ganho de massa, mais carboidratos" : "Manutenção da composição corporal atual"}` : ""}
 ${quizData.currentBF ? `BF ATUAL: ${quizData.currentBF}%` : ""} ${quizData.targetBF ? `| BF META: ${quizData.targetBF}%` : ""}
 ${quizData.allergies !== "nao" ? `ALERGIAS: ${quizData.allergyDetails || "Não informado"}` : ""}
@@ -932,8 +936,12 @@ JSON OBRIGATÓRIO:
         req.signal.addEventListener("abort", cancel, { once: true })
         try {
           if (req.signal.aborted) throw new Error("Solicitação cancelada")
+          const model = type === "diet"
+            ? process.env.FITGOAL_DIET_MODEL?.trim() || (process.env.VERCEL_ENV === "preview" ? "gpt-4o" : "gpt-4o-mini")
+            : "gpt-4o-mini"
+          if (type === "diet") console.log("[DIET MODEL]", { model, attempt })
           return await openai.chat.completions.create({
-            model: type === "diet" ? process.env.FITGOAL_DIET_MODEL?.trim() || "gpt-4o-mini" : "gpt-4o-mini",
+            model,
             messages: [
               {
                 role: "system",
@@ -1158,6 +1166,7 @@ Retorne a estrutura JSON completa. Se não conseguir, não falsifique dados.`
               }
             }
             update.manualDietAdjustments = { addedFoods: [], removedFoods: [] }
+            if (nutritionGoalMode === "recomposicao") storedQuizSnapshot.calorieGoal = savedCalcs.finalCalories
             update.scientificCalculations = {
               ...savedCalcs,
               calculatedAt: commitTime,
@@ -1187,7 +1196,8 @@ Retorne a estrutura JSON completa. Se não conseguir, não falsifique dados.`
             update["plans.workoutPlan"] = persistedWorkout
             plansStatus.workout = "saved"
           }
-          if (providedQuizData && (plansStatus.diet === "saved" || plansStatus.workout === "saved")) {
+          if ((providedQuizData && (plansStatus.diet === "saved" || plansStatus.workout === "saved")) ||
+              (nutritionGoalMode === "recomposicao" && plansStatus.diet === "saved")) {
             update.quizData = storedQuizSnapshot
           }
           plansReady = Boolean(currentDiet || plansStatus.diet === "saved") &&
@@ -1254,6 +1264,13 @@ Retorne a estrutura JSON completa. Se não conseguir, não falsifique dados.`
  * Considera: Tipo Corporal (Somatótipo) + Gênero + Objetivo
  */
 function calculateScientificCalories(data: any) {
+  // Metas antigas de recomposição podem ter sido calculadas como simples ganho/perda de peso.
+  // Recalcular exclusivamente quando uma nova dieta for solicitada; persistir só após validar.
+  if (getNutritionGoalMode(data) === "recomposicao") {
+    const details = calculateScientificCaloriesDetails(data)
+    data = { ...data, calorieGoal: details.finalCalories }
+    console.log("[CALORIE_GOAL] Recomposição: referência de manutenção recalculada", details.finalCalories)
+  }
   // Se o calorieGoal já foi calculado no quiz, use-o
   if (Number.isFinite(Number(data.calorieGoal)) && Number(data.calorieGoal) > 0) {
     console.log(`✅ [CALORIE_GOAL] Usando calorieGoal do quiz: ${Math.round(data.calorieGoal)} kcal`)

@@ -17,6 +17,7 @@ const transform = async (source, dest, replacements) => {
   await writeFile(join(temp, dest), text)
 }
 await copy("lib/plan-optimization-rules.ts", "rules.mts")
+await copy("lib/calorieCalculator.ts", "calorie-calculator.mts")
 await copy("tests/fixtures/fitgoal-route-mocks.mjs", "mocks.mts")
 await transform("lib/require-user.ts", "auth.mts", [["@/lib/firebaseAdmin", "./mocks.mts"]])
 const commonImports = [
@@ -26,7 +27,7 @@ const commonImports = [
   ["@/lib/plan-optimization-rules", "./rules.mts"],
 ]
 await transform("app/api/generate-plans-on-demand/route.ts", "generate.mts", [
-  ...commonImports, ["@/lib/calorieCalculator", "./mocks.mts"],
+  ...commonImports, ["@/lib/calorieCalculator", "./calorie-calculator.mts"],
 ])
 await transform("app/api/update-goal-plan/route.ts", "goal.mts", [
   ...commonImports, ['from "next/server"', 'from "./mocks.mts"'],
@@ -47,6 +48,7 @@ const { POST: goal } = await localImport("goal.mts")
 const { POST: substitute } = await localImport("substitute.mts")
 const { POST: add } = await localImport("add.mts")
 const { state, reset } = await localImport("mocks.mts")
+const { calculateScientificCaloriesDetails, getNutritionGoalMode } = await localImport("calorie-calculator.mts")
 const quizData={goal:["ganhar-massa"], gender:"masculino", age:"28", height:"170", currentWeight:"70", targetWeight:"72", bodyType:"mesomorfo", calorieGoal:2100, trainingDays:3, workoutTime:"30min", wantsSupplement:"nao", diet:"onivora"}
 const oldDiet={meals:[{name:"legado"}]}
 const oldWorkout={days:[{day:"legado"}]}
@@ -70,6 +72,57 @@ await run("goal update rejects invalid model without writing anything",async()=>
 await run("goal update validates and synchronizes canonical legacy schemas",async()=>{reset(existing);const r=await goal(req(input));assert.equal(r.status,200,await r.clone().text());const j=await r.json();assert.equal(j.success,true);assert.equal(j.goalPlanVersion,1);assert.equal(state.data.dietPlan.meals.length,5);assert.deepEqual(state.data.dietPlan,state.data.plans.dietPlan);assert.deepEqual(state.data.workoutPlan,oldWorkout);assert.equal(state.data.dietPlan.meals[0].foods[0].fat,state.data.dietPlan.meals[0].foods[0].fats);assert.equal(state.data.finalResults.valuesMatch,true);assert.equal(state.data.finalResults.macrosMatch,true)})
 await run("goal update rejects concurrent modifications without publication",async()=>{reset(existing,{mutateBeforeCommit:true});const r=await goal(req(input));assert.equal(r.status,409,await r.clone().text());assert.equal(state.writes.length,0);assert.deepEqual(state.data.dietPlan,oldDiet)})
 
+await run("recomposition is a separate mode independent of target weight and deadline", async () => {
+  const profile = { ...quizData, goal: ["perder-peso", "ganhar-massa"], bodyType: "ectomorfo", currentWeight: "75", targetWeight: "80" }
+  assert.equal(getNutritionGoalMode(profile), "recomposicao")
+  assert.equal(getNutritionGoalMode({ goal: ["emagrecer"] }), "perda-de-peso")
+  assert.equal(getNutritionGoalMode({ goal: ["ganhar-massa"] }), "ganho-de-massa")
+  assert.equal(getNutritionGoalMode({ goal: ["ganhar-peso"] }), "ganho-de-peso")
+  assert.equal(getNutritionGoalMode({ ...profile, phase: "cutting" }), "perda-de-peso")
+  assert.equal(getNutritionGoalMode({ ...profile, phase: "bulking" }), "ganho-de-massa")
+  for (const targetWeight of ["70", "75", "80"]) {
+    const details = calculateScientificCaloriesDetails({ ...profile, targetWeight, timeToGoal: "2030-01-01" })
+    assert.equal(details.dailyCalorieAdjustment, 0)
+    assert.equal(details.finalCalories, details.tdee)
+  }
+})
+await run("regeneration corrects stale recomposition goal only after valid diet", async () => {
+  const profile = { ...quizData, goal: ["perder-peso", "ganhar-massa"], currentWeight: "75", targetWeight: "80", calorieGoal: 3897 }
+  const expected = calculateScientificCaloriesDetails(profile).finalCalories
+  reset({ ...existing, quizData: profile }, { invalidDiet: true })
+  const rejected = await generate(req({ userId: "u1", scope: "diet" }))
+  assert.equal(rejected.status, 422)
+  assert.equal(state.data.quizData.calorieGoal, 3897)
+  assert.deepEqual(state.data.dietPlan, oldDiet)
+  reset({ ...existing, quizData: profile })
+  const accepted = await generate(req({ userId: "u1", scope: "diet" }))
+  assert.equal(accepted.status, 200, await accepted.clone().text())
+  assert.equal(state.data.quizData.calorieGoal, expected)
+  assert.equal(state.data.scientificCalculations.finalCalories, expected)
+  assert.equal(state.data.scientificCalculations.quizDataSnapshot.calorieGoal, expected)
+  assert.deepEqual(state.data.workoutPlan, oldWorkout)
+  assert.match(state.prompts[0], /ESTRATÉGIA NUTRICIONAL DO SISTEMA: recomposicao/)
+})
+await run("preview defaults to gpt-4o for diet only; production default is unchanged", async () => {
+  const oldModel = process.env.FITGOAL_DIET_MODEL
+  const oldEnv = process.env.VERCEL_ENV
+  try {
+    delete process.env.FITGOAL_DIET_MODEL
+    process.env.VERCEL_ENV = "preview"
+    reset({ quizData })
+    assert.equal((await generate(req({ userId: "u1" }))).status, 200)
+    assert.deepEqual(state.models.toSorted(), ["gpt-4o", "gpt-4o-mini"])
+    process.env.VERCEL_ENV = "production"
+    reset({ quizData })
+    assert.equal((await generate(req({ userId: "u1" }))).status, 200)
+    assert.deepEqual(state.models.toSorted(), ["gpt-4o-mini", "gpt-4o-mini"])
+  } finally {
+    if (oldModel === undefined) delete process.env.FITGOAL_DIET_MODEL
+    else process.env.FITGOAL_DIET_MODEL = oldModel
+    if (oldEnv === undefined) delete process.env.VERCEL_ENV
+    else process.env.VERCEL_ENV = oldEnv
+  }
+})
 await run("environment model applies to diet only", async () => {
   const oldModel = process.env.FITGOAL_DIET_MODEL
   process.env.FITGOAL_DIET_MODEL = "test-diet-model"
