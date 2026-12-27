@@ -8,6 +8,7 @@ import {
   normalizeWorkoutTime,
   getMealCountByGoal,
   validateAndCalculateDiet,
+  withinNutritionTarget,
   parseNutritionNumber,
   optimizationExerciseCatalog,
   type NutritionTotals,
@@ -388,8 +389,8 @@ function validatedDiet(plan: any, q: any, userData: any, photo: any) {
     // Confirm both the total used by the generator and the meal-only
     // display. A false/missing flag is not repaired by inventing data.
     const total = Object.fromEntries(nutrients.map(k => [k, actual[k] + supplement[k]])) as NutritionTotals
-    if (Math.abs(total.calories - c.finalCalories) > c.finalCalories * 0.02 ||
-        (["protein", "carbs", "fats"] as const).some(k => Math.abs(total[k] - c[k]) > 5)) {
+    if (!withinNutritionTarget(total.calories, c.finalCalories) ||
+        (["protein", "carbs", "fats"] as const).some(k => !withinNutritionTarget(total[k], c[k]))) {
       nutritionError("A soma de refeições e suplementos não atende às metas totais registradas. Revise a geração antes de otimizar.", "DIET_RESULTS_NOT_VALIDATED")
     }
     const displayed = (v: unknown, unit: string) => typeof v === "number" ? v :
@@ -547,7 +548,7 @@ function applyDietLayout(layout: unknown, base: ReturnType<typeof baseData>, use
   const result = validateAndCalculateDiet(candidate, mealCount, target)
   if (!result.isValid || !result.totals) return review("A nova dieta não atingiu as metas nutricionais registradas. Nenhuma mudança foi efetuada.")
   const totals = result.totals
-  if (!approval && nutrients.some(k => Math.abs(totals[k] - actual[k]) > (k === "calories" ? actual.calories * 0.02 : 5))) {
+  if (!approval && nutrients.some(k => !withinNutritionTarget(totals[k], actual[k]))) {
     return review("A nova composição altera os totais além da tolerância permitida.")
   }
   candidate.totalDailyCalories = `${Math.round(totals.calories)} kcal`
@@ -580,7 +581,7 @@ function applyDietLayout(layout: unknown, base: ReturnType<typeof baseData>, use
       scientificTarget: finalTarget,
       actualGenerated: `${Math.round(totals.calories + supplement.calories)} kcal`,
       actualMacros,
-      valuesMatch: Math.abs(totals.calories + supplement.calories - finalTarget) <= finalTarget * 0.02,
+      valuesMatch: withinNutritionTarget(totals.calories + supplement.calories, finalTarget),
       macrosMatch: true,
       ...(approval ? { generatedAt: FieldValue.serverTimestamp() } : {}),
     },
@@ -2017,3 +2018,4 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: "Não foi possível concluir a otimização. O plano não foi alterado." }, { status: 500 })
   }
 }
+

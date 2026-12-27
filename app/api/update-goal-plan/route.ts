@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebaseAdmin"
 import OpenAI from "openai"
 import { requireUser } from "@/lib/require-user"
-import { parseNutritionNumber, validateAndCalculateDiet, type NutritionTotals } from "@/lib/plan-optimization-rules"
+import { parseNutritionNumber, validateAndCalculateDiet, NUTRITION_TARGET_TOLERANCE, withinNutritionTarget, type NutritionTotals } from "@/lib/plan-optimization-rules"
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
 
@@ -257,7 +257,7 @@ function acceptedSupplement(quiz: Record<string, any>) {
   return null
 }
 
-function validateGoalDiet(parsed: any, targets: NutritionTotals) {
+function validateGoalDiet(parsed: any, targets: NutritionTotals, minimums: Partial<NutritionTotals>) {
   if (!parsed || !Array.isArray(parsed.meals) || ![5, 6].includes(parsed.meals.length)) {
     return { errors: ["O plano de atualização deve possuir 5 ou 6 refeições."], totals: null }
   }
@@ -277,7 +277,7 @@ function validateGoalDiet(parsed: any, targets: NutritionTotals) {
       }
     }
   }
-  const validation = validateAndCalculateDiet(parsed, parsed.meals.length, targets)
+  const validation = validateAndCalculateDiet(parsed, parsed.meals.length, targets, minimums)
   errors.push(...validation.errors)
   if (!validation.isValid || errors.length || !validation.totals) return { errors, totals: null }
 
@@ -357,7 +357,7 @@ METAS NUTRICIONAIS EXCLUSIVAS DAS REFEIÇÕES (suplementos já descontados, quan
 - Proteínas: ${targets.protein}g
 - Carboidratos: ${targets.carbs}g
 - Gorduras: ${targets.fats}g
-Tolerâncias: calorias ±2%; cada macro ±5g.
+Tolerância de cada um dos quatro totais: ±${NUTRITION_TARGET_TOLERANCE * 100}% da própria meta. Busque a meta central.
 Calcule os alimentos conforme suas quantidades e modos de preparo, sem preencher artificialmente totais.
 NÃO adicione suplementos aos alimentos; eles são incluídos pelo servidor somente quando aceitos no quiz.
 - ${macros.phase === "cutting" ? `Déficit: ${Math.abs(macros.surplusDeficit)} kcal/dia` : `Superávit: ${macros.surplusDeficit} kcal/dia`}
@@ -556,7 +556,10 @@ export async function POST(request: NextRequest) {
         },
       }, request.signal)
       dietPlanJson = JSON.parse(raw)
-      const validation = validateGoalDiet(dietPlanJson, targets)
+      const validation = validateGoalDiet(dietPlanJson, targets, { carbs: Math.max(0, 50 - supplementTotals.carbs) })
+      if (existingQuiz.diet === "keto" && validation.totals && validation.totals.carbs + supplementTotals.carbs > 50) {
+        validation.errors.push("O plano excedeu o limite de carboidratos já estabelecido para esse perfil.")
+      }
       if (validation.errors.length || !validation.totals) {
         return NextResponse.json({
           error: "A dieta não passou pela validação nutricional. Nenhum plano foi alterado.",
@@ -654,10 +657,10 @@ export async function POST(request: NextRequest) {
         scientificTarget: macros.dailyCalories,
         actualGenerated: `${Math.round(actualMacros.calories)} kcal`,
         actualMacros,
-        valuesMatch: Math.abs(mealTotals.calories + supplementTotals.calories - macros.dailyCalories) <= macros.dailyCalories * 0.02,
-        macrosMatch: Math.abs(mealTotals.protein + supplementTotals.protein - macros.protein) <= 5 &&
-          Math.abs(mealTotals.carbs + supplementTotals.carbs - macros.carbs) <= 5 &&
-          Math.abs(mealTotals.fats + supplementTotals.fats - macros.fat) <= 5,
+        valuesMatch: withinNutritionTarget(mealTotals.calories + supplementTotals.calories, macros.dailyCalories),
+        macrosMatch: withinNutritionTarget(mealTotals.protein + supplementTotals.protein, macros.protein) &&
+          withinNutritionTarget(mealTotals.carbs + supplementTotals.carbs, macros.carbs) &&
+          withinNutritionTarget(mealTotals.fats + supplementTotals.fats, macros.fat),
         generatedAt: now,
       },
       updatedAt: now,

@@ -1,10 +1,10 @@
 import { solveLinearProgram } from "@/lib/diet-linear-solver"
 import { allowedFoodsForDiet, foodFromCatalog, type CatalogFood } from "@/lib/verified-food-catalog"
-import { parseNutritionNumber, validateAndCalculateDiet, type NutritionTotals } from "@/lib/plan-optimization-rules"
+import { parseNutritionNumber, validateAndCalculateDiet, NUTRITION_TARGET_TOLERANCE, withinNutritionTarget, type NutritionTotals } from "@/lib/plan-optimization-rules"
 
 const keys = ["calories", "protein", "carbs", "fats"] as const
 const normalize = (value: unknown) => typeof value === "string"
-  ? value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[,–—-]/g, " ").trim().replace(/\s+/g, " ")
+  ? value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[,‐‑–—-]/g, " ").trim().replace(/\s+/g, " ")
   : ""
 // Only deliberately mapped, equivalent descriptions. No fuzzy matching of
 // varieties, raw/cooked foods, different cuts or different cooking methods.
@@ -12,6 +12,13 @@ const aliases: Record<number, string[]> = {
   1: ["arroz integral cozido"],
   3: ["arroz branco cozido", "arroz tipo 1 cozido", "arroz branco cozido tipo 1"],
   7: ["aveia em flocos", "flocos de aveia crus"],
+  88: ["batata doce cozida"],
+  163: ["abacate in natura"],
+  164: ["abacaxi in natura"],
+  239: ["morango in natura", "morangos crus"],
+  157: ["tomate cru com semente"],
+  459: ["leite integral em pó", "leite em pó integral"],
+  456: ["leite desnatado em pó", "leite em pó desnatado"],
   52: ["pão integral de forma", "pão de forma integral", "pão de trigo integral de forma"],
   53: ["pão de trigo francês"],
   64: ["abóbora cabotian cozida", "abóbora japonesa cozida"],
@@ -32,9 +39,22 @@ const aliases: Record<number, string[]> = {
   561: ["feijão carioca cozido"],
   567: ["feijão preto cozido"],
 }
+// A household measure is accepted only when the same item has an explicit
+// integer gram weight. Never infer grams from counts, volume, or serving size.
 const gramQuantity = (v: unknown): number | null => {
   if (typeof v !== "string") return null
-  const m = v.trim().match(/^(\d+(?:[.,]0+)?)\s*(?:g|gramas?)$/i)
+  const value = v.trim().toLowerCase()
+  const measured = /^(\d+(?:[.,]0+)?)\s*(?:g|gramas?)$/i
+  const household = /^(\d+(?:[.,]\d+)?)\s*(?:unidades?|fatias?|colher(?:es)?(?: de (?:sopa|chá))?|xícaras?|porç(?:ão|ões)|pedaços?)$/i
+  let m = value.match(measured)
+  if (!m) {
+    const parts = value.match(/^([^()]+)\s*\(([^()]+)\)$/)
+    if (parts) {
+      const before = parts[1].trim(), inside = parts[2].trim()
+      if (household.test(inside)) m = before.match(measured)
+      else if (household.test(before)) m = inside.match(measured)
+    }
+  }
   if (!m) return null
   const grams = Number(m[1].replace(",", "."))
   return Number.isSafeInteger(grams) ? grams : null
@@ -59,22 +79,31 @@ function referenceCatalog(quiz: any): readonly CatalogFood[] {
 export function referenceFoodPrompt(quiz: any): string {
   const available = referenceCatalog(quiz)
   if (!available.length) return ""
-  const rows = available.map(({ name, calories, protein, carbs, fats }) =>
-    `${name}: ${calories} kcal, P ${protein}g, C ${carbs}g, G ${fats}g`).join("\n")
-  return `REFERÊNCIAS TACO (por 100g da preparação indicada; não são uma lista obrigatória de alimentos):
+  const rows = available.map(({ id, name, calories, protein, carbs, fats }) =>
+    `${id} | ${name} | ${calories} / ${protein} / ${carbs} / ${fats}`).join("\n")
+  return `REFERÊNCIAS TACO — ID | nome exato e preparo | kcal / proteína / carboidratos / gorduras por 100g:
 ${rows}
-Se escolher um desses alimentos por ser adequado ao quiz, use preferencialmente o nome acima, mantendo a variedade e o preparo, e informe a quantidade em gramas inteiras (ex.: "100g"). Não substitua preferências pela lista de referência. O servidor pode ajustar porções desses alimentos e recalcular os nutrientes a partir da referência. Outros alimentos continuam permitidos quando compatíveis com todas as restrições; não os inclua apenas para fechar números. Cada item do array foods conta como um alimento. Respeite o máximo de cinco e a regra especial da ceia.`
+Não são uma lista obrigatória. Priorize a escolha do quiz e use referências verificadas para as principais fontes de energia e macros quando forem compatíveis com o perfil e o preparo desejado.
+Para cada alimento dessa tabela, prefira retornar o próprio ID em name (ex.: "taco-3" quando a preparação escolhida é essa); o servidor resolve para o nome legível. Também é aceito name exato da linha e catalogId igual ao ID da linha (campo opcional já usado nas referências). Use quantity com gramas inteiras da preparação comestível. Não use somente unidades, colheres ou xícaras para itens da tabela. O servidor recalcula os nutrientes a partir do peso real informado e pode ajustar porções dentro dos limites.
+Para alimentos fora da tabela, mantenha name e quantity específicos, não informe catalogId e use a composição real do alimento correspondente. Não associe ID de preparação/variedade diferente nem escolha itens da tabela apenas para fechar números.
+Mantenha as restrições, as preferências e até cinco itens por refeição (regra especial da ceia permanece).`
+
 }
 
 type Portion = {
   meal: number; index: number; entry: CatalogFood; original: number
   min: number; max: number; grams: number; perGram: number[]
 }
+type MatchDiagnostics = {
+  referenceIds: string[]
+  unmatched: { meal: number; name: string; reason: "unknown" | "quantity" | "id" }[]
+}
 type BalanceResult = {
   plan: any
   matched: number
   adjusted: number
   errors?: string[]
+  diagnostics?: MatchDiagnostics
   status: "not_applicable" | "reference_only" | "balanced" | "infeasible"
 }
 
@@ -82,11 +111,16 @@ type BalanceResult = {
 // ingredient identities, meal structure and quantity limits are preserved.
 // This is a bounded numerical search, not a substitute for clinical review.
 export function balanceDietPortions(
-  input: any, expectedNames: readonly string[], targets: NutritionTotals, quiz: any, mealDistribution?: readonly number[],
+  input: any, expectedNames: readonly string[], targets: NutritionTotals, quiz: any, mealDistribution?: readonly number[], minimums: Partial<NutritionTotals> = {},
 ): BalanceResult {
   const unchanged: BalanceResult = { plan: input, matched: 0, adjusted: 0, status: "not_applicable" }
   const catalog = referenceCatalog(quiz)
-  if (!catalog.length || !Array.isArray(input?.meals) || input.meals.length !== expectedNames.length ||
+  if (!catalog.length) {
+    const hasReference = Array.isArray(input?.meals) && input.meals.some((meal: any) => Array.isArray(meal?.foods) &&
+      meal.foods.some((food: any) => /^taco-\d+$/i.test(String(food?.name || "").trim()) || String(food?.catalogId || "").trim()))
+    return hasReference ? { ...unchanged, errors: ["O catálogo de referências não está habilitado para as restrições deste perfil."] } : unchanged
+  }
+  if (!Array.isArray(input?.meals) || input.meals.length !== expectedNames.length ||
       keys.some(key => !Number.isFinite(targets[key]) || targets[key] < 0) || targets.calories <= 0) return unchanged
   if (input.meals.some((meal: any, index: number) =>
     normalize(meal?.name) !== normalize(expectedNames[index]) ||
@@ -94,8 +128,14 @@ export function balanceDietPortions(
     meal.foods.length > (normalize(expectedNames[index]) === "ceia" ? 2 : 5))) return unchanged
 
   const entries = new Map<string, CatalogFood>()
+  const byId = new Map<string, CatalogFood>()
   for (const entry of catalog) {
+    byId.set(entry.id, entry)
     for (const name of [entry.name, ...(aliases[entry.row] || [])]) entries.set(normalize(name), entry)
+  }
+  const diagnostics: MatchDiagnostics = { referenceIds: [], unmatched: [] }
+  const unmatched = (meal: number, food: any, reason: MatchDiagnostics["unmatched"][number]["reason"]) => {
+    diagnostics.unmatched.push({ meal: meal + 1, name: String(food?.name || "").slice(0, 120), reason })
   }
   const plan = structuredClone(input)
   const portions: Portion[] = []
@@ -104,13 +144,30 @@ export function balanceDietPortions(
   for (let meal = 0; meal < plan.meals.length; meal++) {
     for (let index = 0; index < plan.meals[meal].foods.length; index++) {
       const food = plan.meals[meal].foods[index]
-      const entry = entries.get(normalize(food?.name))
+      const name = normalize(food?.name)
+      const suppliedId = typeof food?.catalogId === "string" && !food.catalogId.trim() ? null : food?.catalogId
+      const nameId = typeof food?.name === "string" && /^taco-\d+$/i.test(food.name.trim()) ? food.name.trim().toLowerCase() : null
+      const hasId = suppliedId != null || nameId !== null
+      const id = typeof suppliedId === "string" ? suppliedId.trim().toLowerCase() : nameId
+      const namedEntry = entries.get(name)
+      const entry = hasId ? (id ? byId.get(id) : undefined) : namedEntry
+      if (hasId && (!entry || (suppliedId != null && typeof suppliedId !== "string") ||
+          (nameId ? nameId !== entry.id : namedEntry?.id !== entry.id))) {
+        unmatched(meal, food, "id")
+        return { ...unchanged, diagnostics, errors: [`Refeição ${meal + 1}: identificador de referência incompatível com o alimento ou o perfil.`] }
+      }
       const amount = gramQuantity(food?.quantity)
+      if (!entry) unmatched(meal, food, "unknown")
+      else if (amount === null) {
+        unmatched(meal, food, "quantity")
+        if (hasId) return { ...unchanged, diagnostics, errors: [`Refeição ${meal + 1}: informe o peso explícito em gramas do alimento de referência.`] }
+      }
       if (entry && amount !== null) {
+        diagnostics.referenceIds.push(entry.id)
         const original = amount
         const maxGrams = entry.maxGrams ?? 500
         if (!Number.isSafeInteger(original) || original < 1 || original > maxGrams) {
-          return { ...unchanged, errors: [`Refeição ${meal + 1}: porção de ${entry.name} fora dos limites da referência.`] }
+          return { ...unchanged, diagnostics, errors: [`Refeição ${meal + 1}: porção de ${entry.name} fora dos limites da referência.`] }
         }
         const verified = foodFromCatalog(entry, original)
         const updated = { ...food, ...verified, ...(food.fat != null ? { fat: verified.fats } : {}) }
@@ -127,16 +184,16 @@ export function balanceDietPortions(
         })
       }
       const values = nutrients(plan.meals[meal].foods[index])
-      if (!values) return unchanged
+      if (!values) return { ...unchanged, diagnostics }
       for (let k = 0; k < 4; k++) totals[k] += values[k]
       mealTotals[meal] += values[0]
     }
   }
-  if (!portions.length) return unchanged
-  const base: BalanceResult = { plan, matched: portions.length, adjusted: 0, status: "reference_only" }
+  if (!portions.length) return { ...unchanged, diagnostics }
+  const base: BalanceResult = { plan, matched: portions.length, adjusted: 0, status: "reference_only", diagnostics }
   // Validate every unchanged item's reported values and every verified item.
   // Never repair malformed or arithmetically inconsistent unknown foods.
-  if (!validateAndCalculateDiet(plan, expectedNames.length, asTotals(totals)).isValid) return unchanged
+  if (!validateAndCalculateDiet(plan, expectedNames.length, asTotals(totals)).isValid) return { ...unchanged, diagnostics }
   if (expectedNames.some((name, i) => normalize(name) === "ceia" && (mealTotals[i] < 200 || mealTotals[i] > 450))) return unchanged
   for (let i = 0; i < expectedNames.length; i++) {
     const breadGrams = portions.filter(p => p.meal === i && [48, 52, 53, 54].includes(p.entry.row))
@@ -145,10 +202,10 @@ export function balanceDietPortions(
       .reduce((sum, p) => sum + p.original, 0)
     if (breadGrams > 70 || oatGrams > 60) return { ...base, errors: [`Refeição ${i + 1}: quantidade total de pão ou aveia acima do limite.`] }
   }
-  if (validateAndCalculateDiet(plan, expectedNames.length, targets).isValid) return base
+  if (validateAndCalculateDiet(plan, expectedNames.length, targets, minimums).isValid) return base
 
   const target = keys.map(key => targets[key])
-  const tolerances = [Math.max(targets.calories * 0.02, 0.001), 5, 5, 5]
+  const tolerances = target.map(value => value * NUTRITION_TARGET_TOLERANCE)
   // Minimize the relative movement from the portions selected by the AI.
   // The variables are additions above each minimum and absolute deviations.
   // Other foods are fixed, including their reported nutrient composition.
@@ -184,7 +241,7 @@ export function balanceDietPortions(
       const row = blank()
       for (let j = 0; j < n; j++) row[j] = portions[j].perGram[k]
       add(row, target[k] + tolerances[k] * band - lowerTotals[k])
-      add(row.map(v => -v), lowerTotals[k] - target[k] + tolerances[k] * band)
+      add(row.map(v => -v), lowerTotals[k] - Math.max(target[k] - tolerances[k] * band, minimums[keys[k]] ?? 0))
     }
     for (let i = 0; i < caps.length; i++) {
       if (!Number.isFinite(caps[i])) continue
@@ -209,7 +266,7 @@ export function balanceDietPortions(
     for (let j = 0; j < n; j++) objective[n + j] = -1 / portions[j].original
     const solution = solveLinearProgram(a, b, objective)
     if (!solution) return null
-    // Rounding never bypasses the exact original tolerances or portion bounds.
+    // Rounding never bypasses the shared target tolerances or portion bounds.
     for (const round of [Math.round, Math.floor, Math.ceil]) {
       const grams = portions.map((p, j) => Math.max(p.min, Math.min(p.max, round(p.min + solution[j]))))
       const x = grams.map((g, j) => g - portions[j].min)
@@ -221,14 +278,15 @@ export function balanceDietPortions(
           row.reduce((sum, v, j) => sum + v * lhs[j], 0) > actualLimits[i] + 1e-7)) continue
       const final = totals.map((value, k) => value + portions.reduce(
         (sum, p, j) => sum + (grams[j] - p.original) * p.perGram[k], 0))
-      if (final.every((v, k) => Math.abs(v - target[k]) <= tolerances[k] - 1e-7)) return grams
+      if (final.every((v, k) => withinNutritionTarget(Math.max(0, v), target[k]) &&
+          v + Number.EPSILON * Math.max(Math.abs(v), minimums[keys[k]] ?? 0) * 4 >= (minimums[keys[k]] ?? 0))) return grams
     }
     return null
   }
   let grams: number[] | null = null
   // Favor the original meal cap and a small rounding buffer where feasible.
   for (const caps of [strictCaps, flexibleCaps]) {
-    for (const band of [0.8, 0.95, 1]) {
+    for (const band of [0.4, 0.8, 1]) {
       grams = tryBalance(caps, band, true) ?? tryBalance(caps, band, false)
       if (grams) break
     }
@@ -257,6 +315,6 @@ export function balanceDietPortions(
         ? { ...alternative, notes: "Equivalência nutricional a revisar após ajuste das porções." } : alternative)
     }
   }
-  if (!validateAndCalculateDiet(adjusted, expectedNames.length, targets).isValid) return { ...base, status: "infeasible" }
-  return { plan: adjusted, matched: portions.length, adjusted: changed, status: "balanced" }
+  if (!validateAndCalculateDiet(adjusted, expectedNames.length, targets, minimums).isValid) return { ...base, status: "infeasible" }
+  return { plan: adjusted, matched: portions.length, adjusted: changed, status: "balanced", diagnostics }
 }

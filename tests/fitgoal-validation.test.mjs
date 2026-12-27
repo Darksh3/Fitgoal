@@ -5,6 +5,7 @@ import {
   getMealCountByGoal,
   parseNutritionNumber,
   validateAndCalculateDiet,
+  withinNutritionTarget,
 } from '../lib/plan-optimization-rules.ts'
 import {
   dietPreferences, formattedNutrition, mealNutrition, nutritionNumber,
@@ -37,8 +38,9 @@ test('soma valores dos alimentos e substitui apenas totalCalories da refeição'
   assert.equal(plan.meals[0].foods[0].protein, 12.5)
 })
 
-test('mantém tolerância diária original: ±2% e ±5g', () => {
-  for (const [key, limit] of [['calories', 20], ['protein', 5], ['carbs', 5], ['fats', 5]]) {
+test('aceita até ±5% da meta própria de cada indicador, rejeita fora da faixa', () => {
+  for (const [key, target] of Object.entries(totals)) {
+    const limit = target * 0.05
     for (const sign of [-1, 1]) {
       const plan = fixture()
       plan.meals[0].foods[0][key] += limit * sign
@@ -48,6 +50,25 @@ test('mantém tolerância diária original: ±2% e ±5g', () => {
       assert.equal(validate(rejected).isValid, false, `${key} ${sign * (limit + 0.01)}`)
     }
   }
+})
+
+test('a tolerância não permite violar um piso de segurança explícito', () => {
+  const plan = fixture()
+  assert.ok(validateAndCalculateDiet(plan, 4, totals, { calories: 1000 }).isValid)
+  plan.meals[0].foods[0].calories -= 20
+  const result = validateAndCalculateDiet(plan, 4, totals, { calories: 1000 })
+  assert.equal(result.isValid, false)
+  assert.match(result.errors[0], /limite mínimo/)
+  assert.ok(validate(plan).isValid)
+})
+
+test('tolerância proporcional não transforma uma meta zero em margem absoluta', () => {
+  assert.ok(withinNutritionTarget(0, 0))
+  assert.ok(!withinNutritionTarget(0.01, 0))
+  assert.ok(withinNutritionTarget(105, 100))
+  assert.ok(!withinNutritionTarget(105.01, 100))
+  assert.ok(!withinNutritionTarget(NaN, 100))
+  assert.ok(!withinNutritionTarget(1, -1))
 })
 
 for (const [name, mutate] of [

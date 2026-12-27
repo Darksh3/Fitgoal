@@ -57,7 +57,7 @@ const { POST: add } = await localImport("add.mts")
 const { state, reset } = await localImport("mocks.mts")
 const { balanceDietPortions, referenceFoodPrompt } = await localImport("balance.mts")
 const { foodFromCatalog, verifiedFoodCatalog } = await localImport("catalog.mts")
-const { validateAndCalculateDiet, getMealCountByGoal } = await localImport("rules.mts")
+const { validateAndCalculateDiet, getMealCountByGoal, withinNutritionTarget } = await localImport("rules.mts")
 const { calculateScientificCaloriesDetails, getNutritionGoalMode } = await localImport("calorie-calculator.mts")
 const quizData={goal:["ganhar-massa"], gender:"masculino", age:"28", height:"170", currentWeight:"70", targetWeight:"72", bodyType:"mesomorfo", calorieGoal:2100, trainingDays:3, workoutTime:"30min", wantsSupplement:"nao", diet:"onivora"}
 const oldDiet={meals:[{name:"legado"}]}
@@ -268,9 +268,9 @@ await run("hybrid skips allergy, unknown diet, unrecognized preparation, ambiguo
     assert.equal(referenceFoodPrompt(profile), "")
   }
   const ambiguous = { meals: [{ name: "Almoço", foods: [{ ...catalogItem(3, 100), quantity: "1 porção" }] }] }
-  assert.equal(balanceDietPortions(ambiguous, ["Almoço"], target, balanceProfile).status, "not_applicable")
+  assert.match(balanceDietPortions(ambiguous, ["Almoço"], target, balanceProfile).errors[0], /peso explícito/)
   const different = { meals: [{ name: "Almoço", foods: [{ ...catalogItem(3, 100), name: "Arroz frito" }] }] }
-  assert.equal(balanceDietPortions(different, ["Almoço"], target, balanceProfile).status, "not_applicable")
+  assert.match(balanceDietPortions(different, ["Almoço"], target, balanceProfile).errors[0], /identificador de referência incompatível/)
   const excess = { meals: [{ name: "Almoço", foods: Array.from({length: 6}, () => catalogItem(3, 100)) }] }
   assert.equal(balanceDietPortions(excess, ["Almoço"], target, balanceProfile).status, "not_applicable")
   assert.match(referenceFoodPrompt(balanceProfile), /Arroz branco tipo 1 cozido/)
@@ -280,7 +280,7 @@ await run("hybrid skips allergy, unknown diet, unrecognized preparation, ambiguo
 await run("diet route publishes a balanced candidate on first request and preserves workout", async () => {
   const names = getMealCountByGoal(quizData.goal).names
   const proposed = [catalogItem(3, 100), catalogItem(408, 100), catalogItem(163, 100)]
-  const desired = sumFoods([catalogItem(3, 140), catalogItem(408, 80), catalogItem(163, 70)])
+  const desired = sumFoods([catalogItem(3, 190), catalogItem(408, 80), catalogItem(163, 70)])
   // Synthetic arithmetic fillers, exclusively for a mocked route integration test.
   const totals = { calories: 2100, protein: 154, carbs: 214, fats: 70 }
   const candidate = { meals: names.map((name, i) => ({
@@ -358,8 +358,7 @@ await run("five-meal synthetic high-demand fixture preserves unknown foods and a
   assert.deepEqual(result.plan.meals.map(m => m.foods.length), plan.meals.map(m => m.foods.length))
   const validation = validateAndCalculateDiet(result.plan, names.length, target)
   assert.ok(validation.isValid, validation.errors.join("; "))
-  for (const k of ["protein", "carbs", "fats"]) assert.ok(Math.abs(validation.totals[k] - target[k]) <= 5)
-  assert.ok(Math.abs(validation.totals.calories - target.calories) <= target.calories * .02)
+  for (const k of ["calories", "protein", "carbs", "fats"]) assert.ok(withinNutritionTarget(validation.totals[k], target[k]))
 })
 
 await run("catalog bread and oats remain limited in the same meal", async () => {
@@ -367,4 +366,61 @@ await run("catalog bread and oats remain limited in the same meal", async () => 
     const plan = { meals: [{ name: "Almoço", foods }] }
     assert.match(balanceDietPortions(plan, ["Almoço"], sumFoods(foods), balanceProfile).errors[0], /acima do limite/)
   }
+})
+
+await run("catalog IDs and explicit gram weights recognize AI items without changing unknown foods", async () => {
+  const rice = { ...catalogItem(3, 150), name: "taco-3", quantity: "1 porção (150 g)" }
+  const bread = { ...catalogItem(53, 50), quantity: "50g (1 unidade)" }
+  const egg = { ...catalogItem(488, 100), name: "Ovo de galinha cozido", quantity: "2 unidades (100g)" }
+  const unknown = { name: "Item de teste fora da tabela", quantity: "100g", calories: 100, protein: 4, carbs: 12, fats: 4 }
+  const plan = { meals: [{ name: "Almoço", foods: [rice, bread, egg, unknown] }] }
+  const target = sumFoods(plan.meals[0].foods)
+  const result = balanceDietPortions(plan, ["Almoço"], target, balanceProfile)
+  assert.equal(result.status, "reference_only")
+  assert.equal(result.matched, 3)
+  assert.deepEqual(result.diagnostics.referenceIds, ["taco-3", "taco-53", "taco-488"])
+  assert.equal(result.diagnostics.unmatched[0].reason, "unknown")
+  assert.equal(result.plan.meals[0].foods[0].name, catalogItem(3, 150).name)
+  assert.deepEqual(result.plan.meals[0].foods[3], unknown)
+  assert.match(referenceFoodPrompt(balanceProfile), /taco-3 \| Arroz branco tipo 1 cozido/)
+})
+
+await run("diet route accepts a four-percent difference and persists actual totals without rewriting them", async () => {
+  const names = getMealCountByGoal(quizData.goal).names
+  const totals = { calories: 2100, protein: 154, carbs: 214, fats: 70 }
+  const candidate = { meals: names.map(name => ({
+    name, foods: [{ name: "Item sintético de teste", quantity: "100g",
+      ...Object.fromEntries(Object.keys(totals).map(key => [key, totals[key] * 1.04 / names.length])) }],
+  })) }
+  reset({ ...existing, quizData: balanceProfile }, { dietCandidate: candidate })
+  const response = await generate(req({ userId: "u1", scope: "diet" }))
+  assert.equal(response.status, 200, await response.clone().text())
+  assert.equal(state.models.length, 1)
+  assert.ok(state.data.finalResults.macrosMatch && state.data.finalResults.valuesMatch)
+  assert.equal(state.data.finalResults.actualMacros.calories, 2184)
+  assert.equal(state.data.finalResults.scientificTarget, 2100)
+  assert.deepEqual(state.data.workoutPlan, oldWorkout)
+  assert.match(state.prompts[0], /±5%/)
+})
+
+await run("reproduces the live QA target and balances a synthetic five-meal selection of identified foods", async () => {
+  // Numerical regression fixture only, not a real dietary prescription.
+  const names = getMealCountByGoal(["perder-peso", "ganhar-massa"]).names
+  const seeds = [
+    [[53, 55], [488, 100], [182, 150], [448, 180]],
+    [[129, 180], [410, 60], [561, 90]],
+    [[3, 300], [410, 100], [567, 120], [260, 15], [100, 80]],
+    [[179, 160], [7, 50], [448, 180], [557, 20]],
+    [[3, 250], [301, 80], [129, 150], [260, 15]],
+  ]
+  const plan = { meals: names.map((name, i) => ({
+    name, foods: seeds[i].map(([row, grams]) => ({ ...catalogItem(row, grams), name: `taco-${row}` })),
+  })) }
+  const target = { calories: 3111, protein: 165, carbs: 410, fats: 90 }
+  const result = balanceDietPortions(plan, names, target, balanceProfile, getMealCountByGoal(["perder-peso","ganhar-massa"]).distribution)
+  assert.equal(result.status, "balanced", JSON.stringify(result))
+  assert.equal(result.matched, 20)
+  assert.ok(validateAndCalculateDiet(result.plan, names.length, target).isValid)
+  assert.ok(result.plan.meals.every(meal => meal.foods.length <= 5))
+  assert.ok(result.plan.meals.every(meal => meal.foods.every(food => !/^taco-/.test(food.name))))
 })
