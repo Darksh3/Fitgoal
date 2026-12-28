@@ -12,6 +12,7 @@ import { Dumbbell, Calendar, Lightbulb, Target, RefreshCw, Download, AlertCircle
 import React from "react"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import styles from "../premium-pages.module.css"
+import ExerciseVideo from "@/components/exercise-video"
 
 interface Exercise {
   name: string
@@ -716,6 +717,7 @@ export default function TreinoPage() {
                                 <h4 className="font-bold text-base sm:text-lg text-[var(--fg-text)] break-words">
                                   {exercise.name}
                                 </h4>
+                                <ExerciseVideo key={exercise.name} name={exercise.name} />
                               </div>
                               <ExerciseSubstituteButton
                                 exercise={exercise}
