@@ -5,17 +5,16 @@ import * as Dialog from "@radix-ui/react-dialog"
 import { Play, X, Film, Loader2 } from "lucide-react"
 import { auth } from "@/lib/firebaseClient"
 import { exerciseMediaPaths, findExerciseMedia } from "@/lib/exercise-media"
-import { canTryVitalExercise } from "@/lib/vital-media-policy"
+import type { ZipExercise, ZipExerciseArchive } from "@/lib/local-exercise-zip"
 import styles from "./exercise-video.module.css"
 
-async function requestMedia(url: string, signal: AbortSignal, name?: string): Promise<Blob> {
+async function requestMedia(url: string, signal: AbortSignal): Promise<Blob> {
   const session = auth?.currentUser
   if (!session) throw new Error("Entre na sua conta para ver a demonstração.")
   const token = await session.getIdToken()
   const response = await fetch(url, {
-    method: name ? "POST" : "GET",
-    headers: { Authorization: `Bearer ${token}`, ...(name ? { "Content-Type": "application/json" } : {}) },
-    ...(name ? { body: JSON.stringify({ name }) } : {}),
+    method: "GET",
+    headers: { Authorization: `Bearer ${token}` },
     signal, cache: "no-store",
   })
   if (!response.ok) {
@@ -25,7 +24,7 @@ async function requestMedia(url: string, signal: AbortSignal, name?: string): Pr
   return response.blob()
 }
 
-function useMediaObjectUrl(url: string | undefined, remoteName?: string) {
+function useMediaObjectUrl(url: string | undefined) {
   const [src, setSrc] = useState<string>()
   const [error, setError] = useState<string>()
   useEffect(() => {
@@ -33,7 +32,7 @@ function useMediaObjectUrl(url: string | undefined, remoteName?: string) {
     if (!url) return
     const abort = new AbortController()
     let objectUrl: string | undefined
-    void requestMedia(url, abort.signal, remoteName).then(blob => {
+    void requestMedia(url, abort.signal).then(blob => {
       if (abort.signal.aborted) return
       objectUrl = URL.createObjectURL(blob)
       setSrc(objectUrl)
@@ -41,13 +40,13 @@ function useMediaObjectUrl(url: string | undefined, remoteName?: string) {
       if (!abort.signal.aborted) setError(e instanceof Error ? e.message : "Demonstração indisponível.")
     })
     return () => { abort.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
-  }, [url, remoteName])
+  }, [url])
   return { src, error }
 }
 
-function VideoPlayer({ video, poster, name, remote }: { video: string; poster?: string; name: string; remote?: boolean }) {
+function VideoPlayer({ video, poster, name }: { video: string; poster?: string; name: string }) {
   const ref = useRef<HTMLVideoElement>(null)
-  const { src, error } = useMediaObjectUrl(video, remote ? name : undefined)
+  const { src, error } = useMediaObjectUrl(video)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     const player = ref.current
@@ -75,7 +74,7 @@ function VideoPlayer({ video, poster, name, remote }: { video: string; poster?: 
       ref={ref}
       src={src}
       poster={poster}
-      className={`${styles.video}${remote ? " " + styles.remoteVideo : ""}`}
+      className={styles.video}
       aria-label={`Demonstração de ${name}`}
       controls
       muted
@@ -88,15 +87,45 @@ function VideoPlayer({ video, poster, name, remote }: { video: string; poster?: 
     />
   )
 }
-export default function ExerciseVideo({ name }: { name: string }) {
+function GifPlayer({ archive, entry, title }: { archive: ZipExerciseArchive; entry: ZipExercise; title: string }) {
+  const [src, setSrc] = useState<string>()
+  const [error, setError] = useState(false)
+  const [show, setShow] = useState(false)
+  useEffect(() => {
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) setShow(true)
+  }, [])
+  useEffect(() => {
+    setSrc(undefined)
+    setError(false)
+    if (!show) return
+    let active = true, url: string | undefined
+    void archive.readGif(entry).then(blob => {
+      if (!active) return
+      url = URL.createObjectURL(blob)
+      setSrc(url)
+    }).catch(() => { if (active) setError(true) })
+    return () => { active = false; if (url) URL.revokeObjectURL(url) }
+  }, [archive, entry, show])
+  return (
+    <div>
+      {error ? <div className={styles.videoFallback} role="status"><Film size={28} aria-hidden="true" /><p>GIF indisponível neste ZIP.</p></div> :
+        !show ? <div className={styles.videoFallback}><Film size={28} aria-hidden="true" /><p>Animação oculta</p></div> :
+        !src ? <div className={styles.videoFallback} role="status"><Loader2 size={25} className="animate-spin" aria-hidden="true" /><p>Abrindo GIF local…</p></div> :
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className={styles.video} src={src} alt={`Demonstração de ${title}`} onError={() => setError(true)} />}
+      <button type="button" onClick={() => setShow(v => !v)} className={styles.gifControl}>{show ? "Ocultar animação" : "Exibir animação"}</button>
+    </div>
+  )
+}
+export default function ExerciseVideo({ name, archive }: { name: string; archive?: ZipExerciseArchive | null }) {
   const [open, setOpen] = useState(false)
   const [posterFailed, setPosterFailed] = useState(false)
   const media = findExerciseMedia(name)
-  const remote = !media && process.env.NEXT_PUBLIC_VITAL_API_ENABLED === "true" && canTryVitalExercise(name)
-  const paths = media ? exerciseMediaPaths(media.id) : undefined
+  const zipEntry = archive?.find(name)
+  const paths = media && !zipEntry ? exerciseMediaPaths(media.id) : undefined
   const { src: poster } = useMediaObjectUrl(paths?.poster)
-  if (!media && !remote) return null
-  const title = media?.title ?? name
+  if (!media && !zipEntry) return null
+  const title = zipEntry ? name : media?.title ?? name
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -109,7 +138,7 @@ export default function ExerciseVideo({ name }: { name: string }) {
             )}
             <span className={styles.play}><Play size={11} fill="currentColor" aria-hidden="true" /></span>
           </span>
-          <span className={styles.triggerText}>Ver execução <span>{remote ? "Vídeo 3D · consulta" : "Vídeo 3D"}</span></span>
+          <span className={styles.triggerText}>Ver execução <span>{zipEntry ? "GIF · ZIP local" : "Vídeo 3D"}</span></span>
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>
@@ -119,12 +148,12 @@ export default function ExerciseVideo({ name }: { name: string }) {
             <div className={styles.heading}>
               <p className={styles.kicker}>Demonstração do exercício</p>
               <Dialog.Title className={styles.title}>{title}</Dialog.Title>
-              <Dialog.Description className={styles.equipment}>{media?.equipment ?? "Demonstração do catálogo · 180p"}</Dialog.Description>
+              <Dialog.Description className={styles.equipment}>{zipEntry ? `Catálogo ZIP · ${zipEntry.name} (#${zipEntry.id})` : media?.equipment}</Dialog.Description>
             </div>
             <Dialog.Close className={styles.close} aria-label="Fechar demonstração"><X size={20} /></Dialog.Close>
           </header>
           <div className={styles.stage}>
-            {open && <VideoPlayer key={media?.id ?? name} video={paths?.video ?? "/api/exercise-media"} poster={poster} name={remote ? name : title} remote={remote} />}
+            {open && (zipEntry && archive ? <GifPlayer key={zipEntry.id} archive={archive} entry={zipEntry} title={title} /> : paths ? <VideoPlayer key={media?.id ?? name} video={paths.video} poster={poster} name={title} /> : null)}
           </div>
           <p className={styles.note}>Demonstração ilustrativa. Siga as séries, repetições e orientações da sua ficha.</p>
           <Dialog.Close asChild><button type="button" className={styles.done}>Voltar ao treino</button></Dialog.Close>

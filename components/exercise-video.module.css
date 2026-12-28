@@ -48,3 +48,21 @@
 @media (prefers-reduced-motion: reduce) { .trigger { transition: none; } }
 /* Keep the low-resolution free-plan animation sharp enough rather than expanding to desktop width. */
 .remoteVideo { max-width: 340px; margin-inline: auto; }
+.localLibrary {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 24px;
+  background: var(--fg-surface); border: 1px solid var(--fg-border); border-radius: 16px; padding: 16px;
+}
+.localLibraryIcon { flex-shrink: 0; color: var(--fg-accent); padding: 12px; border-radius: 12px; background: var(--fg-soft); }
+.localLibraryDetails { flex: 1 1 230px; min-width: 0; }
+.localLibraryDetails h2 { font-size: 14px; font-weight: 700; color: var(--fg-text); margin: 0 0 5px; }
+.localLibraryDetails p { font-size: 12px; line-height: 1.45; color: var(--fg-muted); margin: 3px 0; }
+.localLibraryDetails .localLibraryError { color: #d97706; font-weight: 600; }
+.localLibraryActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.localLibraryButton, .localLibraryRemove {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; border-radius: 10px; padding: 10px 13px;
+  font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.localLibraryButton { color: #172307; background: #b5f23d; }
+.localLibraryRemove { color: var(--fg-text); border: 1px solid var(--fg-border); }
+.localLibraryButton:disabled, .localLibraryRemove:disabled { opacity: 0.6; cursor: not-allowed; }
+.gifControl { display: block; width: 100%; padding: 10px; color: #586774; background: #e8ebed; font-size: 12px; font-weight: 600; cursor: pointer; }

@@ -13,6 +13,8 @@ import React from "react"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import styles from "../premium-pages.module.css"
 import ExerciseVideo from "@/components/exercise-video"
+import { LocalExerciseLibrary } from "@/components/local-exercise-library"
+import type { ZipExerciseArchive } from "@/lib/local-exercise-zip"
 
 interface Exercise {
   name: string
@@ -146,6 +148,8 @@ export default function TreinoPage() {
   const [actualTrainingFrequency, setActualTrainingFrequency] = useState<string>("")
   const [isRegenerating, setIsRegenerating] = useState(false)
   const router = useRouter()
+  const [zipArchive, setZipArchive] = useState<ZipExerciseArchive | null>(null)
+  useEffect(() => { setZipArchive(null) }, [user?.uid])
 
   // Helper para obter trainingDaysPerWeek com fallback seguro
   const getTrainingDaysPerWeek = (quizData: any): number => {
@@ -619,6 +623,8 @@ export default function TreinoPage() {
             </div>
           </header>
 
+          <LocalExerciseLibrary key={user.uid} archive={zipArchive} onChange={setZipArchive} exerciseNames={[...new Set(workoutPlan.days.flatMap(day => (day.exercises ?? []).map(exercise => exercise.name)))]} />
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
             <section className={`${styles.card} p-5 sm:p-6`} aria-label="Programação semanal">
               <div className="flex items-center gap-4">
@@ -717,7 +723,7 @@ export default function TreinoPage() {
                                 <h4 className="font-bold text-base sm:text-lg text-[var(--fg-text)] break-words">
                                   {exercise.name}
                                 </h4>
-                                <ExerciseVideo key={exercise.name} name={exercise.name} />
+                                <ExerciseVideo key={exercise.name} name={exercise.name} archive={zipArchive} />
                               </div>
                               <ExerciseSubstituteButton
                                 exercise={exercise}
