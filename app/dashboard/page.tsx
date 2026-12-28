@@ -1,34 +1,33 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { onAuthStateChanged, signOut } from "firebase/auth"
 import { auth, db } from "@/lib/firebaseClient"
 import { doc, getDoc, updateDoc } from "firebase/firestore"
-import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ThemeToggle } from "@/components/theme-toggle"
-import { X } from "lucide-react"
 import FloatingChat from "@/components/floating-chat"
-import { formattedNutrition, nutritionNumber, planNutrition, readUserCache, writeUserCache, type ManualDietAdjustments } from "@/lib/client-plan-view"
+import { nutritionNumber, planNutrition, readUserCache, writeUserCache, type ManualDietAdjustments } from "@/lib/client-plan-view"
 import {
-  User,
-  TrendingUp,
-  Database,
-  Phone,
-  CreditCard,
-  LogOut,
-  MessageCircle,
-  Utensils,
-  Dumbbell,
-  BarChart3,
-  Menu,
-  Lock,
-  LockOpen,
-  Gift,
-  Lightbulb,
-    Target,
+  User, TrendingUp, Database, Phone, CreditCard, LogOut, MessageCircle, Utensils,
+  Dumbbell, Menu, Lock, LockOpen, Gift, Lightbulb, Target, X, ArrowRight,
+  ArrowUpRight, ChevronRight, CalendarDays, Clock3, Scale, LayoutDashboard, Camera,
 } from "lucide-react"
+import styles from "./premium-dashboard.module.css"
+
+const formatNumber = (value: number, decimals = 1) => new Intl.NumberFormat("pt-BR", { maximumFractionDigits: decimals }).format(value)
+function readWeight(value: unknown): number | null {
+  const parsed = nutritionNumber(typeof value === "string" ? value.replace(/\s*kg\s*$/i, "") : value)
+  return parsed !== null && parsed > 0 ? parsed : null
+}
+function workoutTimeLabel(value: unknown): string {
+  const key = typeof value === "string" ? value.trim().toLowerCase() : ""
+  const labels: Record<string, string> = {
+    "15-30": "15–30 min", "30-45": "30–45 min", "45-60": "45–60 min", "60+": "Mais de 60 min",
+    "30min": "30 min", "45min": "45 min", "1h": "1 hora", "mais-1h": "Mais de 60 min",
+  }
+  return key ? labels[key] || String(value) : "Não informado"
+}
 
 interface QuizData {
   gender: string
@@ -83,6 +82,9 @@ export default function DashboardPage() {
   const [currentTime, setCurrentTime] = useState("")
   const [isDemoMode, setIsDemoMode] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const drawerRef = useRef<HTMLDialogElement>(null)
+  const menuRef = useRef<HTMLButtonElement>(null)
+  const [weightEditBounds, setWeightEditBounds] = useState<{ min: number; max: number } | null>(null)
   const [initialWeight, setInitialWeight] = useState<number | null>(null)
   const [currentWeightSlider, setCurrentWeightSlider] = useState<number | null>(null)
   const [isWeightSliderLocked, setIsWeightSliderLocked] = useState(true)
@@ -102,8 +104,28 @@ export default function DashboardPage() {
     carbs: 0,
     fats: 0,
   })
-  const [photoProgressBonus, setPhotoProgressBonus] = useState(0)
   const [initialHeight, setInitialHeight] = useState<number>(0) // Declared variable for initialHeight
+
+  useEffect(() => {
+    const drawer = drawerRef.current
+    if (!drawer) return
+    if (sidebarOpen && !drawer.open) drawer.showModal()
+    else if (!sidebarOpen && drawer.open) drawer.close()
+  }, [sidebarOpen, loading, subscriptionExpired])
+
+  useEffect(() => {
+    if (!sidebarOpen) return
+    const desktop = window.matchMedia("(min-width: 1024px)")
+    const closeOnDesktop = () => { if (desktop.matches) setSidebarOpen(false) }
+    closeOnDesktop()
+    desktop.addEventListener("change", closeOnDesktop)
+    const old = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+    return () => {
+      desktop.removeEventListener("change", closeOnDesktop)
+      document.body.style.overflow = old
+    }
+  }, [sidebarOpen])
 
   useEffect(() => {
     const demoMode = localStorage.getItem("demoMode")
@@ -132,10 +154,10 @@ export default function DashboardPage() {
       setInitialWeight(null)
       setCurrentWeightSlider(null)
       setWeightDirty(false)
-      setPhotoProgressBonus(0)
+      setWeightEditBounds(null)
+      setIsWeightSliderLocked(true)
       if (user) {
         loadProgressData(user.uid)
-        await loadPhotoProgressBonus(user.uid)
         await loadQuizDataAndGeneratePlans(user)
         if (auth.currentUser?.uid === user.uid) setLoading(false)
       } else {
@@ -167,17 +189,17 @@ export default function DashboardPage() {
     if (!quizData) return
 
     // currentWeight é o peso atual do quizz (pode mudar)
-    const currentW = Number.parseFloat(quizData.currentWeight || "0") || 70
+    const currentW = readWeight(quizData.currentWeight)
 
     // initialWeight é o peso inicial fixo (de quando o quiz foi feito)
     // Se não existir, usar currentWeight como fallback (primeira vez)
-    const initialW = Number.parseFloat((quizData as any).initialWeight || "0") || 70
+    const initialW = readWeight(quizData.initialWeight)
 
-    if (initialWeight === null && initialW > 0) {
+    if (initialWeight === null && initialW !== null) {
       setInitialWeight(initialW)
     }
 
-    if (!weightDirty && currentWeightSlider === null && currentW > 0) {
+    if (!weightDirty && currentWeightSlider === null && currentW !== null) {
       setCurrentWeightSlider(currentW)
     }
 
@@ -360,19 +382,6 @@ export default function DashboardPage() {
     window.dispatchEvent(new Event("openFloatingChat"))
   }
 
-  const getDisplayTotals = () => {
-    const totals = formattedNutrition(planNutrition(dietPlan, manualAdjustments))
-    const target = scientificTarget ?? nutritionNumber(quizData?.calorieGoal)
-    return { ...totals, goal: target === null ? "Dados não disponíveis" : `${target} kcal` }
-  }
-
-  const getModelImage = () => {
-    if (quizData?.gender === "mulher") {
-      return "/placeholder.svg?height=400&width=300"
-    }
-    return "/placeholder.svg?height=400&width=300"
-  }
-
   const getUserName = () => {
     if (quizData?.name && quizData.name.trim() !== "") {
       return quizData.name.charAt(0).toUpperCase() + quizData.name.slice(1).toLowerCase()
@@ -387,16 +396,15 @@ export default function DashboardPage() {
   }
 
   const getMainGoal = () => {
-    if (!quizData?.goal || quizData.goal.length === 0) return "Melhorar forma física"
-
-    const goalMap: { [key: string]: string } = {
-      "perder-peso": "Perder peso e queimar gordura",
-      "ganhar-massa": "Ganhar massa muscular",
-      "melhorar-saude": "Melhorar saúde e bem-estar",
-      "aumentar-resistencia": "Aumentar resistência física",
+    const raw: unknown = quizData?.goal
+    const goals = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(",").map(goal => goal.trim()) : []
+    if (goals.includes("perder-peso") && goals.includes("ganhar-massa")) return "Recomposição corporal"
+    const labels: Record<string, string> = {
+      "perder-peso": "Perder peso", "ganhar-massa": "Ganhar massa muscular",
+      "melhorar-saude": "Saúde e bem-estar", "aumentar-resistencia": "Aumentar resistência física",
     }
-
-    return goalMap[quizData.goal[0]] || quizData.goal[0]
+    const first = goals[0]
+    return typeof first === "string" && first ? labels[first] || first : "Objetivo não informado"
   }
 
   const handleWeightChange = async (newWeight: number) => {
@@ -431,55 +439,6 @@ export default function DashboardPage() {
     }
   }
 
-  const loadPhotoProgressBonus = async (userId: string) => {
-    if (!db) return
-
-    try {
-      const userDoc = await getDoc(doc(db, "users", userId))
-      if (userDoc.exists() && auth.currentUser?.uid === userId) {
-        const data = userDoc.data()
-        const photoCount = data.photoProgressCount || 0
-        setPhotoProgressBonus(photoCount * 5) // 5% por foto
-      }
-    } catch (error) {
-      console.error("[v0] Erro ao carregar bônus de fotos:", error)
-    }
-  }
-
-  const calculateOverallProgress = () => {
-    if (!quizData?.currentWeight || !quizData?.targetWeight) {
-      return photoProgressBonus
-    }
-
-    const startW =
-      (initialWeight ?? Number.parseFloat(quizData.currentWeight || "70")) || 70
-
-    const currentW =
-      (currentWeightSlider ?? Number.parseFloat(quizData.currentWeight || "70")) || 70
-
-    const targetW = Number.parseFloat(quizData.targetWeight || "70") || 70
-
-    if (
-      (startW > targetW && currentW <= targetW) ||
-      (startW < targetW && currentW >= targetW)
-    ) {
-      return 100
-    }
-
-    const totalWeightToChange = Math.abs(targetW - startW)
-    const weightChanged = Math.abs(currentW - startW)
-    const weightProgress = (weightChanged / totalWeightToChange) * 100
-    return Math.round(Math.min(100, weightProgress + photoProgressBonus))
-  }
-
-  useEffect(() => {
-    const newProgress = calculateOverallProgress()
-    setProgressData((prev) => ({
-      ...prev,
-      overallProgress: newProgress,
-    }))
-  }, [currentWeightSlider, photoProgressBonus, quizData])
-
   useEffect(() => {
     const target = scientificTarget ?? nutritionNumber(quizData?.calorieGoal)
     const totals = planNutrition(dietPlan, manualAdjustments)
@@ -492,571 +451,201 @@ export default function DashboardPage() {
     }))
   }, [dietPlan, quizData, scientificTarget, manualAdjustments])
 
-  // Tela de bloqueio para assinatura expirada
   if (subscriptionExpired) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-red-900 to-red-800 flex items-center justify-center p-4">
-        <Card className="w-full max-w-md bg-white shadow-2xl">
-          <CardContent className="pt-8 pb-8 text-center space-y-6">
-            <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto">
-              <X className="w-8 h-8 text-red-600" />
-            </div>
-
-            <div className="space-y-2">
-              <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Assinatura Expirada</h2>
-              <p className="text-gray-600 text-sm">
-                {subscriptionExpiresAt && `Expirou em ${subscriptionExpiresAt.toLocaleDateString("pt-BR")}`}
-              </p>
-            </div>
-
-            <p className="text-gray-700">Sua assinatura expirou. Para continuar acessando seu plano personalizado, você precisará renovar sua assinatura.</p>
-
-            <div className="pt-4 space-y-3 border-t">
-              <Button
-                onClick={() => router.push("/pricing")}
-                className="w-full bg-lime-600 hover:bg-lime-700 text-white font-semibold py-2"
-              >
-                Renovar Assinatura
-              </Button>
-              <Button
-                variant="outline"
-                onClick={async () => {
-                  await signOut(auth)
-                  router.push("/")
-                }}
-                className="w-full"
-              >
-                Sair
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+      <div className={styles.shell}>
+        <div className={styles.stateScreen}>
+          <section className={styles.stateCard}>
+            <Lock size={30} aria-hidden="true" />
+            <h1>Assinatura expirada</h1>
+            {subscriptionExpiresAt && <p>Expirou em {subscriptionExpiresAt.toLocaleDateString("pt-BR")}</p>}
+            <p>Renove sua assinatura para continuar acessando seu plano personalizado.</p>
+            <button type="button" className={styles.primaryButton} onClick={() => router.push("/pricing")}>Renovar assinatura <ArrowRight size={18} /></button>
+            <button type="button" className={styles.secondaryButton} onClick={async () => { await signOut(auth); router.push("/") }}>Sair</button>
+          </section>
+        </div>
       </div>
     )
   }
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-white flex items-center justify-center">
-        <div className="text-center">
-          <div className="w-16 h-16 border-4 border-lime-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-          <p>Carregando seu dashboard...</p>
+      <div className={styles.shell}>
+        <div className={styles.stateScreen} role="status">
+          <span className={styles.spinner} aria-hidden="true" />
+          <p>Carregando seu dashboard…</p>
         </div>
       </div>
     )
   }
 
+  const displayName = getUserName()
+  const firstName = displayName.trim().split(/\s+/)[0] || "Usuário"
+  const objective = getMainGoal()
+  const totals = planNutrition(dietPlan, manualAdjustments)
+  const target = scientificTarget ?? nutritionNumber(quizData?.calorieGoal)
+  const ratio = totals.calories !== null && target !== null && target > 0 ? totals.calories / target : null
+  const days = nutritionNumber(quizData?.trainingDaysPerWeek)
+  const frequency = days !== null && Number.isInteger(days) && days >= 1 && days <= 7 ? `${days} ${days === 1 ? "dia" : "dias"}/semana` : "Não informada"
+  const startWeight = readWeight(quizData?.initialWeight)
+  const loggedWeight = readWeight(quizData?.currentWeight)
+  const currentWeight = weightDirty ? readWeight(currentWeightSlider) ?? loggedWeight : loggedWeight
+  const goalWeight = readWeight(quizData?.targetWeight)
+  const known = [startWeight, currentWeight, goalWeight].filter((value): value is number => value !== null)
+  const weightMin = weightEditBounds?.min ?? (known.length ? Math.floor(Math.min(...known) * 7) / 10 : 0)
+  const weightMax = weightEditBounds?.max ?? (known.length ? Math.ceil(Math.max(...known) * 13) / 10 : 0)
+  const weightProgress = startWeight !== null && goalWeight !== null && currentWeight !== null && goalWeight !== startWeight
+    ? Math.max(0, Math.min(100, (currentWeight - startWeight) / (goalWeight - startWeight) * 100)) : null
+  const weightDifference = startWeight !== null && currentWeight !== null ? currentWeight - startWeight : null
+  const weightLabel = (value: number | null) => value === null ? "—" : `${formatNumber(value)} kg`
+
+  const goTo = (path: string) => { setSidebarOpen(false); router.push(path) }
+  const primaryNav = [
+    { icon: LayoutDashboard, label: "Visão geral", path: "/dashboard" },
+    { icon: Dumbbell, label: "Treino", path: "/dashboard/treino" },
+    { icon: Utensils, label: "Dieta", path: "/dashboard/dieta" },
+    { icon: Camera, label: "Análise corporal", path: "/dashboard/analise-corporal" },
+    { icon: TrendingUp, label: "Progresso", path: "/dashboard/progresso" },
+  ]
+  const secondaryNav = [
+    { icon: MessageCircle, label: "Chat com IA", action: handleOpenChat },
+    { icon: Lightbulb, label: "Recomendações", action: () => goTo("/dashboard/recomendacoes") },
+    { icon: Gift, label: "Complementos", action: () => goTo("/dashboard/complementos") },
+    { icon: Database, label: "Meus dados", action: () => goTo("/dashboard/dados") },
+    { icon: CreditCard, label: "Assinaturas", action: () => goTo("/dashboard/assinatura") },
+    { icon: Phone, label: "Entre em contato", action: () => { setSidebarOpen(false); window.open("https://wa.me/5511999999999?text=Olá! Preciso de ajuda com meu plano fitness.", "_blank", "noopener,noreferrer") } },
+  ]
+  const navContents = (mobile: boolean) => (
+    <>
+      <div className={styles.brand}>
+        <button type="button" onClick={() => goTo("/dashboard")} aria-label="FitGoal — visão geral">
+          <img src="/images/fitgoal-logo-black.webp" alt="FitGoal" className={styles.logoLight} />
+          <img src="/images/fitgoal-logo.webp" alt="FitGoal" className={styles.logoDark} />
+        </button>
+        {mobile && <button className={styles.iconButton} type="button" aria-label="Fechar navegação" onClick={() => setSidebarOpen(false)}><X size={21} aria-hidden="true" /></button>}
+      </div>
+      <nav className={styles.nav} aria-label={mobile ? "Menu móvel" : "Menu principal"}>
+        {primaryNav.map(({ icon: Icon, label, path }) => (
+          <button key={path} type="button" className={`${styles.navItem} ${path === "/dashboard" ? styles.navActive : ""}`} aria-current={path === "/dashboard" ? "page" : undefined} onClick={() => goTo(path)}><Icon size={19} aria-hidden="true" /><span>{label}</span></button>
+        ))}
+        <hr />
+        {secondaryNav.map(({ icon: Icon, label, action }) => (
+          <button key={label} type="button" className={styles.navItem} onClick={action}><Icon size={19} aria-hidden="true" /><span>{label}</span></button>
+        ))}
+      </nav>
+      <div className={styles.navFooter}>
+        <div><span>Tema</span><ThemeToggle /></div>
+        <button type="button" className={styles.navItem} onClick={() => { setSidebarOpen(false); handleSignOut() }}><LogOut size={19} aria-hidden="true" /><span>{isDemoMode ? "Sair do demo" : "Sair"}</span></button>
+      </div>
+    </>
+  )
+  const macros = [
+    { label: "Proteínas", value: totals.protein },
+    { label: "Carboidratos", value: totals.carbs },
+    { label: "Gorduras", value: totals.fats },
+  ]
+
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-white flex">
-      {sidebarOpen && (
-        <div className="fixed left-0 top-0 h-full w-64 bg-white dark:bg-gray-800 shadow-lg flex-col z-50 flex">
-          <div className="p-6">
-            <div className="flex items-center justify-between mb-8">
-              <div className="flex items-center space-x-3">
-                <img
-                  src="/images/fitgoal-logo-black.webp"
-                  alt="FitGoal Logo"
-                  className="h-12 w-auto dark:hidden"
-                  onError={(e) => {
-                    e.currentTarget.style.display = "none"
-                  }}
-                />
-                <img
-                  src="/images/fitgoal-logo.webp"
-                  alt="FitGoal Logo"
-                  className="h-12 w-auto hidden dark:block"
-                  onError={(e) => {
-                    e.currentTarget.style.display = "none"
-                  }}
-                />
-                {isDemoMode && (
-                  <span className="text-xs bg-orange-100 text-orange-600 px-2 py-1 rounded-full">DEMO</span>
+    <div className={styles.shell}>
+      <aside className={styles.sidebar}>{navContents(false)}</aside>
+      <dialog className={styles.drawer} ref={drawerRef} aria-label="Navegação FitGoal" onCancel={() => setSidebarOpen(false)} onClose={() => { setSidebarOpen(false); menuRef.current?.focus() }} onClick={event => {
+        const rect = event.currentTarget.getBoundingClientRect()
+        if (event.target === event.currentTarget && (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom)) setSidebarOpen(false)
+      }}>{navContents(true)}</dialog>
+      <main className={styles.main}>
+        <header className={styles.topbar}>
+          <div>
+            <button ref={menuRef} type="button" className={`${styles.iconButton} ${styles.mobileMenu}`} aria-label="Abrir navegação" aria-expanded={sidebarOpen} aria-haspopup="dialog" onClick={() => setSidebarOpen(true)}><Menu size={21} aria-hidden="true" /></button>
+            <span>Visão geral</span>
+          </div>
+          <div>
+            {isDemoMode && <small>Demonstração</small>}
+            <button type="button" className={styles.profileButton} aria-label="Abrir meus dados" onClick={() => goTo("/dashboard/dados")}>
+              <span className={styles.avatar} aria-hidden="true">{firstName.charAt(0).toUpperCase()}</span>
+              <span className={styles.profileName}>{displayName}</span><ChevronRight size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+        <div className={styles.content}>
+          <section className={styles.hero} aria-labelledby="greeting">
+            <div className={styles.heroContent}>
+              <h1 id="greeting">{currentTime || "Olá"},<br /> {firstName}.</h1>
+              {objective !== "Objetivo não informado" && <p><Target size={18} aria-hidden="true" /> {objective}</p>}
+              <div className={styles.heroActions}><button type="button" className={styles.primaryButton} onClick={() => goTo("/dashboard/treino")}>Meu treino <ArrowRight size={18} aria-hidden="true" /></button></div>
+            </div>
+          </section>
+
+          <div className={styles.planGrid}>
+            <section className={styles.card} aria-labelledby="nutrition-title">
+              <div className={styles.cardHeader}>
+                <div className={styles.cardTitle}><span className={styles.cardIcon}><Utensils size={21} aria-hidden="true" /></span><h2 id="nutrition-title">Nutrição</h2></div>
+                <button type="button" className={styles.cardLink} onClick={() => goTo("/dashboard/dieta")}>Ver dieta <ArrowUpRight size={16} aria-hidden="true" /></button>
+              </div>
+              <div className={styles.calorieLine}>
+                <div>
+                  <p className={styles.metricLabel}>Calorias do plano</p>
+                  <p className={styles.metricValue}>{totals.calories === null ? "—" : <>{formatNumber(totals.calories)} <span>kcal</span></>}</p>
+                  <p className={styles.metricCaption}>Meta registrada: {target === null ? "não informada" : `${formatNumber(target)} kcal`}</p>
+                </div>
+                {ratio !== null && (
+                  <div className={styles.calorieRing} style={{ background: `conic-gradient(var(--fg-accent) ${Math.max(0, Math.min(100, ratio * 100))}%, var(--fg-track) 0%)` }} role="img" aria-label={`Calorias do plano equivalem a ${formatNumber(ratio * 100)}% da meta registrada`}>
+                    <div><strong>{formatNumber(ratio * 100, 0)}%</strong><span>da meta</span></div>
+                  </div>
                 )}
               </div>
-              <button
-                onClick={() => setSidebarOpen(false)}
-                className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg"
-              >
-                <X className="h-5 w-5 text-gray-600 dark:text-gray-400" />
-              </button>
-            </div>
-
-            <nav className="space-y-2">
-              <button
-                onClick={() => {
-                  setSidebarOpen(false)
-                  router.push("/dashboard/analise-corporal")
-                }}
-                className="flex items-center space-x-3 px-4 py-3 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors w-full text-left"
-              >
-                <User className="h-5 w-5" />
-                <span>Análise Corporal</span>
-              </button>
-              <button
-                onClick={() => {
-                  setSidebarOpen(false)
-                  router.push("/dashboard/progresso")
-                }}
-                className="flex items-center space-x-3 px-4 py-3 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors w-full text-left"
-              >
-                <TrendingUp className="h-5 w-5" />
-                <span>Progresso</span>
-              </button>
-              <button
-                onClick={() => {
-                  setSidebarOpen(false)
-                  router.push("/dashboard/dados")
-                }}
-                className="flex items-center space-x-3 px-4 py-3 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors w-full text-left"
-              >
-                <Database className="h-5 w-5" />
-                <span>Dados</span>
-              </button>
-              <button
-                onClick={() => {
-                  setSidebarOpen(false)
-                  handleOpenChat()
-                }}
-                className="flex items-center space-x-3 px-4 py-3 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors w-full text-left"
-              >
-                <MessageCircle className="h-5 w-5" />
-                <span>Chat com IA</span>
-              </button>
-              <button
-                onClick={() => {
-                  setSidebarOpen(false)
-                  window.open("https://wa.me/5511999999999?text=Olá! Preciso de ajuda com meu plano fitness.", "_blank")
-                }}
-                className="flex items-center space-x-3 px-4 py-3 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors w-full text-left"
-              >
-                <Phone className="h-5 w-5" />
-                <span>Entre em contato</span>
-              </button>
-              <button
-                onClick={() => {
-                  setSidebarOpen(false)
-                  router.push("/dashboard/assinatura")
-                }}
-                className="flex items-center space-x-3 px-4 py-3 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors w-full text-left"
-              >
-                <CreditCard className="h-5 w-5" />
-                <span>Assinaturas</span>
-              </button>
-              <button
-                onClick={() => {
-                  setSidebarOpen(false)
-                  router.push("/dashboard/complementos")
-                }}
-                className="flex items-center space-x-3 px-4 py-3 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors w-full text-left"
-              >
-                <Gift className="h-5 w-5" />
-                <span>Complementos</span>
-              </button>
-              <button
-                onClick={() => {
-                  setSidebarOpen(false)
-                  router.push("/dashboard/recomendacoes")
-                }}
-                className="flex items-center space-x-3 px-4 py-3 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors w-full text-left"
-              >
-                <Lightbulb className="h-5 w-5" />
-                <span>Recomendações</span>
-              </button>
-            </nav>
-
-            <div className="mt-8 pt-8 border-t border-gray-200 dark:border-gray-700 space-y-2">
-              <div className="flex items-center justify-between px-4 py-3">
-                <span className="text-sm text-gray-500 dark:text-gray-400">Tema</span>
-                <ThemeToggle />
+              <div className={styles.macroGrid}>
+                {macros.map(({label,value}) => <div key={label} className={styles.macroItem}><span className={styles.macroLabel}>{label}</span><strong>{value === null ? "—" : <>{formatNumber(value)} <small>g</small></>}</strong></div>)}
               </div>
-              <Button
-                onClick={() => {
-                  setSidebarOpen(false)
-                  handleSignOut()
-                }}
-                variant="ghost"
-                className="w-full justify-start text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-              >
-                <LogOut className="h-5 w-5 mr-3" />
-                {isDemoMode ? "Sair do Demo" : "Sair"}
-              </Button>
-            </div>
+              {!dietPlan && <p className={styles.emptyNote}>Plano alimentar ainda não disponível.</p>}
+            </section>
+
+            <section className={styles.card} aria-labelledby="training-title">
+              <div className={styles.cardHeader}>
+                <div className={styles.cardTitle}><span className={styles.cardIcon}><Dumbbell size={21} aria-hidden="true" /></span><h2 id="training-title">Treino</h2></div>
+              </div>
+              <div className={styles.trainingData}>
+                <div className={styles.trainingRow}><CalendarDays size={20} aria-hidden="true" /><div><p className={styles.metricLabel}>Frequência escolhida</p><strong>{frequency}</strong></div></div>
+                <div className={styles.trainingRow}><Clock3 size={20} aria-hidden="true" /><div><p className={styles.metricLabel}>Tempo disponível</p><strong>{workoutTimeLabel(quizData?.workoutTime)}</strong></div></div>
+                {progressData.completedWorkouts > 0 && <div className={styles.trainingRow}><Dumbbell size={20} aria-hidden="true" /><div><p className={styles.metricLabel}>Treinos registrados</p><strong>{formatNumber(progressData.completedWorkouts, 0)}</strong></div></div>}
+              </div>
+              <button className={styles.cardLink} type="button" onClick={() => goTo("/dashboard/treino")}>Ver ficha de treino <ArrowUpRight size={16} aria-hidden="true" /></button>
+            </section>
+          </div>
+          <div className={styles.detailGrid}>
+            <section className={styles.card} aria-labelledby="weight-title">
+              <div className={styles.cardHeader}>
+                <div className={styles.cardTitle}><span className={styles.cardIcon}><Scale size={21} aria-hidden="true" /></span><h2 id="weight-title">Seu peso</h2></div>
+                {currentWeight !== null && <button className={styles.weightEdit} type="button" aria-pressed={!isWeightSliderLocked} onClick={() => { setWeightEditBounds(isWeightSliderLocked ? { min: weightMin, max: weightMax } : null); setIsWeightSliderLocked(!isWeightSliderLocked) }}>{isWeightSliderLocked ? <Lock size={15} aria-hidden="true" /> : <LockOpen size={15} aria-hidden="true" />}{isWeightSliderLocked ? "Editar peso" : "Concluir"}</button>}
+              </div>
+              <p className={styles.metricLabel}>Peso atual</p>
+              <p className={styles.metricValue}>{currentWeight === null ? "—" : <>{formatNumber(currentWeight)} <span>kg</span></>}</p>
+              {weightDifference !== null && <p className={styles.metricCaption}>{weightDifference > 0 ? "+" : weightDifference < 0 ? "−" : ""}{formatNumber(Math.abs(weightDifference))} kg desde o início</p>}
+              {currentWeight !== null && !isWeightSliderLocked && weightMax > weightMin && (
+                <div>
+                  <label htmlFor="current-weight-control">Ajustar peso (kg)</label>
+                  <input id="current-weight-control" className={styles.weightSlider} type="range" min={weightMin} max={weightMax} step="0.1" value={currentWeight} aria-valuetext={weightLabel(currentWeight)} onChange={e => { if (!isWeightSliderLocked) handleWeightChange(Number.parseFloat(e.target.value)) }} />
+                  <p className={styles.metricCaption} role="status">{isSaving ? "Salvando…" : isDemoMode ? "Ajuste apenas na demonstração" : "Ajuste o controle para atualizar seu peso"}</p>
+                </div>
+              )}
+              {weightProgress !== null && <div className={styles.weightTrack} aria-hidden="true"><div style={{width: `${weightProgress}%`}} /></div>}
+              <div className={styles.weightEndpoints}><div><span>Peso inicial</span><strong>{weightLabel(startWeight)}</strong></div><div><span>Peso da meta</span><strong>{weightLabel(goalWeight)}</strong></div></div>
+              {currentWeight === null && <p className={styles.emptyNote}>Registre seu peso em <button type="button" className={styles.cardLink} onClick={() => goTo("/dashboard/dados")}>Meus dados</button>.</p>}
+              {isSaving && isWeightSliderLocked && <p role="status" className={styles.metricCaption}>Salvando…</p>}
+            </section>
+            <section className={styles.card} aria-labelledby="goal-title">
+              <div className={styles.cardHeader}><div className={styles.cardTitle}><span className={styles.cardIcon}><Target size={21} aria-hidden="true" /></span><h2 id="goal-title">Meu objetivo</h2></div></div>
+              <p className={styles.metricValue}>{objective}</p>
+              {quizData?.timeToGoal && <p className={styles.metricCaption}>Meta até {quizData.timeToGoal}</p>}
+              <button className={styles.cardLink} type="button" onClick={() => goTo("/dashboard/dados")}>Revisar objetivo <ArrowUpRight size={16} aria-hidden="true" /></button>
+              <button className={styles.cardLink} type="button" onClick={() => goTo("/dashboard/progresso")}>Histórico de evolução <ArrowUpRight size={16} aria-hidden="true" /></button>
+            </section>
+          </div>
+          <div className={styles.quickGrid}>
+            <button type="button" className={styles.quickAction} onClick={() => goTo("/dashboard/analise-corporal")}><span className={styles.quickIcon}><Camera size={23} aria-hidden="true" /></span><span><strong>Análise corporal</strong><small>Avalie sua evolução por fotos</small></span><ArrowUpRight size={19} aria-hidden="true" /></button>
+            <button type="button" className={styles.quickAction} onClick={handleOpenChat}><span className={styles.quickIcon}><MessageCircle size={23} aria-hidden="true" /></span><span><strong>Chat com IA</strong><small>Tire dúvidas sobre o plano</small></span><ArrowUpRight size={19} aria-hidden="true" /></button>
           </div>
         </div>
-      )}
-
-      <div className="flex-1 p-6 lg:p-8 bg-gray-50 dark:bg-gray-900 min-h-screen">
-        <div className="mb-8">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setSidebarOpen(true)}
-            className="p-2 hover:bg-gray-800 dark:hover:bg-gray-800"
-          >
-            <Menu className="h-6 w-6 text-gray-400 dark:text-gray-400" />
-          </Button>
-        </div>
-
-        <div className="max-w-4xl mx-auto">
-          <div className="flex justify-center mb-8">
-            <img src="/images/fitgoal-logo-black.webp" alt="FitGoal Logo" className="h-16 w-auto dark:hidden" />
-            <img src="/images/fitgoal-logo.webp" alt="FitGoal Logo" className="h-16 w-auto hidden dark:block" />
-          </div>
-
-          <div className="text-center mb-12">
-            <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-3">
-              {currentTime}, {getUserName()}!
-            </h1>
-            <p className="text-gray-400 text-lg">
-              {isDemoMode ? "Bem-vindo ao modo demonstração" : "Hoje, avançamos mais um nível na sua jornada fitness"}
-            </p>
-          </div>
-
-          {quizData && (
-            <div className="mb-12 bg-white dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-lg p-8 shadow-sm">
-              {/* Labels dos 3 pontos */}
-              {(() => {
-                // start é FIXO (peso inicial), current muda com o slider
-                const start = initialWeight > 0 ? initialWeight : 70
-                const current = currentWeightSlider > 0 ? currentWeightSlider : 70
-                const goal = Number.parseFloat(quizData.targetWeight) || 70
-                const isBulking = goal > start
-                const isCutting = goal < start
-                const isRegression = (isBulking && current < start) || (isCutting && current > start)
-                const metaAtingida = (isBulking && current >= goal) || (isCutting && current <= goal)
-                const diffFromStart = current - start
-                const remainingToGoal = Math.abs(goal - current)
-
-                return (
-                  <>
-                    <div className="flex items-center justify-between mb-10 relative">
-                      {/* Para CUTTING: Meta fica à esquerda, Inicial à direita */}
-                      {/* Para BULKING: Inicial fica à esquerda, Meta à direita */}
-                      {isCutting ? (
-                        <>
-                          <div className="text-center flex-1">
-                            <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">Meta</p>
-                            <p className="text-xl font-bold text-green-500 dark:text-green-400">{goal.toFixed(1)} kg</p>
-                          </div>
-                          <div className="text-center flex-1">
-                            <p className={`text-xs mb-2 font-semibold ${isRegression ? "text-red-500 dark:text-red-400" : "text-gray-500 dark:text-gray-400"}`}>
-                              Peso Atual
-                            </p>
-                            <p className={`text-3xl font-bold ${isRegression ? "text-red-500 dark:text-red-400" : "text-white"}`}>
-                              {current.toFixed(1)} kg
-                            </p>
-                          </div>
-                          <div className="text-center flex-1 relative">
-                            <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">Peso Inicial</p>
-                            <p className="text-xl font-bold text-gray-400 dark:text-gray-500">{start.toFixed(1)} kg</p>
-                            {/* Botão de cadeado */}
-                            <button
-                              onClick={() => setIsWeightSliderLocked(!isWeightSliderLocked)}
-                              className="absolute top-0 right-0 p-1.5 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
-                              title={isWeightSliderLocked ? "Clique para desbloquear" : "Clique para bloquear"}
-                            >
-                              {isWeightSliderLocked ? (
-                                <Lock className="h-5 w-5 text-gray-500 dark:text-gray-400" />
-                              ) : (
-                                <LockOpen className="h-5 w-5 text-blue-500 dark:text-blue-400" />
-                              )}
-                            </button>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="text-center flex-1">
-                            <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">Peso Inicial</p>
-                            <p className="text-xl font-bold text-gray-400 dark:text-gray-500">{start.toFixed(1)} kg</p>
-                          </div>
-                          <div className="text-center flex-1">
-                            <p className={`text-xs mb-2 font-semibold ${isRegression ? "text-red-500 dark:text-red-400" : "text-gray-500 dark:text-gray-400"}`}>
-                              Peso Atual
-                            </p>
-                            <p className={`text-3xl font-bold ${isRegression ? "text-red-500 dark:text-red-400" : "text-white"}`}>
-                              {current.toFixed(1)} kg
-                            </p>
-                          </div>
-                          <div className="text-center flex-1 relative">
-                            <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">Meta</p>
-                            <p className="text-xl font-bold text-green-500 dark:text-green-400">{goal.toFixed(1)} kg</p>
-                            {/* Botão de cadeado */}
-                            <button
-                              onClick={() => setIsWeightSliderLocked(!isWeightSliderLocked)}
-                              className="absolute top-0 right-0 p-1.5 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
-                              title={isWeightSliderLocked ? "Clique para desbloquear" : "Clique para bloquear"}
-                            >
-                              {isWeightSliderLocked ? (
-                                <Lock className="h-5 w-5 text-gray-500 dark:text-gray-400" />
-                              ) : (
-                                <LockOpen className="h-5 w-5 text-blue-500 dark:text-blue-400" />
-                              )}
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-
-                    {/* Barra de progresso com 3 segmentos */}
-                    <div className="relative mb-8">
-                      {/* Slider input com estilo customizado */}
-                      <input
-                        type="range"
-                        min={Math.min(start, goal) * 0.7}
-                        max={Math.max(start, goal) * 1.3}
-                        step="0.1"
-                        value={current}
-                        onChange={(e) => {
-                          if (!isWeightSliderLocked) {
-                            handleWeightChange(Number.parseFloat(e.target.value))
-                          }
-                        }}
-                        disabled={isWeightSliderLocked}
-                        className="w-full h-3 rounded-full appearance-none bg-transparent cursor-pointer absolute top-4 left-0"
-                        style={{
-                          zIndex: 10,
-                          WebkitAppearance: "none",
-                          opacity: isWeightSliderLocked ? 0.5 : 1,
-                          cursor: isWeightSliderLocked ? "not-allowed" : "pointer",
-                        }}
-                      />
-
-                      <style>{`
-                        input[type="range"]::-webkit-slider-thumb {
-                          -webkit-appearance: none;
-                          appearance: none;
-                          width: 0;
-                          height: 0;
-                          background: transparent;
-                          cursor: pointer;
-                          border: none;
-                        }
-                        input[type="range"]::-moz-range-thumb {
-                          width: 0;
-                          height: 0;
-                          background: transparent;
-                          cursor: pointer;
-                          border: none;
-                        }
-                        input[type="range"]::-moz-range-track {
-                          background: transparent;
-                          border: none;
-                        }
-                      `}</style>
-
-                      {/* Container da barra com marcadores */}
-                      <div className="relative pt-4">
-                        {/* Barra gradiente completa (vermelho -> azul -> verde) */}
-                        <div className="h-3 bg-gradient-to-r from-red-600 via-blue-500 to-green-500 rounded-full overflow-hidden relative shadow-lg">
-                          {/* Overlay de fundo para manter visível */}
-                        </div>
-
-                        {/* Bolinha no peso atual - posicionada corretamente */}
-                        {(() => {
-                          const minRange = Math.min(start, goal) * 0.7
-                          const maxRange = Math.max(start, goal) * 1.3
-                          const toPercent = (w: number) => ((w - minRange) / (maxRange - minRange)) * 100
-                          const currentPercent = toPercent(current)
-
-                          return (
-                            <div
-                              className="absolute w-6 h-6 bg-white rounded-full shadow-2xl border-4 border-white transition-all pointer-events-none"
-                              style={{
-                                left: `calc(${currentPercent}% - 12px)`,
-                                top: "3px",
-                                zIndex: 5,
-                              }}
-                            />
-                          )
-                        })()}
-                      </div>
-
-                      {/* Marcadores com números (peso inicial e meta) */}
-                      {(() => {
-                        const minRange = Math.min(start, goal) * 0.7
-                        const maxRange = Math.max(start, goal) * 1.3
-                        const toPercent = (w: number) => ((w - minRange) / (maxRange - minRange)) * 100
-
-                        const startPercent = toPercent(start)
-                        const goalPercent = toPercent(goal)
-
-                        return (
-                          <>
-                            {/* Marcador do peso inicial */}
-                            <div
-                              className="absolute text-xs font-semibold text-gray-400 dark:text-gray-500 -translate-x-1/2"
-                              style={{
-                                left: `${startPercent}%`,
-                                top: "52px",
-                              }}
-                            >
-                              {start.toFixed(0)}
-                            </div>
-
-                            {/* Marca tracejada abaixo dos números */}
-                            <svg className="absolute w-full h-20 top-12 left-0 pointer-events-none" style={{ zIndex: 0 }}>
-                              <line x1={`${startPercent}%`} y1="0" x2={`${startPercent}%`} y2="20" stroke="rgb(107 114 128)" strokeDasharray="3,3" strokeWidth="1" />
-                              <line x1={`${goalPercent}%`} y1="0" x2={`${goalPercent}%`} y2="20" stroke="rgb(107 114 128)" strokeDasharray="3,3" strokeWidth="1" />
-                            </svg>
-
-                            {/* Marcador da meta */}
-                            <div
-                              className="absolute text-xs font-semibold text-gray-400 dark:text-gray-500 -translate-x-1/2"
-                              style={{
-                                left: `${goalPercent}%`,
-                                top: "52px",
-                              }}
-                            >
-                              {goal.toFixed(0)}
-                            </div>
-                          </>
-                        )
-                      })()}
-                    </div>
-
-                    {/* Informações abaixo */}
-                    <div className="flex items-center justify-between text-sm mt-8 gap-4">
-                      {isCutting ? (
-                        <>
-                          <div className="text-left">
-                            <p className="text-gray-400">Faltam {remainingToGoal.toFixed(1)} kg pra meta</p>
-                            {metaAtingida && (
-                              <p className="text-green-500 font-semibold">Meta atingida!</p>
-                            )}
-                          </div>
-                          <div className="flex-1" />
-                          <div className="text-right">
-                            <p className={`font-semibold ${diffFromStart < 0 ? "text-orange-500" : "text-blue-500"}`}>
-                              {diffFromStart < 0 ? "-" : "+"}{Math.abs(diffFromStart).toFixed(1)} kg desde o início
-                            </p>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="text-left">
-                            <p className={`font-semibold ${diffFromStart < 0 ? "text-orange-500" : "text-blue-500"}`}>
-                              {diffFromStart < 0 ? "-" : "+"}{Math.abs(diffFromStart).toFixed(1)} kg desde o início
-                            </p>
-                          </div>
-                          <div className="flex-1" />
-                          <div className="text-right">
-                            <p className="text-gray-400">Faltam {remainingToGoal.toFixed(1)} kg pra meta</p>
-                            {metaAtingida && (
-                              <p className="text-green-500 font-semibold">Meta atingida!</p>
-                            )}
-                          </div>
-                        </>
-                      )}
-                    </div>
-
-                    {isSaving && <p className="text-xs text-blue-600 dark:text-blue-400 text-center mt-4">Salvando...</p>}
-                  </>
-                )
-              })()}
-            </div>
-          )}
-
-          <div className="space-y-6">
-            <Card
-              className="bg-white dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/70 transition-all shadow-sm"
-              onClick={() => router.push("/dashboard/dieta")}
-            >
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center space-x-2 text-gray-900 dark:text-white text-xl">
-                  <Utensils className="h-6 w-6 text-orange-500 dark:text-orange-400" />
-                  <span>Dieta</span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3">
-                  <p className="text-gray-700 dark:text-gray-300">
-                    Calorias registradas hoje: {progressData.caloriesConsumed} / Meta: {getDisplayTotals().goal}
-                  </p>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">
-                    Plano: {getDisplayTotals().calories} | Proteínas: {getDisplayTotals().protein} | Carboidratos: {getDisplayTotals().carbs} | Gorduras:{" "}
-                    {getDisplayTotals().fats}
-                  </p>
-                  <p className="text-blue-600 dark:text-blue-400 font-medium flex items-center">
-                    Clique para ver sua dieta completa →
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card
-              className="bg-white dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/70 transition-all shadow-sm"
-              onClick={() => router.push("/dashboard/treino")}
-            >
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center space-x-2 text-gray-900 dark:text-white text-xl">
-                  <Dumbbell className="h-6 w-6 text-blue-600 dark:text-blue-400" />
-                  <span>Treino</span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3">
-                  <div className="h-2 bg-gray-200 dark:bg-gray-700 rounded-full mb-3">
-                    <div className="h-2 bg-blue-600 dark:bg-blue-500 rounded-full w-1/2"></div>
-                  </div>
-                  <p className="text-gray-700 dark:text-gray-300">
-                    Próximo: Treino de {quizData?.experience === "iniciante" ? "Iniciante" : "Intermediário"}
-                  </p>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">
-                    Duração: {quizData?.workoutTime || "1hora"} | Foco: {getMainGoal()}
-                  </p>
-                  <p className="text-blue-600 dark:text-blue-400 font-medium flex items-center">
-                    Clique para ver seu treino completo →
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card
-              className="bg-white dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/70 transition-all shadow-sm"
-              onClick={() => router.push("/dashboard/progresso")}
-            >
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center space-x-2 text-gray-900 dark:text-white text-xl">
-                  <BarChart3 className="h-6 w-6 text-green-600 dark:text-green-400" />
-                  <span>Resumo</span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3">
-                  <p className="text-gray-700 dark:text-gray-300">Progresso geral: {progressData.overallProgress}%</p>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">
-                    {quizData?.timeToGoal ? `Meta até: ${quizData.timeToGoal}` : "Continue seguindo seu plano!"}
-                  </p>
-                  <p className="text-blue-600 dark:text-blue-400 font-medium flex items-center">
-                    Clique para ver as informações completas →
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card
-              className="bg-white dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/70 transition-all shadow-sm"
-              onClick={() => router.push("/dashboard/dados")}
-            >
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center space-x-2 text-gray-900 dark:text-white text-xl">
-                  <Target className="h-6 w-6 text-indigo-600 dark:text-indigo-400" />
-                  <span>Mudar objetivo</span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3">
-                  <p className="text-gray-700 dark:text-gray-300">Ajuste seu objetivo de treino e dieta sem perder os dados já definidos.</p>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">Atualize sua meta, peso ou foco e gere um plano novo com base no seu perfil.</p>
-                  <p className="text-blue-600 dark:text-blue-400 font-medium flex items-center">
-                    Clique para revisar e atualizar seu objetivo →
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-      </div>
+      </main>
       <FloatingChat />
     </div>
   )

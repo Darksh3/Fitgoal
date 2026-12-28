@@ -1,0 +1,25 @@
+# FitGoal — sistema visual premium (fase 1)
+
+A primeira aplicação da identidade é o dashboard. As variáveis de design e os
+estilos estão isolados em `app/dashboard/premium-dashboard.module.css`.
+O tema existente continua sendo respeitado; nenhuma regra de negócio é alterada.
+
+## Identidade
+- Fundo escuro #0B1019, superfícies #171F2D e verde-lima #B5F23D.
+- Tipografia clara, métricas em destaque, texto secundário com contraste.
+- Cartões sólidos, bordas discretas, espaçamento consistente e cantos suaves.
+- Cor reservada para ações, estados e indicadores úteis; evitar brilho excessivo.
+- Imagens decorativas subordinadas à legibilidade.
+
+## Interação
+- Menu lateral no desktop e navegação modal no mobile.
+- Ações de treino, dieta e acompanhamento visíveis e localizáveis.
+- Usar somente dados registrados; diferenciar calorias do plano de consumo
+  real, frequência definida de treino concluído e ausência de dados de zero.
+- Preservar foco visível, labels acessíveis, estados de carregamento,
+  assinatura expirada, temas e redução de movimento.
+
+## Próximas fases
+Após aprovação do dashboard, reutilizar a mesma identidade nas páginas de treino,
+dieta, evolução e análise corporal. Publicar em prévia e validar cada fluxo;
+não combinar migração visual com alterações de regras de treino e nutrição.
