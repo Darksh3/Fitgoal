@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
             .where("createdAt", ">=", dateFilterISO)
             .get()
 
-      const sessions = snapshot.docs.map((doc) => doc.data()).filter(s => legacy ? !s.flowVersion || s.flowVersion === "legacy" : s.flowVersion === PREMIUM_FLOW_VERSION)
+      const sessions = snapshot.docs.map((doc) => doc.data()).filter(s => legacy ? !s.flowVersion || s.flowVersion === "legacy" : s.flowVersion === PREMIUM_FLOW_VERSION && s.analyticsEnvironment === (process.env.VERCEL_ENV || "development"))
           const totalSessions = sessions.length
 
       // Aggregate answers by step

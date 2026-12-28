@@ -12,7 +12,9 @@ export async function GET(request: NextRequest) {
     const dateFilter = new Date()
     dateFilter.setDate(dateFilter.getDate()-daysAgo)
     const snapshot = await adminDb.collection("quiz_sessions").where("createdAt",">=",dateFilter.toISOString()).get()
-    const result = calculateOnboardingFunnel(snapshot.docs.map(doc=>doc.data()),flow)
+    const environment = process.env.VERCEL_ENV || "development"
+    const records = snapshot.docs.map(doc=>doc.data()).filter(s=>flow === "legacy" || s.analyticsEnvironment === environment)
+    const result = calculateOnboardingFunnel(records,flow)
     return NextResponse.json({...result,summary:{...result.summary,daysAgo},timestamp:new Date().toISOString()})
   } catch(error:any) {
     console.error("[QUIZ_ANALYTICS]",error?.message)

@@ -37,7 +37,7 @@ descontos não aplicados e prova social não verificada.
 
 ## Mensuração
 
-A versão premium registra as telas realmente visitadas e uma conclusão explícita
+A versão premium separa métricas de prévia e produção e registra as telas realmente visitadas e uma conclusão explícita
 depois do envio confirmado. O painel separa o histórico anterior (que marcava
 conclusão ao entrar na última tela) da nova versão, trata ramificações e telas
 agrupadas sem contabilizá-las como abandonos, e distingue sessões em andamento

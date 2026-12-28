@@ -817,7 +817,7 @@ export default function CheckoutPage() {
             {paymentMethod === "pix" && pixData && (
               <section className={styles.form} aria-live="polite">
                 {success ? (
-                  <><div className={styles.row}><CheckCircle2 size={25} aria-hidden="true" /><h2 className={styles.sectionTitle}>Pagamento confirmado</h2></><p className={styles.muted}>Estamos preparando a próxima etapa do acesso.</p></>
+                  <><div className={styles.row}><CheckCircle2 size={25} aria-hidden="true" /><h2 className={styles.sectionTitle}>Pagamento confirmado</h2></div><p className={styles.muted}>Estamos preparando a próxima etapa do acesso.</p></>
                 ) : (
                   <>
                     <div><h2 className={styles.sectionTitle}>Pix gerado</h2><p className={styles.muted}>Escaneie pelo aplicativo do seu banco ou use o código abaixo. A confirmação aparecerá aqui automaticamente.</p></div>

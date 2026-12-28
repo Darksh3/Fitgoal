@@ -53,6 +53,7 @@ export async function POST(request: NextRequest) {
       const next: Record<string, unknown> = {
         sessionId, createdAt:old.createdAt || iso, updatedAt:iso, totalSteps:30,
         flowVersion:premium?PREMIUM_FLOW_VERSION:"legacy", lastStep:step,
+        ...(premium ? { analyticsEnvironment: process.env.VERCEL_ENV || "development" } : {}),
         completed:wasCompleted || isCompleted,
         stepTimestamps:{ ...timestamps, [String(step)]: premium ? (timestamps[String(step)] ?? now) : now },
       }
