@@ -1,5 +1,12 @@
 import type { Meal, Food } from "@/types"
 
+/** O saldo pode conter macros mesmo quando as calorias restantes são zero. */
+export function hasMacroCredit(credit: Meal["macroCredit"]): credit is NonNullable<Meal["macroCredit"]> {
+  return !!credit && (["calories", "protein", "carbs", "fats"] as const).some(
+    key => Number.isFinite(credit[key]) && credit[key] > 0
+  )
+}
+
 /**
  * Extrai os macros de um alimento (objeto ou string)
  */
@@ -37,7 +44,7 @@ export function extractFoodMacros(food: Food | string) {
  * Chamado quando um alimento é removido
  */
 export function addToMacroCredit(meal: Meal, foodMacros: ReturnType<typeof extractFoodMacros>): Meal {
-  const updatedMeal = { ...meal }
+  const updatedMeal = { ...meal, ...(meal.macroCredit ? { macroCredit: { ...meal.macroCredit } } : {}) }
 
   if (!updatedMeal.macroCredit) {
     updatedMeal.macroCredit = {
@@ -110,7 +117,7 @@ export function resetMacroCredit(meal: Meal): Meal {
  * Calcula o macroCredit atual de uma refeição (para exibição)
  */
 export function getMacroCreditDisplay(macroCredit?: Meal["macroCredit"]): string {
-  if (!macroCredit || macroCredit.calories === 0) return "Nenhum crédito"
+  if (!hasMacroCredit(macroCredit)) return "Nenhum crédito"
 
   return `${Math.round(macroCredit.calories)} kcal | ${Math.round(macroCredit.protein)}g proteína | ${Math.round(macroCredit.carbs)}g carbs | ${Math.round(macroCredit.fats)}g gordura`
 }
@@ -123,7 +130,7 @@ export function transferMacroCreditToNextMeal(
   currentMeal: Meal,
   nextMeal: Meal
 ): { currentMeal: Meal; nextMeal: Meal } {
-  if (!currentMeal.macroCredit || currentMeal.macroCredit.calories === 0) {
+  if (currentMeal === nextMeal || !hasMacroCredit(currentMeal.macroCredit)) {
     console.log("[v0] No macroCredit to transfer")
     return { currentMeal, nextMeal }
   }

@@ -14,7 +14,7 @@ import { useRouter } from "next/navigation"
 import type { Meal, DietPlan } from "@/types"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import { FoodAutocomplete } from "@/components/food-autocomplete"
-import { addToMacroCredit, transferMacroCreditToNextMeal } from "@/lib/macroCreditUtils"
+import { addToMacroCredit, hasMacroCredit, transferMacroCreditToNextMeal } from "@/lib/macroCreditUtils"
 import { MacroCreditDisplay } from "@/components/macro-credit-display"
 import { validateAISuggestions } from "@/lib/foodValidation"
 import { calculateScientificCalories } from "@/lib/calorieCalculator"
@@ -627,7 +627,7 @@ export default function DietPage() {
   }
 
   const handleAddFoodToMeal = async (mealIndex: number, foodIndex: number) => {
-    if (!addFoodInput.trim() || !user || !dietPlan) {
+    if (isSubmittingFood || !addFoodInput.trim() || !user || !dietPlan) {
       console.log("[v0] Invalid state for adding food")
       return
     }
@@ -689,7 +689,6 @@ export default function DietPage() {
           text: errorData.error || `Erro na requisição: ${response.statusText}`,
           type: "error",
         })
-        setAddingFood(null)
         setIsSubmittingFood(false)
         return
       }
@@ -727,13 +726,13 @@ export default function DietPage() {
         text: "Erro ao adicionar alimento. Tente novamente.",
         type: "error",
       })
-      setAddingFood(null)
       setIsSubmittingFood(false)
     }
   }
 
   const handleIncludeRecommendedFood = async () => {
-    if (!addingFood || !recommendedFood || !dietPlan) return
+    if (!addingFood || !recommendedFood || !dietPlan || isSubmittingFood) return
+    setIsSubmittingFood(true)
 
     try {
       const mealIndex = addingFood.mealIndex
@@ -774,10 +773,22 @@ export default function DietPage() {
         text: "Erro ao incluir alimento. Tente novamente.",
         type: "error",
       })
+      setRecommendedFood(null)
+    } finally {
+      setIsSubmittingFood(false)
     }
   }
 
+  const openRecommendFood = (mealIndex: number) => {
+    if (isSubmittingFood || !dietPlan?.meals[mealIndex]) return
+    setAddFoodInput("")
+    setAddFoodMessage(null)
+    setRecommendedFood(null)
+    setAddingFood({ mealIndex, foodIndex: -1 })
+  }
+
   const handleCancelRecommendedFood = () => {
+    if (isSubmittingFood) return
     setAddingFood(null)
     setAddFoodInput("")
     setAddFoodMessage(null)
@@ -786,7 +797,7 @@ export default function DietPage() {
   }
 
   const handleTransferMacroCredit = async (mealIndex: number, targetMealIndex: number, macroCredit: any) => {
-    if (!dietPlan || !macroCredit) return
+    if (!dietPlan || !hasMacroCredit(macroCredit) || mealIndex === targetMealIndex || !dietPlan.meals[mealIndex]) return
 
     try {
       const updatedMeals = [...dietPlan.meals]
@@ -815,6 +826,7 @@ export default function DietPage() {
       await saveDietPlan(updatedDietPlan)
     } catch (error) {
       console.error("[v0] Error transferring macroCredit:", error)
+      setError("Não foi possível transferir o crédito. O saldo anterior foi preservado.")
     }
   }
 
@@ -1588,7 +1600,13 @@ export default function DietPage() {
           {addingFood && (
             <div className="fixed inset-0 bg-black/65 flex items-center justify-center z-50 p-3 sm:p-4">
               <div role="dialog" aria-modal="true" aria-label="Recomendar alimento" className={`${styles.card} w-full max-w-md max-h-[90dvh] overflow-y-auto p-5 sm:p-6`}>
-                <h3 className="text-lg font-semibold mb-4 text-[var(--fg-text)]">Recomendar Alimento</h3>
+                <h3 className="text-lg font-semibold mb-1 text-[var(--fg-text)]">Recomendar Alimento</h3>
+                <p className="text-sm text-[var(--fg-muted)] mb-4">
+                  {dietPlan?.meals[addingFood.mealIndex]?.name || `Refeição ${addingFood.mealIndex + 1}`}
+                </p>
+                {dietPlan?.meals[addingFood.mealIndex] && (
+                  <MacroCreditDisplay meal={dietPlan.meals[addingFood.mealIndex]} />
+                )}
 
                 <div className="space-y-4">
                   <div>
@@ -1598,6 +1616,7 @@ export default function DietPage() {
                     <input
                       type="text"
                       value={addFoodInput}
+                      disabled={isSubmittingFood}
                       onChange={(e) => setAddFoodInput(e.target.value)}
                       onKeyPress={(e) => {
                         if (e.key === "Enter") {
@@ -1631,12 +1650,14 @@ export default function DietPage() {
                     <>
                       <StyledButton
                         onClick={handleIncludeRecommendedFood}
+                        disabled={isSubmittingFood}
                         className={`${styles.primaryButton} flex-1`}
                       >
-                        Incluir
+                        {isSubmittingFood ? "Incluindo..." : "Incluir"}
                       </StyledButton>
                       <StyledButton
                         onClick={handleCancelRecommendedFood}
+                        disabled={isSubmittingFood}
                         variant="outline"
                         className={`${styles.secondaryButton} flex-1`}
                       >
@@ -1653,13 +1674,8 @@ export default function DietPage() {
                         {isSubmittingFood ? "Analisando..." : addFoodMessage?.type === "error" ? "Tentar Novamente" : "Recomendar"}
                       </StyledButton>
                       <StyledButton
-                        onClick={() => {
-                          setAddingFood(null)
-                          setAddFoodInput("")
-                          setAddFoodMessage(null)
-                          setIsSubmittingFood(false)
-                          setRecommendedFood(null)
-                        }}
+                        onClick={handleCancelRecommendedFood}
+                        disabled={isSubmittingFood}
                         variant="outline"
                         className={`${styles.secondaryButton} flex-1`}
                       >
@@ -1953,6 +1969,7 @@ export default function DietPage() {
                         <MacroCreditDisplay 
                           meal={meal} 
                           onTransferCredit={handleTransferMacroCredit}
+                          onUseCreditHere={openRecommendFood}
                           mealIndex={index}
                           totalMeals={dietPlan.meals.length}
                           mealNames={dietPlan.meals.map((m, idx) => m.name || `Refeição ${idx + 1}`)}
@@ -2185,7 +2202,7 @@ export default function DietPage() {
                             )}
                           </button>
                           <button
-                            onClick={() => setAddingFood({ mealIndex: index, foodIndex: -1 })}
+                            onClick={() => openRecommendFood(index)}
                             disabled={addingFood?.mealIndex === index && addingFood?.foodIndex === -1}
                             className={styles.secondaryButton}
                           >

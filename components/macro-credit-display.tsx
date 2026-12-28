@@ -1,6 +1,7 @@
 'use client'
 
 import type { Meal } from '@/types'
+import { hasMacroCredit } from '@/lib/macroCreditUtils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ChevronRight } from 'lucide-react'
@@ -16,7 +17,8 @@ import {
 interface MacroCreditDisplayProps {
   meal: Meal
   showLabel?: boolean
-  onTransferCredit?: (mealIndex: number, targetMealIndex: number, macroCredit: Meal['macroCredit']) => void
+  onTransferCredit?: (mealIndex: number, targetMealIndex: number, macroCredit: Meal['macroCredit']) => void | Promise<void>
+  onUseCreditHere?: (mealIndex: number) => void
   mealIndex?: number
   totalMeals?: number
   mealNames?: string[]
@@ -26,6 +28,7 @@ export function MacroCreditDisplay({
   meal, 
   showLabel = true, 
   onTransferCredit,
+  onUseCreditHere,
   mealIndex = 0,
   totalMeals = 1,
   mealNames = []
@@ -33,19 +36,22 @@ export function MacroCreditDisplay({
   const [isTransferring, setIsTransferring] = useState(false)
   const [selectedTargetMeal, setSelectedTargetMeal] = useState<string>("")
 
-  if (!meal.macroCredit || meal.macroCredit.calories === 0) {
+  if (!hasMacroCredit(meal.macroCredit)) {
     return null
   }
 
   const { calories, protein, carbs, fats } = meal.macroCredit
 
-  const handleTransfer = () => {
-    if (onTransferCredit && selectedTargetMeal) {
-      const targetIndex = parseInt(selectedTargetMeal)
-      setIsTransferring(true)
-      onTransferCredit(mealIndex, targetIndex, meal.macroCredit)
+  const handleTransfer = async () => {
+    if (!onTransferCredit || !selectedTargetMeal || isTransferring) return
+    const targetIndex = Number(selectedTargetMeal)
+    if (!Number.isInteger(targetIndex) || targetIndex === mealIndex || targetIndex < 0 || targetIndex >= totalMeals) return
+    setIsTransferring(true)
+    try {
+      await onTransferCredit(mealIndex, targetIndex, meal.macroCredit)
       setSelectedTargetMeal("")
-      setTimeout(() => setIsTransferring(false), 300)
+    } finally {
+      setIsTransferring(false)
     }
   }
 
@@ -71,8 +77,20 @@ export function MacroCreditDisplay({
       </div>
       
       <p className="text-xs text-blue-600 dark:text-blue-300 mb-3">
-        Este crédito será aplicado ao próximo alimento que você adicionar ou substituir.
+        Use o saldo nesta refeição ou transfira para outra. Os macros são descontados quando você confirma o novo alimento.
       </p>
+
+      {onUseCreditHere && (
+        <Button
+          type="button"
+          onClick={() => onUseCreditHere(mealIndex)}
+          disabled={isTransferring}
+          size="sm"
+          className="mb-3 w-full h-10 font-semibold bg-[var(--fg-accent)] text-slate-950 hover:bg-[var(--fg-accent)] hover:opacity-90"
+        >
+          Usar crédito nesta refeição
+        </Button>
+      )}
 
       {/* Transferência para outra refeição */}
       {otherMeals.length > 0 && onTransferCredit && (

@@ -951,3 +951,57 @@ test("a stored credit cannot authorize a proposal beyond the ordinary feedback t
   assert.equal(state.auditCalls.length,0);assert.equal(state.writes.length,0)
   assert.deepEqual(state.records.get("users/u1").dietPlan,plan)
 })
+
+test("feedback can resize a measured registered food without a catalog ID, with real proportional nutrients and confirmation",async()=>{
+  reset()
+  state.proposals=[ctx=>{
+    const registered=ctx.portions.find(p=>p.id==="m0f1")
+    assert.equal(registered.resizable.grams,100)
+    assert.deepEqual(registered.resizable.per100g,{calories:80,protein:20,carbs:0,fats:0})
+    return {supported:true,partial:false,edits:[{op:"resize",portionId:"m0f1",grams:110}]}
+  }]
+  const before=structuredClone(state.records.get("users/u1"))
+  const r=await preview();assert.equal(r.status,200,await r.clone().text())
+  const proposed=await r.json()
+  assert.equal(state.writes.length,0)
+  assert.deepEqual(state.records.get("users/u1"),before)
+  const confirmed=await apply(proposed.proposalToken);assert.equal(confirmed.status,200,await confirmed.clone().text())
+  const saved=state.records.get("users/u1")
+  assert.deepEqual(saved.dietPlan.meals[0].foods[1],{name:"Alimento sintético B0",quantity:"110g",calories:88,protein:22,carbs:0,fats:0})
+  assert.deepEqual(saved.scientificCalculations,before.scientificCalculations)
+  assert.deepEqual(saved.dietPlan.meals[1].foods,before.dietPlan.meals[1].foods)
+})
+
+test("feedback rebalances real existing portions across the day when a model-selected resize alone cannot fit",async()=>{
+  reset()
+  state.proposals=[{supported:true,partial:false,edits:[{op:"resize",portionId:"m0f1",grams:220}]}]
+  const r=await preview();assert.equal(r.status,200,await r.clone().text())
+  const result=await r.json()
+  assert.match(result.changes.join(" "),/ajustados matematicamente/)
+  assert.equal(state.calls.length,1)
+  assert.equal(state.auditCalls.length,1)
+  assert.equal(state.writes.length,0)
+  const confirmed=await apply(result.proposalToken);assert.equal(confirmed.status,200,await confirmed.clone().text())
+  const saved=state.records.get("users/u1")
+  assert.ok(parseInt(saved.dietPlan.meals[0].foods[1].quantity)>100)
+  for(const [key,value] of Object.entries(numbers)) assert.ok(Math.abs(saved.finalResults.actualMacros[key]-value)<=value*.08+.01,key)
+  assert.ok(saved.dietPlan.meals.flatMap(m=>m.foods).every(f=>f.name.startsWith("Alimento sintético")))
+})
+
+test("resize cannot alter an unmeasured household portion or inject nutrient values",async()=>{
+  const plan=structuredClone(dietPlan)
+  plan.meals[0].foods[1].quantity="1 unidade"
+  reset({dietPlan:plan,plans:{dietPlan:plan,workoutPlan}})
+  state.proposals=Array.from({length:2},()=>({supported:true,partial:false,edits:[{op:"resize",portionId:"m0f1",grams:120}]}))
+  assert.equal((await preview()).status,422);assert.equal(state.writes.length,0)
+  reset()
+  state.proposals=Array.from({length:2},()=>({supported:true,partial:false,edits:[{op:"resize",portionId:"m0f1",grams:120,protein:1}]}))
+  assert.equal((await preview()).status,422);assert.equal(state.writes.length,0)
+})
+
+test("energy-neutral recomposition revision may use the feedback-only eight percent margin, not arbitrary new targets",()=>{
+  const expanded={...macroStrategy,macroTargets:{calories:2000,protein:100,carbs:233.2,fats:74.13}}
+  assert.deepEqual(validateRecompositionMacroTarget(parseNutritionStrategy(expanded),qRecomp,scientificCalculations),expanded.macroTargets)
+  const excessive={...expanded,macroTargets:{calories:2000,protein:100,carbs:240,fats:71.11}}
+  assert.equal(validateRecompositionMacroTarget(parseNutritionStrategy(excessive),qRecomp,scientificCalculations),null)
+})
