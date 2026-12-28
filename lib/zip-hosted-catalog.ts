@@ -1,3 +1,5 @@
+import { resolveDemoVariant } from "./exercise-demo-variants"
+
 const catalog = [
   {
     "id": "0025",
@@ -1013,6 +1015,34 @@ const catalog = [
       "rosca scott barra w pegada fechada",
       "rosca scott barra ez pegada fechada"
     ]
+  },
+  {
+    "id": "0233",
+    "name": "cable standing rear delt row (with rope)",
+    "equipment": "cable",
+    "aliases": [
+      "Face pull na polia com corda",
+      "Face pull",
+      "Face pull na polia"
+    ]
+  },
+  {
+    "id": "1457",
+    "name": "barbell standing wide military press",
+    "equipment": "barbell",
+    "aliases": [
+      "Desenvolvimento militar em pé com barra (pegada aberta)",
+      "Desenvolvimento militar em pé com barra"
+    ]
+  },
+  {
+    "id": "3013",
+    "name": "low glute bridge on floor",
+    "equipment": "body weight",
+    "aliases": [
+      "Elevação de quadril no chão sem peso",
+      "Ponte de glúteos sem peso"
+    ]
   }
 ]
 
@@ -1067,6 +1097,9 @@ const generic: Record<string, { bar?: string; dumbbells?: string; cable?: string
   "desenvolvimento militar": { seated: "0091" },
 }
 export function findHostedZipExercise(name: string, description = ""): HostedZipExercise | undefined {
+  const variant = resolveDemoVariant(name, description)
+  if (variant === null) return undefined
+  if (variant) return labels.get(normalize(variant.label)) ?? undefined
   const n = normalize(name)
   if (labels.has(n)) return labels.get(n) ?? undefined
   const g = generic[n]

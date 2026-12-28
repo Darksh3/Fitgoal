@@ -5,6 +5,7 @@ import * as Dialog from "@radix-ui/react-dialog"
 import { Play, X, Film, Loader2 } from "lucide-react"
 import { auth } from "@/lib/firebaseClient"
 import { exerciseMediaPaths, findExerciseMedia } from "@/lib/exercise-media"
+import { resolveDemoVariant } from "@/lib/exercise-demo-variants"
 import { findHostedZipExercise, hostedZipPaths } from "@/lib/zip-hosted-catalog"
 import styles from "./exercise-video.module.css"
 
@@ -91,12 +92,13 @@ function VideoPlayer({ video, poster, name, remote }: { video: string; poster?: 
 export default function ExerciseVideo({ name, description }: { name: string; description?: string }) {
   const [open, setOpen] = useState(false)
   const [posterFailed, setPosterFailed] = useState(false)
-  const media = findExerciseMedia(name)
+  const variant = resolveDemoVariant(name, description)
+  const media = variant === null ? undefined : findExerciseMedia(variant?.label ?? name)
   const zip = process.env.NEXT_PUBLIC_FITGOAL_ZIP_PREVIEW === "true" ? findHostedZipExercise(name, description) : undefined
   const paths = zip ? hostedZipPaths(zip.id) : media ? exerciseMediaPaths(media.id) : undefined
   const { src: poster } = useMediaObjectUrl(paths?.poster)
   if (!paths) return null
-  const title = zip ? name : media?.title ?? name
+  const title = zip ? (variant ? zip.aliases[0] ?? variant.label : name) : media?.title ?? name
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -126,7 +128,7 @@ export default function ExerciseVideo({ name, description }: { name: string; des
           <div className={styles.stage}>
             {open && <VideoPlayer key={zip ? "zip-" + zip.id : media?.id ?? name} video={paths.video} poster={poster} name={title} />}
           </div>
-          <p className={styles.note}>Demonstração ilustrativa. Siga as séries, repetições e orientações da sua ficha.</p>
+          <p className={styles.note}>{variant?.illustrative ? "A ficha não especificou todos os detalhes; esta é uma variação demonstrativa. " : ""}Demonstração ilustrativa. Siga as séries, repetições e orientações da sua ficha.</p>
           <Dialog.Close asChild><button type="button" className={styles.done}>Voltar ao treino</button></Dialog.Close>
         </Dialog.Content>
       </Dialog.Portal>
