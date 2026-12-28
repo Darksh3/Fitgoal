@@ -46,3 +46,5 @@
 .dialog button:focus-visible { outline: 2px solid var(--demo-accent); outline-offset: 3px; }
 @media (max-width: 480px) { .dialog { padding: 16px; gap: 13px; } }
 @media (prefers-reduced-motion: reduce) { .trigger { transition: none; } }
+/* Keep the low-resolution free-plan animation sharp enough rather than expanding to desktop width. */
+.remoteVideo { max-width: 340px; margin-inline: auto; }

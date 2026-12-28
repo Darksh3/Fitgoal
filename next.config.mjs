@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+    outputFileTracingIncludes: { "/api/exercise-media": ["./private/exercises/*.enc"] },
     typescript: {
           ignoreBuildErrors: true,
     },

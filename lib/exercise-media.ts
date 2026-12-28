@@ -28,5 +28,5 @@ export function findExerciseMedia(name: string | undefined): ExerciseMedia | und
   return typeof name === "string" ? index.get(normalizeExerciseMediaName(name)) : undefined
 }
 export function exerciseMediaPaths(id: string) {
-  return { video: `/exercises/${id}.mp4`, poster: `/exercises/${id}.webp` }
+  return { video: `/api/exercise-media?id=${id}&kind=video`, poster: `/api/exercise-media?id=${id}&kind=poster` }
 }
