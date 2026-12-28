@@ -82,9 +82,9 @@ async function catalog(uid: string): Promise<VitalEntry[]> {
   await ref.set({ expiresAt: Date.now() + CACHE_MS, entries })
   return entries
 }
-export async function getVitalVideo(uid: string, name: string): Promise<Uint8Array> {
+export async function getVitalVideo(uid: string, name: string, description = ""): Promise<Uint8Array> {
   if (!vitalApiConfigured()) throw new VitalError(503, "Demonstrações adicionais ainda não estão ativas.")
-  const match = matchVitalExercise(await catalog(uid), name)
+  const match = matchVitalExercise(await catalog(uid), name, description)
   if (!match) throw new VitalError(404, "Não encontramos uma demonstração desta variação.")
   const { contentType, bytes } = await callProvider(uid, `/animations/${match.exerciseId}?resolution=180`)
   const mp4 = bytes.length > 12 && new TextDecoder().decode(bytes.subarray(4, 8)) === "ftyp"

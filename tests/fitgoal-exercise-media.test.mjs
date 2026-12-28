@@ -4,10 +4,12 @@ import { readFileSync, existsSync } from "node:fs"
 import { createCipheriv, randomBytes } from "node:crypto"
 import { exerciseMedia, findExerciseMedia, exerciseMediaPaths } from "../lib/exercise-media.ts"
 import { decryptExerciseAsset } from "../lib/protected-exercise-media.ts"
-import {
-  canTryVitalExercise, matchVitalExercise, parseVitalCatalog, reserveVitalQuota,
+import { registerHooks } from "node:module"
+registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(specifier === "./exercise-demo-variants" ? specifier + ".ts" : specifier, context) } })
+const {
+  currentPlanExercise, canTryVitalExercise, matchVitalExercise, parseVitalCatalog, reserveVitalQuota,
   isCurrentPlanExercise, REMOTE_DAY_MS, REMOTE_WINDOW_MS, REMOTE_PREVIEW_LIMIT, REMOTE_PRODUCTION_LIMIT,
-} from "../lib/vital-media-policy.ts"
+} = await import("../lib/vital-media-policy.ts")
 
 test("nine demos have protected local assets and authenticated routes, not public download paths", () => {
   assert.equal(exerciseMedia.length, 9)
@@ -82,7 +84,7 @@ test("authenticated route, server-only provider key, explicit opt-in, and lazy r
   const component = readFileSync(new URL("../components/exercise-video.tsx", import.meta.url), "utf8")
   const route = readFileSync(new URL("../app/api/exercise-media/route.ts", import.meta.url), "utf8")
   const server = readFileSync(new URL("../lib/vital-rapidapi.ts", import.meta.url), "utf8")
-  assert.match(page, /<ExerciseVideo key=\{exercise.name\} name=\{exercise.name\} \/>/)
+  assert.match(page, /<ExerciseVideo key=\{exercise.name\} name=\{exercise.name\} description=\{exercise.description\} \/>/)
   assert.match(component, /if \(!media && !remote\) return null/)
   assert.match(component, /\{open && <VideoPlayer/)
   assert.match(component, /prefers-reduced-motion/)
@@ -92,4 +94,29 @@ test("authenticated route, server-only provider key, explicit opt-in, and lazy r
   assert.match(server, /await reserve\(uid\)/)
   assert.match(server, /resolution=180/)
   assert.match(server, /redirect: "error"/)
+})
+
+test("the five screenshot days have candidate coverage; provider match is exact, never a guessed ID", () => {
+  const rows = JSON.parse(readFileSync(new URL("./exercise-demo-screenshot-fixture.json", import.meta.url), "utf8"))
+  let count = 0
+  for (const [name, description, providerName] of rows) {
+    if (!providerName) { assert.equal(canTryVitalExercise(name, description), false); continue }
+    assert.equal(canTryVitalExercise(name, description), true, name)
+    const mock = [{ exerciseId: "0001", name: providerName }]
+    assert.equal(matchVitalExercise(mock, name, description)?.exerciseId, "0001", name)
+    assert.equal(matchVitalExercise([{exerciseId:"0001", name:"unrelated movement"}], name, description), undefined)
+    count++
+  }
+  assert.equal(count, 39)
+  assert.equal(matchVitalExercise([{exerciseId:"0001",name:"barbell bench press"}], "Supino Reto", "Use halteres."), undefined)
+  assert.equal(matchVitalExercise([{exerciseId:"0001",name:"lever lying leg curl"}], "Leg Curl", "Sentado na cadeira flexora."), undefined)
+  assert.equal(canTryVitalExercise("Tríceps na Polia Baixa","Puxe a barra para baixo."), false)
+})
+test("description may select a duplicate only when it matches the authenticated saved plan", () => {
+  const profile = { subscriptionExpiresAt: Date.now()+60000, workoutPlan:{days:[{exercises:[
+    {name:"Supino Reto",description:"Use barra."},{name:"Supino Reto",description:"Use halteres."}
+  ]}]}}
+  assert.equal(currentPlanExercise(profile,"Supino Reto"),undefined)
+  assert.equal(currentPlanExercise(profile,"Supino Reto","Use halteres.").description,"Use halteres.")
+  assert.equal(currentPlanExercise(profile,"Supino Reto","Use Smith."),undefined)
 })

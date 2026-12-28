@@ -717,7 +717,7 @@ export default function TreinoPage() {
                                 <h4 className="font-bold text-base sm:text-lg text-[var(--fg-text)] break-words">
                                   {exercise.name}
                                 </h4>
-                                <ExerciseVideo key={exercise.name} name={exercise.name} />
+                                <ExerciseVideo key={exercise.name} name={exercise.name} description={exercise.description} />
                               </div>
                               <ExerciseSubstituteButton
                                 exercise={exercise}

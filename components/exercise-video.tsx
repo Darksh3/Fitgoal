@@ -5,17 +5,18 @@ import * as Dialog from "@radix-ui/react-dialog"
 import { Play, X, Film, Loader2 } from "lucide-react"
 import { auth } from "@/lib/firebaseClient"
 import { exerciseMediaPaths, findExerciseMedia } from "@/lib/exercise-media"
+import { resolveDemoVariant } from "@/lib/exercise-demo-variants"
 import { canTryVitalExercise } from "@/lib/vital-media-policy"
 import styles from "./exercise-video.module.css"
 
-async function requestMedia(url: string, signal: AbortSignal, name?: string): Promise<Blob> {
+async function requestMedia(url: string, signal: AbortSignal, name?: string, description?: string): Promise<Blob> {
   const session = auth?.currentUser
   if (!session) throw new Error("Entre na sua conta para ver a demonstração.")
   const token = await session.getIdToken()
   const response = await fetch(url, {
     method: name ? "POST" : "GET",
     headers: { Authorization: `Bearer ${token}`, ...(name ? { "Content-Type": "application/json" } : {}) },
-    ...(name ? { body: JSON.stringify({ name }) } : {}),
+    ...(name ? { body: JSON.stringify({ name, description }) } : {}),
     signal, cache: "no-store",
   })
   if (!response.ok) {
@@ -25,7 +26,7 @@ async function requestMedia(url: string, signal: AbortSignal, name?: string): Pr
   return response.blob()
 }
 
-function useMediaObjectUrl(url: string | undefined, remoteName?: string) {
+function useMediaObjectUrl(url: string | undefined, remoteName?: string, description?: string) {
   const [src, setSrc] = useState<string>()
   const [error, setError] = useState<string>()
   useEffect(() => {
@@ -33,7 +34,7 @@ function useMediaObjectUrl(url: string | undefined, remoteName?: string) {
     if (!url) return
     const abort = new AbortController()
     let objectUrl: string | undefined
-    void requestMedia(url, abort.signal, remoteName).then(blob => {
+    void requestMedia(url, abort.signal, remoteName, description).then(blob => {
       if (abort.signal.aborted) return
       objectUrl = URL.createObjectURL(blob)
       setSrc(objectUrl)
@@ -41,13 +42,13 @@ function useMediaObjectUrl(url: string | undefined, remoteName?: string) {
       if (!abort.signal.aborted) setError(e instanceof Error ? e.message : "Demonstração indisponível.")
     })
     return () => { abort.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
-  }, [url, remoteName])
+  }, [url, remoteName, description])
   return { src, error }
 }
 
-function VideoPlayer({ video, poster, name, remote }: { video: string; poster?: string; name: string; remote?: boolean }) {
+function VideoPlayer({ video, poster, name, remote, description }: { video: string; poster?: string; name: string; remote?: boolean; description?: string }) {
   const ref = useRef<HTMLVideoElement>(null)
-  const { src, error } = useMediaObjectUrl(video, remote ? name : undefined)
+  const { src, error } = useMediaObjectUrl(video, remote ? name : undefined, description)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     const player = ref.current
@@ -88,15 +89,16 @@ function VideoPlayer({ video, poster, name, remote }: { video: string; poster?: 
     />
   )
 }
-export default function ExerciseVideo({ name }: { name: string }) {
+export default function ExerciseVideo({ name, description }: { name: string; description?: string }) {
   const [open, setOpen] = useState(false)
   const [posterFailed, setPosterFailed] = useState(false)
-  const media = findExerciseMedia(name)
-  const remote = !media && process.env.NEXT_PUBLIC_VITAL_API_ENABLED === "true" && canTryVitalExercise(name)
+  const variant = resolveDemoVariant(name, description)
+  const media = variant === null ? undefined : findExerciseMedia(variant?.label ?? name)
+  const remote = !media && process.env.NEXT_PUBLIC_VITAL_API_ENABLED === "true" && canTryVitalExercise(name, description)
   const paths = media ? exerciseMediaPaths(media.id) : undefined
   const { src: poster } = useMediaObjectUrl(paths?.poster)
   if (!media && !remote) return null
-  const title = media?.title ?? name
+  const title = media?.title ?? variant?.label ?? name
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -124,9 +126,9 @@ export default function ExerciseVideo({ name }: { name: string }) {
             <Dialog.Close className={styles.close} aria-label="Fechar demonstração"><X size={20} /></Dialog.Close>
           </header>
           <div className={styles.stage}>
-            {open && <VideoPlayer key={media?.id ?? name} video={paths?.video ?? "/api/exercise-media"} poster={poster} name={remote ? name : title} remote={remote} />}
+            {open && <VideoPlayer key={media?.id ?? name} video={paths?.video ?? "/api/exercise-media"} poster={poster} name={remote ? name : title} remote={remote} description={description} />}
           </div>
-          <p className={styles.note}>Demonstração ilustrativa. Siga as séries, repetições e orientações da sua ficha.</p>
+          <p className={styles.note}>{variant?.illustrative ? "A ficha não especificou todos os detalhes; esta é uma variação demonstrativa. " : ""}Demonstração ilustrativa. Siga as séries, repetições e orientações da sua ficha.</p>
           <Dialog.Close asChild><button type="button" className={styles.done}>Voltar ao treino</button></Dialog.Close>
         </Dialog.Content>
       </Dialog.Portal>
