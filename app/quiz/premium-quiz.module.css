@@ -31,7 +31,8 @@
   gap: 10px;
   min-height: 44px;
 }
-.logo { width: 114px; height: 36px; object-fit: contain; }
+.logo { display: inline-flex; justify-content: center; align-items: baseline; white-space: nowrap; font-size: 23px; font-weight: 800; letter-spacing: -.06em; color: var(--quiz-text); }
+.logo span { color: var(--quiz-accent); }
 .back {
   display: inline-flex;
   align-items: center;
@@ -224,6 +225,17 @@
   margin-bottom: 10px;
   display: grid;
   place-items: center;
+  overflow: hidden;
+  flex: none;
+}
+.bodyFatFigure img {
+  position: absolute !important;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
 }
 .sliderCard {
   padding: 15px 19px 17px;
@@ -287,7 +299,7 @@
 @media (max-width: 540px) {
   .shell { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
   .header { padding-top: max(13px, env(safe-area-inset-top)); padding-bottom: 16px; }
-  .logo { width: 94px; height: 31px; }
+  .logo { font-size: 20px; }
   .question { border-radius: 17px; padding: 20px 15px 22px; }
   .chapter { margin-bottom: 14px; }
   .screen, .form { gap: 18px; }

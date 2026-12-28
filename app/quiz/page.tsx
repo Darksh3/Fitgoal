@@ -1102,7 +1102,7 @@ export default function QuizPage() {
             <div className="relative z-10 text-center space-y-2 sm:space-y-4">
               <h2 className="text-2xl sm:text-3xl font-bold text-white">Qual o seu gênero?</h2>
             </div>
-            <div className="relative z-10 grid grid-cols-2 gap-3 sm:gap-4 max-w-lg mx-auto">
+            <div className="relative z-10 grid grid-cols-2 gap-3 sm:gap-4 max-w-lg w-full mx-auto">
               {[
                 {
                   value: "homem",
@@ -1319,7 +1319,7 @@ export default function QuizPage() {
                 />
               </div>
 
-              {/* Slider container - now overlapping the image bottom */}
+              {/* Slider stays below the full illustration */}
               <div className="relative max-w-md w-full z-20">
                 <div className={styles.sliderCard}>
                   <div className={styles.sliderValue} aria-live="polite">
@@ -2958,7 +2958,7 @@ export default function QuizPage() {
               <ArrowLeft size={19} aria-hidden="true"/>
               <span>Voltar</span>
             </button>
-            <img src="/images/fitgoal-logo.webp" alt="FitGoal" className={styles.logo}/>
+            <div className={styles.logo} aria-label="FitGoal">Fit<span>Goal</span></div>
             <span className={styles.stepCount} aria-live="polite">Etapa {progressIndex}/{visibleSteps.length}</span>
           </div>
           <div className={styles.progressRow}>
