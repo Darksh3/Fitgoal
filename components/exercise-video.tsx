@@ -5,7 +5,7 @@ import * as Dialog from "@radix-ui/react-dialog"
 import { Play, X, Film, Loader2 } from "lucide-react"
 import { auth } from "@/lib/firebaseClient"
 import { exerciseMediaPaths, findExerciseMedia } from "@/lib/exercise-media"
-import { canTryVitalExercise } from "@/lib/vital-media-policy"
+import { findHostedZipExercise, hostedZipPaths } from "@/lib/zip-hosted-catalog"
 import styles from "./exercise-video.module.css"
 
 async function requestMedia(url: string, signal: AbortSignal, name?: string): Promise<Blob> {
@@ -88,15 +88,15 @@ function VideoPlayer({ video, poster, name, remote }: { video: string; poster?: 
     />
   )
 }
-export default function ExerciseVideo({ name }: { name: string }) {
+export default function ExerciseVideo({ name, description }: { name: string; description?: string }) {
   const [open, setOpen] = useState(false)
   const [posterFailed, setPosterFailed] = useState(false)
   const media = findExerciseMedia(name)
-  const remote = !media && process.env.NEXT_PUBLIC_VITAL_API_ENABLED === "true" && canTryVitalExercise(name)
-  const paths = media ? exerciseMediaPaths(media.id) : undefined
+  const zip = process.env.NEXT_PUBLIC_FITGOAL_ZIP_PREVIEW === "true" ? findHostedZipExercise(name, description) : undefined
+  const paths = zip ? hostedZipPaths(zip.id) : media ? exerciseMediaPaths(media.id) : undefined
   const { src: poster } = useMediaObjectUrl(paths?.poster)
-  if (!media && !remote) return null
-  const title = media?.title ?? name
+  if (!paths) return null
+  const title = zip ? name : media?.title ?? name
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -109,7 +109,7 @@ export default function ExerciseVideo({ name }: { name: string }) {
             )}
             <span className={styles.play}><Play size={11} fill="currentColor" aria-hidden="true" /></span>
           </span>
-          <span className={styles.triggerText}>Ver execução <span>{remote ? "Vídeo 3D · consulta" : "Vídeo 3D"}</span></span>
+          <span className={styles.triggerText}>Ver execução <span>{zip ? "Animação · 360p" : "Vídeo 3D"}</span></span>
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>
@@ -119,12 +119,12 @@ export default function ExerciseVideo({ name }: { name: string }) {
             <div className={styles.heading}>
               <p className={styles.kicker}>Demonstração do exercício</p>
               <Dialog.Title className={styles.title}>{title}</Dialog.Title>
-              <Dialog.Description className={styles.equipment}>{media?.equipment ?? "Demonstração do catálogo · 180p"}</Dialog.Description>
+              <Dialog.Description className={styles.equipment}>{zip ? "Demonstração do catálogo · 360p" : media?.equipment}</Dialog.Description>
             </div>
             <Dialog.Close className={styles.close} aria-label="Fechar demonstração"><X size={20} /></Dialog.Close>
           </header>
           <div className={styles.stage}>
-            {open && <VideoPlayer key={media?.id ?? name} video={paths?.video ?? "/api/exercise-media"} poster={poster} name={remote ? name : title} remote={remote} />}
+            {open && <VideoPlayer key={zip ? "zip-" + zip.id : media?.id ?? name} video={paths.video} poster={poster} name={title} />}
           </div>
           <p className={styles.note}>Demonstração ilustrativa. Siga as séries, repetições e orientações da sua ficha.</p>
           <Dialog.Close asChild><button type="button" className={styles.done}>Voltar ao treino</button></Dialog.Close>
