@@ -40,7 +40,7 @@ type DietMirror = {
   nested: any
 }
 const DIET_MIRROR_VERSION = "diet-mirror-v9-edited-plan"
-const DIET_OPTIMIZATION_VERSION = "full-diet-v8-portion-repair"
+const DIET_OPTIMIZATION_VERSION = "full-diet-v9-meal-aware-repair"
 type ApprovedTarget = {
   kind: "reviewedNutritionTarget"
   uid: string
@@ -745,6 +745,130 @@ function repairResizeRequests(layout: unknown, original: any, q: any): {layout: 
     return entry.portionId
   }))
   return {layout:repaired,notes}
+}
+
+// Use the very same culinary rule before the request and before validation.
+// An isolated oil is conditional: it may still be suitable with a savory
+// preparation already in the proposed meal; plain rice/beans never pass.
+function individuallyMealCompatible(food: any, mealName: string) {
+  return mealCulinaryErrors({name:mealName,foods:[food]}).length === 0
+}
+function mealCompatible(food: any, others: any[], mealName: string) {
+  if (individuallyMealCompatible(food,mealName)) return true
+  return mealCulinaryErrors({name:mealName,foods:[food,...others.filter(f=>individuallyMealCompatible(f,mealName))]}).length === 0
+}
+
+// Only materialize recognized, structurally valid layout entries. An
+// unknown reference, duplicate, or fabricated nutrient value is NOT repaired.
+function materializeLayoutEntry(entry:any, registered:Map<string,any>, catalog:Map<string,CatalogFood>) {
+  const isObject=entry && typeof entry==="object" && !Array.isArray(entry)
+  const ref=typeof entry==="string" ? entry :
+    isObject && typeof entry.portionId==="string" && Object.keys(entry).every(key=>key==="portionId"||key==="grams") ? entry.portionId : null
+  if (ref!==null) {
+    const food=registered.get(ref)
+    if (!food || food.__unmeasuredManual===true) return null
+    if (!isObject || !Object.hasOwn(entry,"grams")) return food
+    try { return resizeRegisteredPortion(food,entry.grams,"Proposta") } catch { return null }
+  }
+  if (!isObject || Object.keys(entry).length!==2 || !Object.hasOwn(entry,"foodId") || !Object.hasOwn(entry,"grams")) return null
+  const food=catalog.get(entry.foodId)
+  if (!food) return null
+  try { return foodFromCatalog(food,entry.grams) } catch { return null }
+}
+
+// A small, conservative set of preparations that can actually work in a
+// Brazilian breakfast/snack. It is a subset of the allowed, verified catalog,
+// not a list of foods permitted for the user's whole diet.
+function snackRepairMax(food:CatalogFood) {
+  const name=normalizedName(food.name)
+  if (/^(amendoim|amendoa)\b/.test(name)) return 30
+  if (/^(queijo|ricota|requeijao)\b/.test(name)) return 75
+  if (/^(ovo|clara)\b/.test(name)) return 150
+  if (/^iogurte\b/.test(name)) return 250
+  if (/^(aveia|pao)\b/.test(name)) return food.maxGrams ?? 60
+  if (/^cuscuz\b/.test(name)) return 300
+  if (/^(abacate|abacaxi|acerola|banana|caju|maca|mamao|manga|maracuja|morango|pera|tangerina|uva)\b/.test(name)) return 250
+  return 0
+}
+
+// Recover structurally sound proposals whose food is assigned to an
+// incompatible time of day. Compare real nutrient vectors, not invented
+// values; prefer foods already recorded and avoid duplicates. The ordinary
+// full-day solver, all validators and independent feedback audit still run.
+function repairMealCoherence(layout:unknown, original:any, q:any, target:NutritionTotals) {
+  const unchanged={layout,notes:[] as string[]}
+  if (!Array.isArray(layout)||layout.length!==original.meals.length||layout.some(row=>!Array.isArray(row)||!row.length)) return unchanged
+  const allowed=autoCatalog(q)
+  if (!allowed.length) return unchanged
+  const registered=new Map(dietItems(original).map(item=>[item.id,item.food]))
+  const catalog=new Map(allowed.map(food=>[food.id,food]))
+  const used=new Set<string>()
+  const meals:any[][]=[]
+  for (const row of layout) {
+    const items:any[]=[], ids=new Set<string>()
+    for (const entry of row) {
+      const ref=typeof entry==="string"?entry:entry?.portionId
+      if (typeof ref==="string") {
+        if (used.has(ref)) return unchanged
+        used.add(ref)
+      } else if (typeof entry?.foodId==="string") {
+        if (ids.has(entry.foodId)) return unchanged
+        ids.add(entry.foodId)
+      }
+      const food=materializeLayoutEntry(entry,registered,catalog)
+      if (!food) return unchanged
+      items.push(food)
+    }
+    meals.push(items)
+  }
+  const next=copy(layout)
+  const notes:string[]=[]
+  const chosenNames=meals.flat().map(f=>normalizedName(f.name))
+  const priorNames=dietItems(original).map(item=>normalizedName(item.food.name))
+  const foodFamily=(name:string)=>normalizedName(name).split(/[-\s]+/)[0]
+  for (let i=0;i<meals.length;i++) {
+    const mealName=original.meals[i].name
+    const foods=meals[i]
+    if (!mealCulinaryErrors({name:mealName,foods}).length) continue
+    for (let j=0;j<foods.length;j++) {
+      const source=foods[j]
+      const others=foods.filter((_,idx)=>idx!==j)
+      if (mealCompatible(source,others,mealName)) continue
+      const desired=sumFoods([source])
+      if (desired.calories<=0) return unchanged
+      const alternatives=allowed.flatMap(food=>{
+        const upper=Math.min(food.maxGrams ?? 500,snackRepairMax(food))
+        if (upper<1 || !individuallyMealCompatible(food,mealName) ||
+            others.some(other=>other.catalogId===food.id || foodFamily(other.name)===foodFamily(food.name))) return []
+        // Weighted least squares gives a starting measured amount whose
+        // calories and macros are close; the final full-day optimization
+        // decides whether the choice is feasible.
+        let numerator=0,denominator=0
+        for (const key of nutrients) {
+          const weight=1/Math.max(desired[key],target[key]*.04,1)**2
+          numerator+=weight*desired[key]*food[key]/100
+          denominator+=weight*(food[key]/100)**2
+        }
+        if (denominator<=0) return []
+        const grams=Math.max(1,Math.min(upper,Math.round(numerator/denominator)))
+        const weighed=foodFromCatalog(food,grams)
+        const remaining=others.filter(other=>individuallyMealCompatible(other,mealName))
+        if (mealCompositionErrors({name:mealName,foods:[...remaining,weighed]}).length) return []
+        try { enforceExistingPortionLimits([...remaining,weighed]) } catch { return [] }
+        const mismatch=nutrients.reduce((total,key)=>total+((weighed[key]-desired[key])/Math.max(desired[key],target[key]*.04,1))**2,0)
+        const familiar=priorNames.some(name=>name===normalizedName(food.name)||foodFamily(name)===foodFamily(food.name))
+        const selected=chosenNames.includes(normalizedName(food.name))
+        return [{food,grams,weighed,score:mismatch+(familiar?0:selected ? .08 : .18)}]
+      }).sort((a,b)=>a.score-b.score||a.food.id.localeCompare(b.food.id))
+      const choice=alternatives[0]
+      if (!choice) return unchanged
+      foods[j]=choice.weighed
+      next[i][j]={foodId:choice.food.id,grams:choice.grams}
+      notes.push(`${mealName}: seleção incompatível (${source.name}) substituída por ${choice.food.name} antes do recálculo dos macros.`)
+    }
+    if (mealCulinaryErrors({name:mealName,foods}).length) return unchanged
+  }
+  return {layout:next,notes}
 }
 
 function enforceExistingPortionLimits(foods: any[]) {
@@ -2498,15 +2622,19 @@ async function propose(area: Area, base: ReturnType<typeof baseData>, userData: 
   let rules: string
   if (area === "dieta") {
     const d = selectedDietTargets(base, userData, photo, uid, photoId)
+    const permittedCatalog=autoCatalog(base.q)
+    const registeredItems=dietItems(d.original)
     context = { profile: base.profile,
       meals: d.original.meals.map((m: any, i: number) => ({ index: i, name: m.name, time: m.time,
+        compatibleFoodIds: permittedCatalog.filter(food=>individuallyMealCompatible(food,m.name)).map(food=>food.id),
+        compatiblePortionIds: registeredItems.filter(item=>individuallyMealCompatible(item.food,m.name)).map(item=>item.id),
         currentFoodCount: m.foods.length, maxFoods: getMealFoodLimit(m.name),
         freeSlots: Math.max(0,getMealFoodLimit(m.name)-m.foods.length),
         portionIds: m.foods.map((_: any,j: number)=>`m${i}f${j}`), registeredTotals: sumFoods(m.foods) })),
       flexibleEnergyPerMeal: flexibleMealEnergyRange(d.target.calories),
-      portions: dietItems(d.original).map(item=>({ ...item, resizable: registeredPortionBasis(item.food),
-        exactWeighedReplacement: exactCatalogReplacement(item.food,autoCatalog(base.q))?.id ?? null })),
-      availableFoodsPer100g: autoCatalog(base.q),
+      portions: registeredItems.map(item=>({ ...item, resizable: registeredPortionBasis(item.food),
+        exactWeighedReplacement: exactCatalogReplacement(item.food,permittedCatalog)?.id ?? null })),
+      availableFoodsPer100g: permittedCatalog,
       mealOnlyTarget: d.target, macroCreditBudget: dietCreditBudget(d.original,d.target), evaluationContext: {
         sobreDieta: photo.analysis?.sobreDieta??null, sobreTreino:photo.analysis?.sobreTreino??null,
         conclusaoGeral:photo.analysis?.conclusaoGeral??null, evolucaoComparada:photo.analysis?.evolucaoComparada??null,
@@ -2517,7 +2645,7 @@ async function propose(area: Area, base: ReturnType<typeof baseData>, userData: 
       targetRecompositionAdjustment: d.macroAdjustment ?? null,
       originalMealTotals: d.actual, editedPlanRepair: d.repair, emptyMeals: d.original.meals.flatMap((m:any,i:number)=>m.foods.length?[]:[i]), suggestions: base.suggestions }
     rules = 'Use duas formas distintas: (1) "m0f0" ou {"portionId":"m0f0"} copia exatamente uma porção presente em portions, uma única vez no dia; (2) {"foodId":"taco-3","grams":100} usa um alimento de availableFoodsPer100g e o peso inteiro escolhido. Os IDs m...f... e taco-... são de tipos diferentes. Nunca envie taco-... como string, nem m...f... em foodId. Para repetir um alimento em outra refeição ou alterar a quantidade de alimento disponível no catálogo, utilize foodId/grams em cada refeição, não a mesma porção registrada. Use macroCreditBudget como um SALDO de trabalho: balanceToTarget = meta - soma real do dia (negativo indica excedente que precisa reduzir); existingCreditIncludedInBalance já faz parte desse saldo, NUNCA some novamente. Ao retirar uma porção libere os macros reais dela no saldo diário; ao substituir, libere a porção original e desconte somente os macros reais da nova; ao adicionar, desconte os macros da quantidade nova; ao mover entre refeições, não altere o saldo diário. Pode usar crédito de uma refeição em outra para implementar o feedback, respeitando maxFoods e as preferências. Não é obrigatório gastar todo crédito nem igualar os macros isolados de cada substituição: se o feedback pede reduzir determinado macro, não o reponha automaticamente. Escolha pesos/ingredientes conforme o saldo de cada nutriente e o conjunto do feedback. Nunca some créditos aos macros de um alimento, nunca altere a meta por causa do crédito. O servidor recalcula e liquida o saldo. Some os nutrientes por item e compare com acceptedDailyRanges antes de responder. Pode adicionar alimentos do catálogo permitido e redimensionar alimentos JÁ registrados com peso explícito. Para mudar a quantidade de um item existente sem trocar o alimento, use {"op":"resize","portionId":"m0f0","grams":100} em edits, ou {"portionId":"m0f0","grams":100} em layout. Leia resizable e seu per100g/maxGrams; o servidor calcula os nutrientes proporcionais aos dados registrados da MESMA preparação, sem inventar valores. Não converter porções sem peso explícito. Isso permite reduzir azeite, elevar porções de cereais e redistribuir alimentos mesmo quando não têm catalogId; use o máximo de liberdade pertinente nas demais refeições antes de desistir. Para aumentar o espaço de ajuste, identifique porções existentes que podem variar incluindo resize com a quantidade atual ou escolhida. O servidor pode reequilibrar as quantidades reais da proposta, sempre respeitando a direção das mudanças explícitas, os limites de composição e a auditoria independente. O código calcula os macros; não envie valores nutricionais. Mantenha a quantidade de refeições, os limites de alimentos por tipo de refeição, os limites do gerador (aveia até 60 g), suplementação e a meta fornecida; respeite preferências, praticidade e restrições. As metas não podem ser modificadas nesta etapa pela IA; use somente a meta fornecida pelo servidor. Se targetRecompositionAdjustment existir, a meta fornecida é o pequeno ajuste de macros energeticamente neutro previamente validado e ainda sujeito à confirmação. Esta é uma reformulação do cardápio inteiro, não uma substituição isolada de refeição. Você pode recompor TODAS as refeições, adicionar, substituir, remover, alterar quantidades e redistribuir os alimentos e macros entre horários; escolha mudanças pertinentes ao conjunto das sugestões, às preferências, à rotina e ao objetivo. Não é necessário dar a cada refeição os macros ou calorias antigos, nem se prender aos totais originais. O limite é a meta diária: a soma real de calorias e de cada macro deve ficar dentro de 8% da meta diária válida fornecida (não da dieta anterior). Busque a meta central e use essa margem apenas quando melhorar a execução do feedback, nunca para justificar uma piora ou acumular desvios entre avaliações. Se editedPlanRepair=true, corrija as divergências em direção às metas registradas sem criar novas metas. Mantenha refeições completas e praticáveis; observe flexibleEnergyPerMeal como faixa ampla de equilíbrio, não como meta de cada refeição. referenceDistributionNotMandatory é apenas uma referência inicial, inclusive em metas diárias revisadas. Preserve alimentos/porções úteis quando fizer sentido, mas não trate o cardápio antigo como obrigação. Justifique a reformulação pelo feedback e não invente mudanças só para variar. Não invente porções, não repita o mesmo ID nem altere a suplementação. Se a proposta exigir mudança de meta sem aprovação, ou ingrediente não disponível, use supported:false ou partial:true apenas se uma parte justificável puder ser feita dentro das restrições. Layout: uma lista de listas de strings e/ou objetos foodId/grams, uma por refeição. Para ajustes pontuais, PREFIRA o formato edits, que preserva as outras porções automaticamente. Exemplo de sintaxe (IDs fictícios): {"supported":true,"edits":[{"op":"replace","portionId":"m0f0","foodId":"taco-3","grams":100}],"partial":false}. replace SUBSTITUI o item original no mesmo lugar (não acrescenta um item); remove usa apenas op e portionId; move usa op, portionId e mealIndex de destino (índice começa em zero); add usa op, mealIndex, foodId e grams. Use add só quando houver uma vaga após todas as mudanças. Não envie layout e edits juntos. Para reformulação ampla, use layout completo. Consulte maxFoods e freeSlots de CADA refeição, contando todos os itens finais: nunca retorne mais alimentos que maxFoods, nem todos os itens originais mais as novas versões dos mesmos alimentos. Quando alterar uma quantidade, substitua a porção antiga pela nova, não duplique o ingrediente. Priorize o benefício do conjunto do feedback sobre manter cada refeição igual. Reorganize integralmente quando necessário; não concentre ajustes em um ou dois itens se houver outras porções compatíveis. Se o feedback pedir aproximar carboidratos e a proposta baixar carboidratos, não considere a meta contemplada. Nunca altere meta só para aprovar proposta rejeitada.' + "\n" + MEAL_COMPOSITION_GUIDANCE
-    rules += " resizable:null significa que resize não é permitido; use o ID original sem grams ou replace com foodId de composição conhecida. exactWeighedReplacement, quando disponível, indica uma nova porção pesada da mesma preparação, não uma conversão do peso antigo. Leia maxGrams de cada item e use apenas gramas inteiros dentro do limite. Se editedPlanRepair estiver ativo, recupere as refeições vazias e a distribuição usando os alimentos realmente registrados. Itens marcados __unmeasuredManual não possuem quantidade verificável: não os copie, converta, nem invente peso; substitua-os por porções medidas que atendam ao objetivo, quando possível. O saldo já contém todos os itens visíveis."
+    rules += " ANTES de escolher itens para cada refeição, use exclusivamente compatibleFoodIds e compatiblePortionIds do respectivo índice. Não use arroz, feijão, lentilha ou grão-de-bico simples no café, lanches ou ceia. Prefira as fontes de carboidrato já registradas compatíveis com o horário; distribua arroz entre almoço e jantar. Óleo/azeite fora dessas listas só é aceitável se já houver uma preparação salgada que utilize naturalmente esse ingrediente. resizable:null significa que resize não é permitido; use o ID original sem grams ou replace com foodId de composição conhecida. exactWeighedReplacement, quando disponível, indica uma nova porção pesada da mesma preparação, não uma conversão do peso antigo. Leia maxGrams de cada item e use apenas gramas inteiros dentro do limite. Se editedPlanRepair estiver ativo, recupere as refeições vazias e a distribuição usando os alimentos realmente registrados. Itens marcados __unmeasuredManual não possuem quantidade verificável: não os copie, converta, nem invente peso; substitua-os por porções medidas que atendam ao objetivo, quando possível. O saldo já contém todos os itens visíveis."
   } else {
     return proposeWorkout(base)
   }
@@ -2559,13 +2687,16 @@ async function propose(area: Area, base: ReturnType<typeof baseData>, userData: 
       return review("Não foi encontrada uma mudança aplicável e compatível com as metas e restrições atuais.")
     }
     let portionRepairs: string[] = []
+    let culinaryRepairs = false
     try {
       // Validate in the preview stage; nothing is persisted here. A second
       // request is made only if the first proposed layout fails validation.
       if (Array.isArray(proposal.edits)) proposal.layout=layoutFromPortionEdits(proposal.edits, base.plan)
       const repaired=repairResizeRequests(proposal.layout,base.plan,base.q)
-      proposal.layout=repaired.layout
-      portionRepairs=repaired.notes
+      const coherent=repairMealCoherence(repaired.layout,base.plan,base.q,context.mealOnlyTarget)
+      proposal.layout=coherent.layout
+      culinaryRepairs=coherent.notes.length>0
+      portionRepairs=[...repaired.notes,...coherent.notes]
       const result=applyDietLayout(proposal.layout, base, userData, photo, uid, photoId)
       const quality=await auditDietQuality(openai,base,result.candidate,photo,context.mealOnlyTarget)
       const partial=proposal.partial===true || quality.coverage.some(c=>c.status!=="contemplada")
@@ -2589,7 +2720,7 @@ async function propose(area: Area, base: ReturnType<typeof baseData>, userData: 
         const explicitlyResizable=Array.isArray(proposal.layout) &&
           proposal.layout.some((row:any)=>Array.isArray(row)&&row.some((entry:any)=>entry&&typeof entry==="object"&&typeof entry.portionId==="string"&&typeof entry.grams==="number"))
         const originalLayout=base.plan.meals.map((m:any,i:number)=>m.foods.map((_:any,j:number)=>`m${i}f${j}`))
-        const permitsGlobalFit=explicitlyResizable || (context.editedPlanRepair === true && !same(originalLayout,proposal.layout))
+        const permitsGlobalFit=explicitlyResizable || culinaryRepairs || (context.editedPlanRepair === true && !same(originalLayout,proposal.layout))
         const broadFits=permitsGlobalFit?fitDietCatalogAmounts(proposal.layout,error,base.q,base.plan,true):[]
         const repairFits=context.editedPlanRepair === true && permitsGlobalFit
           ? fitDietCatalogAmounts(proposal.layout,error,base.q,base.plan,true,true) : []

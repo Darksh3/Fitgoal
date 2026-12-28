@@ -1088,6 +1088,78 @@ test("photo feedback repairs a deleted snack, recalculates actuals and confirms 
   assert.deepEqual(saved.dietPlan,saved.plans.dietPlan)
 })
 
+// Five meals and a missing morning snack: exercise the real failure path
+// with TACO-backed synthetic fixtures, not a live customer's diet.
+test("edited five-meal diet recovers missing snack and rice mistakenly assigned to breakfast in one proposal",async()=>{
+  const {verifiedFoodCatalog,foodFromCatalog}=await load("catalog.mts")
+  const {mealCulinaryErrors}=await load("rules.mts")
+  const rows=[
+    [[533,185],[488,120],[182,130],[7,40]],
+    [[52,60],[448,200],[182,150],[461,60]],
+    [[3,250],[410,150],[561,130],[109,100],[260,10]],
+    [[7,50],[448,200],[182,120],[587,25]],
+    [[3,230],[301,180],[577,150],[100,100],[260,10]],
+  ]
+  const names=["Café da Manhã","Lanche da Manhã","Almoço","Lanche da Tarde","Jantar"]
+  const complete={...structuredClone(dietPlan),meals:rows.map((row,i)=>({
+    name:names[i],time:"12:00",foods:row.map(([id,g])=>foodFromCatalog(verifiedFoodCatalog.find(f=>f.row===id),g))
+  }))}
+  const actual=Object.fromEntries(Object.keys(numbers).map(k=>[k,Number(complete.meals.flatMap(m=>m.foods).reduce((a,f)=>a+f[k],0).toFixed(1))]))
+  const target={...actual,calories:Math.round(actual.protein*4+actual.carbs*4+actual.fats*9)}
+  const changed=structuredClone(complete)
+  changed.meals[1].foods=[]
+  changed.meals[2].foods[0]=foodFromCatalog(verifiedFoodCatalog.find(f=>f.row===3),100)
+  changed.meals[4].foods[0]=foodFromCatalog(verifiedFoodCatalog.find(f=>f.row===3),130)
+  const c={...scientificCalculations,finalCalories:target.calories,protein:target.protein,carbs:target.carbs,fats:target.fats}
+  const f={...generated,scientificTarget:target.calories,actualMacros:actual,valuesMatch:false,macrosMatch:false}
+  const profile={...quizData,goal:"ganhar-massa"}
+  reset({quizData:profile,dietPlan:changed,plans:{dietPlan:changed,workoutPlan},scientificCalculations:c,finalResults:f},{userQuizData:profile})
+  const u=state.records.get("users/u1"), p=state.records.get("progressPhotos/p1")
+  p.currentPlansSnapshot.realDietTotals=buildDietFeedbackAudit(u).realDietTotals
+  state.proposals=[ctx=>{
+    assert.equal(ctx.editedPlanRepair,true)
+    assert.deepEqual(ctx.emptyMeals,[1])
+    for(const i of [0,1,3]){
+      assert.ok(!ctx.meals[i].compatibleFoodIds.includes("taco-3"))
+      assert.ok(!ctx.meals[i].compatibleFoodIds.includes("taco-561"))
+      assert.ok(ctx.meals[i].compatibleFoodIds.includes("taco-533"))
+      assert.ok(!ctx.meals[i].compatiblePortionIds.includes("m2f0"))
+    }
+    assert.ok(ctx.meals[2].compatibleFoodIds.includes("taco-3"))
+    assert.ok(ctx.meals[4].compatibleFoodIds.includes("taco-561"))
+    const layout=changed.meals.map((m,i)=>m.foods.map((_,j)=>"m"+i+"f"+j))
+    layout[0][0]={foodId:"taco-3",grams:165} // intentionally wrong
+    layout[1]=rows[1].map(([id,g])=>({foodId:"taco-"+id,grams:g}))
+    layout[1][2]={foodId:"taco-561",grams:180} // another incompatible simple side
+    layout[2][0]={portionId:"m2f0",grams:250}
+    layout[4][0]={portionId:"m4f0",grams:230}
+    return ok(layout)
+  }]
+  const r=await preview();assert.equal(r.status,200,await r.clone().text())
+  const proposed=await r.json()
+  assert.match(proposed.changes.join(" "),/Café da Manhã: seleção incompatível/)
+  assert.match(proposed.changes.join(" "),/Lanche da Manhã: seleção incompatível/)
+  assert.equal(state.calls.length,1);assert.equal(state.auditCalls.length,1);assert.equal(state.writes.length,0)
+  assert.equal((await apply(proposed.proposalToken)).status,200)
+  const saved=state.records.get("users/u1")
+  assert.equal(saved.dietPlan.meals.length,5);assert.equal(saved.dietPlan.meals[1].foods.length,4)
+  assert.ok(saved.dietPlan.meals[0].foods.every(f=>!f.name.toLowerCase().startsWith("arroz")))
+  assert.ok(saved.dietPlan.meals.every(m=>mealCulinaryErrors(m).length===0))
+  assert.deepEqual(saved.scientificCalculations,c)
+  for(const [key,value] of Object.entries(target)) assert.ok(Math.abs(saved.finalResults.actualMacros[key]-value)<=value*.08+.1,key)
+  assert.deepEqual(saved.dietPlan,saved.plans.dietPlan)
+})
+
+test("culinary correction never introduces a food outside a restrictive or unavailable catalog",async()=>{
+  const plan=structuredClone(dietPlan)
+  const restriction={...quizData,dietaryRestrictions:["restricted-test"]}
+  reset({quizData:restriction,dietPlan:plan,plans:{dietPlan:plan,workoutPlan}},{userQuizData:restriction})
+  const invalid=ok([["m0f0",{foodId:"taco-3",grams:100}],...originalLayout.slice(1)])
+  state.proposals=[invalid,invalid]
+  assert.equal((await preview()).status,422)
+  assert.equal(state.auditCalls.length,0);assert.equal(state.writes.length,0)
+})
+
 test("body-fat visual range is separate from quiz and persisted only for eligible adult multi-angle analysis",async()=>{
   const photos=["front","side-right"].map(type=>({photoType:type,photoUrl:`https://example.invalid/${type}.png`}))
   for (const [q,views,range,expected] of [
