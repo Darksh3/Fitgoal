@@ -14,7 +14,7 @@ import { useRouter } from "next/navigation"
 import type { Meal, DietPlan } from "@/types"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import { FoodAutocomplete } from "@/components/food-autocomplete"
-import { addToMacroCredit, hasMacroCredit, transferMacroCreditToNextMeal } from "@/lib/macroCreditUtils"
+import { addToMacroCredit, hasMacroCredit, spendMacroCredit, transferMacroCreditToNextMeal } from "@/lib/macroCreditUtils"
 import { MacroCreditDisplay } from "@/components/macro-credit-display"
 import { validateAISuggestions } from "@/lib/foodValidation"
 import { calculateScientificCalories } from "@/lib/calorieCalculator"
@@ -36,6 +36,7 @@ export default function DietPage() {
   const [addFoodMessage, setAddFoodMessage] = useState<{ text: string; type: "success" | "error" } | null>(null)
   const [isSubmittingFood, setIsSubmittingFood] = useState(false)
   const [recommendedFood, setRecommendedFood] = useState<any>(null)
+  const [recommendedCreditFunded, setRecommendedCreditFunded] = useState(false)
   const [userPreferences, setUserPreferences] = useState<any>(null)
   const [quizData, setQuizData] = useState<any>(null)
   const [manualAdjustments, setManualAdjustments] = useState<ManualDietAdjustments>({ addedFoods: [], removedFoods: [] })
@@ -675,7 +676,10 @@ export default function DietPage() {
         body: JSON.stringify({
           foodName: addFoodInput,
           mealContext: currentMeal.name || `Refeição ${mealIndex + 1}`,
-          mealFoods: currentMeal.foods,
+          mealFoods: [
+            ...visibleMealFoods(currentMeal.foods, mealIndex, manualAdjustments.removedFoods).map(item => item.food),
+            ...manualAdjustments.addedFoods.filter(food => food.mealIndex === mealIndex),
+          ],
           availableMacros,
           userPreferences: userPreferences || {},
         }),
@@ -704,6 +708,7 @@ export default function DietPage() {
         const newFood = result.food
         
         setRecommendedFood(newFood)
+        setRecommendedCreditFunded(result.creditFunded === true)
         setAddFoodMessage({
           text: `✓ Sugestão de alimento gerada. Confira as quantidades e os macros antes de confirmar.\n\nRecomendado: ${newFood.quantity || '1 porção'} de ${newFood.name}`,
           type: "success",
@@ -743,16 +748,21 @@ export default function DietPage() {
 
       if (!canUseReturnedFood(recommendedFood)) return
       const previous = updatedMeals[mealIndex]
+      if (!previous) return
       const values = readNutrition(recommendedFood)
+      const currentCredit = previous.macroCredit || { calories: 0, protein: 0, carbs: 0, fats: 0 }
+      const usingCredit = hasMacroCredit(currentCredit)
+      const remainingCredit = usingCredit ? spendMacroCredit(currentCredit, values) : currentCredit
+      if (usingCredit !== recommendedCreditFunded || !remainingCredit) {
+        setAddFoodInput(recommendedFood.name)
+        setRecommendedFood(null)
+        setAddFoodMessage({ text: "O saldo de créditos mudou. Gere outra sugestão antes de incluir.", type: "error" })
+        return
+      }
       updatedMeals[mealIndex] = {
         ...previous,
         foods: [...previous.foods, recommendedFood],
-        macroCredit: {
-          calories: Math.max(0, (previous.macroCredit?.calories || 0) - values.calories!),
-          protein: Math.max(0, (previous.macroCredit?.protein || 0) - values.protein!),
-          carbs: Math.max(0, (previous.macroCredit?.carbs || 0) - values.carbs!),
-          fats: Math.max(0, (previous.macroCredit?.fats || 0) - values.fats!),
-        },
+        macroCredit: remainingCredit,
       }
 
       const updatedDietPlan = {
@@ -1651,6 +1661,37 @@ export default function DietPage() {
                       {addFoodMessage.text}
                     </div>
                   )}
+
+                  {addFoodMessage?.type === "success" && recommendedFood && (() => {
+                    const values = readNutrition(recommendedFood)
+                    const formatted = formattedNutrition(values)
+                    const credit = dietPlan?.meals[addingFood.mealIndex]?.macroCredit
+                    const remaining = credit && spendMacroCredit(credit, values)
+                    const labels = { calories: "Calorias", protein: "Proteína", carbs: "Carboidratos", fats: "Gorduras" }
+                    return (
+                      <div className="rounded-xl border border-[var(--fg-border)] p-3 space-y-2">
+                        <p className="text-sm font-medium text-[var(--fg-text)]">Nutrientes da porção</p>
+                        <div className="grid grid-cols-2 gap-2">
+                          {(["calories", "protein", "carbs", "fats"] as const).map(key => (
+                            <div key={key} className="rounded-lg bg-[var(--fg-soft)] px-3 py-2">
+                              <p className="text-xs text-[var(--fg-muted)]">{labels[key]}</p>
+                              <p className="text-sm font-semibold tabular-nums text-[var(--fg-text)]">{formatted[key]}</p>
+                            </div>
+                          ))}
+                        </div>
+                        {recommendedCreditFunded && remaining && (
+                          <p className="text-xs text-[var(--fg-muted)]">
+                            Saldo após incluir: {(["calories", "protein", "carbs", "fats"] as const).map(key =>
+                              `${Number(remaining[key].toFixed(1))}${key === "calories" ? " kcal" : "g " + labels[key].toLowerCase()}`
+                            ).join(" • ")}
+                          </p>
+                        )}
+                        {typeof recommendedFood.source === "string" && (
+                          <p className="text-xs text-[var(--fg-muted)]">Fonte: {recommendedFood.source}</p>
+                        )}
+                      </div>
+                    )
+                  })()}
                 </div>
 
                 <div className="flex flex-wrap gap-2 mt-6">
@@ -1694,7 +1735,7 @@ export default function DietPage() {
                 </div>
 
                 <p className="text-xs text-[var(--fg-muted)] mt-4">
-                  💡 A IA sugerirá uma porção. Confira os totais; ajustes manuais não equivalem a uma dieta revalidada.
+                  Confira a porção e os nutrientes antes de incluir. O crédito não utilizado continua disponível; ajustes manuais não equivalem a uma dieta revalidada.
                 </p>
               </div>
             </div>

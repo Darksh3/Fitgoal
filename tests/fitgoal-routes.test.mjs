@@ -48,7 +48,7 @@ const adjustmentImports = [
   ["@/lib/food-adjustment-validation", "./adjustment.mts"],
 ]
 await transform("app/api/substitute-food/route.ts", "substitute.mts", adjustmentImports)
-await transform("app/api/add-food-to-meal/route.ts", "add.mts", adjustmentImports)
+await transform("app/api/add-food-to-meal/route.ts", "add.mts", [...adjustmentImports, ["@/lib/verified-food-catalog", "./catalog.mts"]])
 const localImport = name => import(pathToFileURL(join(temp, name)).href)
 const { POST: generate } = await localImport("generate.mts")
 const { POST: goal } = await localImport("goal.mts")
@@ -271,6 +271,81 @@ await run("add food validates accepted payload and rejects duplicate food or inv
   assert.deepEqual(payload.food,syntheticFood)
   assert.equal((await add(req({ ...addition, mealFoods: [syntheticFood] }))).status,422)
   assert.equal((await add(req(addition, false))).status,401)
+})
+
+// Exact reproduction of the credit UI's arithmetic, with reference foods.
+const dinnerCredit = { calories:318, protein:8, carbs:73, fats:1 }
+const creditProfile = {...quizData, allergies:"nao", diet:"nao-sigo"}
+const actualDinner = [
+  {name:"Filé de peixe grelhado",quantity:"151g"},
+  {name:"Feijão preto cozido",quantity:"100g"},
+  {name:"Cenoura cozida",quantity:"100g"},
+  {name:"Brócolis cozido",quantity:"100g"},
+  {name:"Azeite de oliva",quantity:"5g"},
+]
+const riceRequest = {...addition,foodName:"Arroz",mealContext:"Jantar",mealFoods:actualDinner,availableMacros:dinnerCredit}
+await run("rice is accepted with beans after removing couscous, within all four credits, without calling the model",async()=>{
+  reset({...existing,quizData:creditProfile},{adjustmentResponse:{canAdd:false,reason:"Muito similar ao já adicionado"}})
+  const r=await add(req(riceRequest))
+  assert.equal(r.status,200,await r.clone().text())
+  const result=await r.json()
+  assert.equal(result.canAdd,true);assert.equal(result.creditFunded,true)
+  const {food}=result
+  assert.equal(food.catalogId,"taco-3");assert.equal(food.quantity,"248g")
+  const truth=foodFromCatalog(verifiedFoodCatalog.find(f=>f.id==="taco-3"),248)
+  for(const k of Object.keys(dinnerCredit)){
+    assert.equal(parseFloat(food[k]),truth[k])
+    assert.ok(parseFloat(food[k])<=dinnerCredit[k])
+  }
+  assert.equal(state.prompts.length,0);assert.equal(state.writes.length,0)
+})
+await run("duplicate rice aliases are denied, distinct rice varieties respect the aggregate rice limit",async()=>{
+  reset({...existing,quizData:creditProfile})
+  let r=await add(req({...riceRequest,mealFoods:[{name:"Arroz branco cozido",quantity:"100g"}]}))
+  assert.equal(r.status,422);assert.match((await r.json()).error,/já está na refeição/)
+  r=await add(req({...riceRequest,mealFoods:[{name:"Arroz integral cozido",quantity:"280g"}]}))
+  assert.equal(r.status,200);const result=await r.json()
+  assert.equal(result.canAdd,true);assert.equal(result.food.quantity,"20g")
+  r=await add(req({...riceRequest,mealFoods:[{name:"Arroz integral cozido",quantity:"1 porção"}]}))
+  assert.equal((await r.json()).canAdd,false)
+  assert.equal(state.prompts.length,0)
+})
+await run("catalog credit cannot bypass meal role, food count, diet, or credit",async()=>{
+  reset({...existing,quizData:creditProfile})
+  for(const request of [
+    {...riceRequest,mealContext:"Café da Manhã",mealFoods:[]},
+    {...riceRequest,mealFoods:[...actualDinner,{name:"Tomate cru"}]},
+    {...riceRequest,availableMacros:{...dinnerCredit,carbs:0}},
+  ]){
+    const r=await add(req(request));assert.equal(r.status,200);assert.equal((await r.json()).canAdd,false)
+  }
+  assert.equal(state.prompts.length,0)
+  reset({...existing,quizData:{...creditProfile,diet:"vegano"}})
+  const r=await add(req({...riceRequest,foodName:"Ovo cozido",mealFoods:[]}))
+  assert.equal((await r.json()).canAdd,false);assert.equal(state.prompts.length,0)
+})
+await run("declared restrictions do not use the automatic catalog approval",async()=>{
+  reset({...existing,quizData:{...creditProfile,allergies:"sim",allergyDetails:"arroz"}},{adjustmentResponse:{canAdd:false,reason:"Alergia registrada"}})
+  const r=await add(req(riceRequest))
+  assert.equal((await r.json()).canAdd,false);assert.equal(state.prompts.length,1)
+  assert.match(state.prompts[0],/Alergia|alergias/)
+})
+await run("noncatalog foods remain eligible, differing foods are not duplicates, and credit overflow is denied",async()=>{
+  reset({...existing,quizData:creditProfile},{adjustmentResponse:{canAdd:true,food:syntheticFood}})
+  const request={...addition,mealFoods:[{name:"Outro alimento de teste"}]}
+  let r=await add(req(request))
+  assert.equal((await r.json()).canAdd,true);assert.equal(state.prompts.length,1)
+  assert.match(state.prompts[0],/Só rejeite duplicata do MESMO alimento/)
+  reset({...existing,quizData:creditProfile},{adjustmentResponse:{canAdd:true,food:syntheticFood}})
+  r=await add(req({...request,availableMacros:{...addition.availableMacros,carbs:14}}))
+  assert.equal((await r.json()).canAdd,false);assert.equal(state.writes.length,0)
+})
+await run("no-credit manual recommendations keep their prior separate path",async()=>{
+  reset({...existing,quizData:creditProfile},{adjustmentResponse:{canAdd:true,food:syntheticFood}})
+  const r=await add(req({...addition,availableMacros:{calories:0,protein:0,carbs:0,fats:0}}))
+  const result=await r.json()
+  assert.equal(result.canAdd,true);assert.equal(result.creditFunded,false)
+  assert.equal(state.prompts.length,1)
 })
 
 // Synthetic solver fixtures: compare mathematical sums, not meal prescriptions.

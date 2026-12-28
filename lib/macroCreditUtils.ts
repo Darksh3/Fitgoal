@@ -7,6 +7,23 @@ export function hasMacroCredit(credit: Meal["macroCredit"]): credit is NonNullab
   )
 }
 
+type CreditAmounts = { calories: number; protein: number; carbs: number; fats: number }
+/** Debita os nutrientes reais, uma única vez, sem inventar saldo ou aceitar estouro. */
+export function spendMacroCredit(credit: CreditAmounts, used: Record<keyof CreditAmounts, number | null>): CreditAmounts | null {
+  const keys = ["calories", "protein", "carbs", "fats"] as const
+  for (const key of keys) {
+    const amount = used[key]
+    if (!Number.isFinite(credit[key]) || credit[key] < 0 || amount === null ||
+        !Number.isFinite(amount) || amount < 0 || amount > credit[key] + 1e-6) return null
+  }
+  return {
+    calories: Math.max(0, credit.calories - used.calories!),
+    protein: Math.max(0, credit.protein - used.protein!),
+    carbs: Math.max(0, credit.carbs - used.carbs!),
+    fats: Math.max(0, credit.fats - used.fats!),
+  }
+}
+
 /**
  * Extrai os macros de um alimento (objeto ou string)
  */
