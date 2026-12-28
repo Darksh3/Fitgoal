@@ -1000,6 +1000,44 @@ test("resize cannot alter an unmeasured household portion or inject nutrient val
   assert.equal((await preview()).status,422);assert.equal(state.writes.length,0)
 })
 
+test("resize above the verified range is corrected and audited before a signed preview",async()=>{
+  reset()
+  // The synthetic B0 food's exact registered range ends at 300g.
+  state.proposals=[{supported:true,partial:false,edits:[{op:"resize",portionId:"m0f1",grams:350.5}]}]
+  const r=await preview();assert.equal(r.status,200,await r.clone().text())
+  const body=await r.json()
+  assert.match(body.changes.join(" "),/peso solicitado ajustado para o limite verificável/)
+  assert.equal(state.calls.length,1);assert.equal(state.auditCalls.length,1);assert.equal(state.writes.length,0)
+  assert.equal((await apply(body.proposalToken)).status,200)
+  const saved=state.records.get("users/u1")
+  const f=saved.dietPlan.meals[0].foods[1]
+  const grams=parseInt(f.quantity)
+  assert.ok(grams>100 && grams<=300)
+  assert.equal(f.protein,grams*.2)
+  for(const [key,value] of Object.entries(numbers)) assert.ok(Math.abs(saved.finalResults.actualMacros[key]-value)<=value*.08+.01,key)
+})
+
+test("exact catalog household serving can be replaced by a new measured portion without guessing its old weight",async()=>{
+  const {verifiedFoodCatalog,foodFromCatalog}=await load("catalog.mts")
+  const known=verifiedFoodCatalog.find(f=>f.row===182)
+  const plan=structuredClone(dietPlan)
+  plan.meals[0].foods[0]={...foodFromCatalog(known,100),quantity:"1 unidade"}
+  const total=Object.fromEntries(Object.keys(numbers).map(k=>[k,Number(plan.meals.flatMap(m=>m.foods).reduce((s,f)=>s+f[k],0).toFixed(1))]))
+  const c={...scientificCalculations,finalCalories:total.calories,protein:total.protein,carbs:total.carbs,fats:total.fats}
+  reset({dietPlan:plan,plans:{dietPlan:plan,workoutPlan},scientificCalculations:c,finalResults:{...generated,scientificTarget:total.calories,actualMacros:total}})
+  state.proposals=[ctx=>{
+    const p=ctx.portions.find(f=>f.id==="m0f0")
+    assert.equal(p.resizable,null);assert.equal(p.exactWeighedReplacement,known.id)
+    return {supported:true,partial:false,edits:[{op:"resize",portionId:p.id,grams:110}]}
+  }]
+  const r=await preview();assert.equal(r.status,200,await r.clone().text())
+  const body=await r.json()
+  assert.match(body.changes.join(" "),/o peso anterior não foi estimado/)
+  assert.equal(state.calls.length,1);assert.equal(state.writes.length,0)
+  assert.equal((await apply(body.proposalToken)).status,200)
+  assert.deepEqual(state.records.get("users/u1").dietPlan.meals[0].foods[0],foodFromCatalog(known,110))
+})
+
 test("energy-neutral recomposition revision may use the feedback-only eight percent margin, not arbitrary new targets",()=>{
   const expanded={...macroStrategy,macroTargets:{calories:2000,protein:100,carbs:233.2,fats:74.13}}
   assert.deepEqual(validateRecompositionMacroTarget(parseNutritionStrategy(expanded),qRecomp,scientificCalculations),expanded.macroTargets)
@@ -1017,6 +1055,7 @@ test("photo feedback repairs a deleted snack, recalculates actuals and confirms 
   complete.meals[2].foods=snack
   const target=Object.fromEntries(Object.keys(numbers).map(k=>[k,Number((complete.meals.flatMap(m=>m.foods).reduce((a,f)=>a+f[k],0)).toFixed(1))]))
   const changed=structuredClone(complete); changed.meals[2].foods=[];changed.meals[2].totalCalories=0
+  changed.meals[0].foods[1].quantity="1 unidade"
   const c={...scientificCalculations,finalCalories:target.calories,protein:target.protein,carbs:target.carbs,fats:target.fats}
   const f={...generated,scientificTarget:target.calories,actualMacros:target,valuesMatch:false,macrosMatch:false}
   reset({dietPlan:changed,plans:{dietPlan:changed,workoutPlan},scientificCalculations:c,finalResults:f})
@@ -1033,12 +1072,16 @@ test("photo feedback repairs a deleted snack, recalculates actuals and confirms 
   state.records.set("progressPhotos/p1",savedPhoto)
   state.proposals=[ctx=>{
     assert.equal(ctx.editedPlanRepair,true);assert.deepEqual(ctx.emptyMeals,[2])
-    return ok([originalLayout[0],originalLayout[1],entries.map(([row,grams])=>({foodId:"taco-"+row,grams})),originalLayout[3]])
+    return ok([["m0f0",{portionId:"m0f1",grams:120}],originalLayout[1],entries.map(([row,grams])=>({foodId:"taco-"+row,grams})),originalLayout[3]])
   }]
   const r=await preview();assert.equal(r.status,200,await r.clone().text())
   assert.equal(state.writes.length,0)
-  const applied=await apply((await r.json()).proposalToken);assert.equal(applied.status,200,await applied.clone().text())
+  const bodyPreview=await r.json()
+  assert.match(bodyPreview.changes.join(" "),/porção registrada preservada por não haver peso verificável/)
+  assert.equal(state.calls.length,2) // one photo analysis and one proposal
+  const applied=await apply(bodyPreview.proposalToken);assert.equal(applied.status,200,await applied.clone().text())
   const saved=state.records.get("users/u1")
+  assert.equal(saved.dietPlan.meals[0].foods[1].quantity,"1 unidade")
   assert.deepEqual(saved.finalResults.actualMacros,target)
   assert.deepEqual(saved.scientificCalculations,c)
   assert.equal(saved.dietPlan.meals[2].foods.length,4)
