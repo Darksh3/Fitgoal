@@ -7,6 +7,8 @@ import { auth, db } from "@/lib/firebaseClient"
 import { doc, getDoc, updateDoc } from "firebase/firestore"
 import { ThemeToggle } from "@/components/theme-toggle"
 import FloatingChat from "@/components/floating-chat"
+import ProfilePhoto from "@/components/profile-photo"
+import { readProfilePhoto } from "@/lib/profile-photo"
 import { nutritionNumber, planNutrition, readUserCache, writeUserCache, type ManualDietAdjustments } from "@/lib/client-plan-view"
 import {
   User, TrendingUp, Database, Phone, CreditCard, LogOut, MessageCircle, Utensils,
@@ -74,6 +76,7 @@ interface Meal {
 export default function DashboardPage() {
   const router = useRouter()
   const [user, setUser] = useState<any>(null)
+  const [profilePhoto, setProfilePhoto] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [quizData, setQuizData] = useState<QuizData | null>(null)
   const [dietPlan, setDietPlan] = useState<DietPlan | null>(null)
@@ -145,6 +148,7 @@ export default function DashboardPage() {
       console.log("[v0] Usuário autenticado:", user ? user.uid : "anonymous")
       setLoading(true)
       setUser(user)
+      setProfilePhoto(null)
       setQuizData(null)
       setDietPlan(null)
       setScientificTarget(null)
@@ -221,6 +225,7 @@ export default function DashboardPage() {
         if (auth.currentUser?.uid !== user.uid) return
         if (docSnap.exists()) {
           const data = docSnap.data()
+          setProfilePhoto(readProfilePhoto(data.profilePhoto))
           console.log("[v0] Dados do usuário encontrados no Firestore")
 
           // VERIFICAR EXPIRAÇÃO DA ASSINATURA
@@ -560,10 +565,8 @@ export default function DashboardPage() {
           </div>
           <div>
             {isDemoMode && <small>Demonstração</small>}
-            <button type="button" className={styles.profileButton} aria-label="Abrir meus dados" onClick={() => goTo("/dashboard/dados")}>
-              <span className={styles.avatar} aria-hidden="true">{firstName.charAt(0).toUpperCase()}</span>
-              <span className={styles.profileName}>{displayName}</span><ChevronRight size={16} aria-hidden="true" />
-            </button>
+            <ProfilePhoto key={user?.uid || "demo"} uid={isDemoMode ? null : user?.uid || null} initial={firstName.charAt(0).toUpperCase()}
+              name={displayName} photo={profilePhoto} onPhotoChange={setProfilePhoto} onOpenData={() => goTo("/dashboard/dados")} />
           </div>
         </header>
         <div className={styles.content}>

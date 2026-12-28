@@ -208,7 +208,9 @@
   background: var(--fg-action);
   color: var(--fg-action-ink);
   font-weight: 750;
+  overflow: hidden;
 }
+.avatar img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: cover; }
 .profileName { font-size: 12px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .profileArrow, .profileButton > svg { flex: 0 0 auto; color: var(--fg-muted); }
 .demoFlag, .topbar > div:last-child > small { background: var(--fg-accent-soft); color: var(--fg-accent); border-radius: 6px; padding: 5px 8px; font-weight: 650; font-size: 11px; }
@@ -444,3 +446,27 @@
 @media (prefers-reduced-motion: reduce) {
   .shell *, .shell *::before, .shell *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Optional account photo, with the same initial fallback and premium colors. */
+.profileDialog {
+  color: var(--fg-text);
+  background: var(--fg-surface);
+  border: 1px solid var(--fg-border);
+  border-radius: 20px;
+  width: min(360px, calc(100% - 32px));
+  max-width: none;
+  padding: 20px;
+  margin: auto;
+  box-shadow: 0 22px 70px #0004;
+}
+.profileDialog::backdrop { background: #02060eb8; backdrop-filter: blur(4px); }
+.profileDialogHead { display: flex; align-items: center; justify-content: space-between; }
+.profileDialogHead h2 { font-size: 18px; font-weight: 700; }
+.profileClose { display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 10px; color: var(--fg-muted); background: var(--fg-soft); cursor: pointer; }
+.profileDialogIdentity { display: grid; justify-items: center; gap: 9px; margin-block: 20px; overflow-wrap: anywhere; text-align: center; }
+.profileAvatarLarge { width: 88px; height: 88px; border-radius: 20px; font-size: 32px; }
+.profileDialogAction { display: flex; width: 100%; align-items: center; gap: 10px; min-height: 46px; padding: 12px 13px; margin-top: 8px; text-align: left; border: 1px solid var(--fg-border); border-radius: 11px; background: var(--fg-soft); color: var(--fg-text); font-weight: 650; cursor: pointer; }
+.profileDialogAction > svg:last-child:not(:first-child) { margin-left: auto; }
+.profilePhotoPrimary { background: var(--fg-action); color: var(--fg-action-ink); border-color: transparent; }
+.profileDialogAction:disabled, .profileClose:disabled { opacity: .55; cursor: not-allowed; }
+.profilePhotoError { color: var(--fg-text); background: var(--fg-soft); border: 1px solid var(--fg-border); border-radius: 10px; padding: 10px; margin-top: 10px !important; }
