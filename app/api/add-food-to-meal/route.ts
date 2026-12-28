@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebaseAdmin"
 import { requireUser } from "@/lib/require-user"
 import { foodNameKey, foodPreferenceContext, readAdjustmentMacros, validateAdjustmentFood } from "@/lib/food-adjustment-validation"
+import { mealCulinaryErrors, MEAL_COMPOSITION_GUIDANCE } from "@/lib/plan-optimization-rules"
 import { generateText } from "ai"
 import { openai } from "@ai-sdk/openai"
 
@@ -91,6 +92,7 @@ REGRAS:
 4. Se é algo NÃO SAUDÁVEL (frituras, ultra processado, muito açúcar), REJEITE com "Alimento não é saudável"
 5. Se precisa de MUITA quantidade e não cabe nos macros, REJEITE
 6. Prefira alimentos simples e individuais para fácil medição. Informe a quantidade positiva real e os nutrientes correspondentes, sem preencher macros artificialmente.
+${MEAL_COMPOSITION_GUIDANCE}
 
 Se ACEITAR, retorne JSON:
 {
@@ -158,6 +160,12 @@ Se REJEITAR, retorne JSON:
     if (!food || existing.has(foodNameKey(food.name))) {
       return NextResponse.json({ error: "A IA não retornou alimento e quantidade válidos. Nenhuma alteração foi feita." }, { status: 422 })
     }
+    const priorErrors = new Set(mealCulinaryErrors({ name: mealContext, foods: mealFoods || [] }))
+    const culinaryErrors = mealCulinaryErrors({ name: mealContext, foods: [...(mealFoods || []), food] })
+      .filter(error => !priorErrors.has(error))
+    if (culinaryErrors.length) return NextResponse.json({
+      success: true, canAdd: false, message: culinaryErrors.join(" "),
+    })
     return NextResponse.json({
       success: true,
       canAdd: true,

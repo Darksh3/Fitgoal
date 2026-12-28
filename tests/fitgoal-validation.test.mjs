@@ -6,7 +6,7 @@ import {
   parseNutritionNumber,
   validateAndCalculateDiet,
   withinNutritionTarget,
-  mealCompositionErrors,
+  mealCompositionErrors, mealCulinaryErrors,
   explicitFoodWeightGrams,
   getMealFoodLimit,
 } from '../lib/plan-optimization-rules.ts'
@@ -309,4 +309,14 @@ test("8% is an explicit feedback-only tolerance and never changes the default 5%
   for(const m of p.meals) m.foods[0].protein*=1.07
   assert.equal(validateAndCalculateDiet(structuredClone(p),4,totals).isValid,false)
   assert.equal(validateAndCalculateDiet(structuredClone(p),4,totals,{},.08).isValid,true)
+})
+
+test("automatic snacks reject plain main-meal sides; dish context and other foods remain permitted",()=>{
+  for(const name of ["Café da Manhã","Lanche da Manhã","Lanche da Tarde","Ceia"]){
+    assert.ok(mealCulinaryErrors({name,foods:[{name:"Feijão-carioca cozido"}]}).length)
+    assert.ok(mealCulinaryErrors({name,foods:[{name:"Arroz integral cozido"}]}).length)
+    assert.deepEqual(mealCulinaryErrors({name,foods:[{name:"Pão francês"},{name:"Pasta de grão-de-bico"}]}),[])
+    assert.ok(mealCulinaryErrors({name,foods:[{name:"Aveia"},{name:"Azeite de oliva"}]}).length)
+  }
+  assert.deepEqual(mealCulinaryErrors({name:"Almoço",foods:[{name:"Arroz integral cozido"},{name:"Feijão-preto cozido"}]}),[])
 })

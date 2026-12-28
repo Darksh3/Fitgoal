@@ -92,7 +92,7 @@ export function foodPreferenceContext(quiz: any, preferences: any) {
   const context = {
     dieta: diet,
     alergias: allergies,
-    restricoes: textList(saved.foodRestrictions),
+    restricoes: [...new Set([...textList(saved.foodRestrictions), ...textList(saved.dietaryRestrictions)])],
     objetivo: textList(saved.goal ?? supplied.goal),
     preferencias: Object.fromEntries(preferenceKeys.map(key => [key, textList(source[key])])),
     permiteIAEscolher: (saved.letMadMusclesChoose ?? supplied.letMadMusclesChoose) === true,

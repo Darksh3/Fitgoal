@@ -14,7 +14,7 @@ import {
   NUTRITION_TARGET_TOLERANCE, DIET_FEEDBACK_TOLERANCE,
   getMealFoodLimit,
   isRicePortion, explicitFoodWeightGrams, MAX_RICE_GRAMS_PER_MEAL,
-  mealCompositionErrors,
+  mealCompositionErrors, mealCulinaryErrors,
   MEAL_COMPOSITION_GUIDANCE,
   parseNutritionNumber,
   parseFoodNutrition,
@@ -25,7 +25,7 @@ import { FOOD_CATALOG_VERSION, allowedFoodsForDiet, foodFromCatalog, type Catalo
 import { makeDietFeedbackReceipt, verifiedDietFeedbackReceipt, dietPlanDigest } from "@/lib/diet-feedback-receipt"
 import { solveLinearProgram } from "@/lib/diet-linear-solver"
 import { validateWorkoutFeedback, type StructuredWorkoutRecommendation, type FeedbackRange } from "@/lib/workout-feedback-contract"
-import { hasActiveDietOverlay, parseNutritionStrategy, validateRecompositionMacroTarget, needsPhaseReview, type NutritionPhase } from "@/lib/plan-feedback-audit"
+import { effectiveDietForRepair, hasRecordedEvolution, hasActiveDietOverlay, parseNutritionStrategy, validateRecompositionMacroTarget, needsPhaseReview, type NutritionPhase } from "@/lib/plan-feedback-audit"
 
 export const runtime = "nodejs"
 export const maxDuration = 120
@@ -40,7 +40,7 @@ type DietMirror = {
   nested: any
 }
 const DIET_MIRROR_VERSION = "diet-mirror-v9-edited-plan"
-const DIET_OPTIMIZATION_VERSION = "full-diet-v6-flexible-portions"
+const DIET_OPTIMIZATION_VERSION = "full-diet-v7-edited-meals"
 type ApprovedTarget = {
   kind: "reviewedNutritionTarget"
   uid: string
@@ -272,6 +272,9 @@ function baseData(uid: string, userData: any, photo: any, area: Area) {
   if (!plan || !snapshot || !same(plan, snapshot)) {
     throw new OptimizationError("O plano mudou desde esta avaliação. Faça uma nova análise corporal.", 409, "STALE_ANALYSIS")
   }
+  if (area === "dieta" && !same(userData.manualDietAdjustments ?? null, photo.currentPlansSnapshot?.manualDietAdjustments ?? null)) {
+    throw new OptimizationError("Os ajustes manuais mudaram desde esta avaliação. Faça uma nova análise para incluir as mudanças atuais.", 409, "STALE_DIET_EDITS")
+  }
   const q = userData.quizData ?? {}
   const profile = selectedQuiz(q)
   const recorded = selectedQuiz(photo.userQuizData ?? {})
@@ -319,14 +322,14 @@ function baseData(uid: string, userData: any, photo: any, area: Area) {
   const workoutFeedback = area === "treino" ? validateWorkoutFeedback(photo.workoutFeedback, suggestions, plan.days?.length ?? 0) : null
   const revision = digest({
     plan, profile, suggestions,
-    ...(area === "dieta" ? { dietProfile, finalResults: userData.finalResults, scientificCalculations: userData.scientificCalculations,
+    ...(area === "dieta" ? { dietProfile, finalResults: userData.finalResults, scientificCalculations: userData.scientificCalculations, manualDietAdjustments: userData.manualDietAdjustments ?? null,
       ...(strategy ? { strategy, phase: q.phase } : {}) } :
       { workoutProfile, trainingDays: q.trainingDays, trainingDaysPerWeek: q.trainingDaysPerWeek, workoutFeedback }),
   })
   // In a divergent case the selected copy must also reproduce the registered
   // totals and targets, including supplementation. The preview never writes.
   if (dietMirror) validatedDiet(plan, q, userData, photo)
-  return { plan, q, profile: dietProfile ? {...profile,...dietProfile} : profile, suggestions: suggestions as string[], revision, planKey, dietMirror, workoutFeedback }
+  return { rawPlan: plan, plan: area === "dieta" && !dietMirror ? effectiveDietForRepair(plan, userData.manualDietAdjustments) : plan, q, profile: dietProfile ? {...profile,...dietProfile} : profile, suggestions: suggestions as string[], revision, planKey, dietMirror, workoutFeedback }
 }
 
 function numberOrReview(value: unknown): number {
@@ -435,11 +438,15 @@ function validatedDiet(plan: any, q: any, userData: any, photo: any) {
   if (q.allergies !== "nao" || q.allergyDetails?.trim()) {
     review("A dieta possui restrições que exigem revisão profissional antes de alteração.")
   }
-  // Legacy overlays may include unmeasured additions or hidden foods outside
-  // the stored plan. Never optimize an invisible copy or double-count them.
-  if (hasActiveDietOverlay(plan, userData.manualDietAdjustments)) {
-    review("A dieta possui ajustes manuais ainda não incorporados ao plano validado. Revise a geração antes de otimizar; os ajustes atuais foram preservados.")
-  }
+  // Use the effective edit state only when it is the exact reviewed snapshot.
+  const activeOverlay = hasActiveDietOverlay(plan, userData.manualDietAdjustments)
+  if (activeOverlay && !same(userData.manualDietAdjustments, photo.currentPlansSnapshot?.manualDietAdjustments))
+    review("Os ajustes manuais não correspondem à avaliação. Faça nova análise.")
+  if (activeOverlay && (!same(userData.dietPlan, plan) || !same(userData.plans?.dietPlan, plan)))
+    review("Sincronize as versões do plano antes de incorporar ajustes manuais.")
+  if (activeOverlay && (userData.manualDietAdjustments?.addedFoods ?? []).some((f: any) =>
+    !Number.isInteger(f?.mealIndex) || f.mealIndex < 0 || f.mealIndex >= (plan?.meals?.length ?? 0)))
+    review("Uma adição manual não tem refeição identificada. Corrija esse registro antes de otimizar.")
   const mealCount = getMealCountByGoal(q.goal).count
   const c = userData.scientificCalculations
   const f = userData.finalResults
@@ -515,12 +522,13 @@ function validatedDiet(plan: any, q: any, userData: any, photo: any) {
   if (!Array.isArray(plan.meals) || plan.meals.length !== mealCount || plan.meals.some((m: any) => !Array.isArray(m?.foods) || m.foods.length > 30)) {
     review("A estrutura de refeições precisa ser conferida.")
   }
-  const original = copy(plan)
+  const original = copy(effectiveDietForRepair(plan, userData.manualDietAdjustments))
+  const emptyMeal = original.meals.some((m: any) => m.foods.length === 0)
   // Separate structural/numeric validation from matching the daily target.
   // A stale generation summary is not proof that current food data is invalid.
   const baseline = sumFoods(original.meals.flatMap((meal: any) => meal.foods))
-  const validation = validateAndCalculateDiet(original, mealCount, baseline)
-  if (!validation.isValid || !validation.totals || target.calories <= 0 || baseline.calories <= 0 ||
+  const validation = validateAndCalculateDiet(original, mealCount, baseline, {}, NUTRITION_TARGET_TOLERANCE, { allowEmptyMeals: true, allowUnmeasuredManual: activeOverlay })
+  if (!validation.isValid || !validation.totals || target.calories <= 0 ||
       nutrients.some(k => !Number.isFinite(target[k]) || target[k] < 0)) {
     return nutritionError("A dieta atual contém dados nutricionais inválidos: " +
       validation.errors.slice(0, 4).join(" ") + " Nenhuma alteração foi efetuada.", "DIET_RESULTS_NOT_VALIDATED")
@@ -537,7 +545,8 @@ function validatedDiet(plan: any, q: any, userData: any, photo: any) {
   // Only a fresh snapshot of a synchronized, explicitly edited plan can enter
   // repair mode. Never use this exception to validate conflicting mirrors,
   // missing nutrients, invisible overlays, new calorie goals or old snapshots.
-  const repair = (!matchesDaily || !matchesGeneration) &&
+  const requiresRepair = !matchesDaily || !matchesGeneration || emptyMeal || activeOverlay
+  const repair = requiresRepair &&
     f.valuesMatch === false && f.macrosMatch === false &&
     same(userData.dietPlan, plan) && same(userData.plans?.dietPlan, plan) &&
     same(snapshot?.dietPlan, plan) && same(snapshot?.finalResults, f) && same(snapshot?.scientificCalculations, c) &&
@@ -546,7 +555,7 @@ function validatedDiet(plan: any, q: any, userData: any, photo: any) {
     nutrients.every(k => typeof f.actualMacros?.[k] === "number" &&
       withinNutritionTarget(f.actualMacros[k], k === "calories" ? c.finalCalories : c[k], historicalTolerance)) &&
     Math.abs(c.finalCalories - (4*c.protein + 4*c.carbs + 9*c.fats)) <= c.finalCalories * .02
-  if ((!matchesDaily || !matchesGeneration) && !repair) {
+  if (requiresRepair && !repair) {
     return nutritionError(!matchesDaily
       ? "A dieta atual não atende às metas registradas e não foi possível comprovar uma edição de um plano válido. Gere uma dieta válida antes de otimizar."
       : "Os totais nutricionais registrados em finalResults divergem da soma dos alimentos e suplementos do plano atual. Revise a geração antes de otimizar.",
@@ -578,7 +587,7 @@ function validatedDiet(plan: any, q: any, userData: any, photo: any) {
 }
 
 function selectedDietTargets(base: ReturnType<typeof baseData>, userData: any, photo: any, uid: string, photoId: string) {
-  const d = validatedDiet(base.plan, base.q, userData, photo)
+  const d = validatedDiet(base.rawPlan, base.q, userData, photo)
   if (photo.nutritionTargetRequest?.phase && photo.nutritionTargetRequest.status === "pending") {
     return review("A estratégia de fase foi aceita e aguarda revisão das metas. O plano atual foi preservado.")
   }
@@ -588,7 +597,7 @@ function selectedDietTargets(base: ReturnType<typeof baseData>, userData: any, p
   }
   const strategy = parseNutritionStrategy(photo.nutritionStrategy)
   const c = userData.scientificCalculations
-  const revised = !d.repair && !approval && !needsPhaseReview(strategy, base.q, userData) &&
+  const revised = (!d.repair || hasRecordedEvolution(base.q, photo.previousAnalysis, dateMs(photo.createdAt))) && !approval && !needsPhaseReview(strategy, base.q, userData) &&
     c.targetSource !== "nutrition-professional-review" ? validateRecompositionMacroTarget(strategy, base.q, c) : null
   const macroAdjustment: MacroTargetChange | null = revised ? {
     kind: "recompositionMacroTarget", target: revised,
@@ -614,7 +623,7 @@ function previewRevision(base: ReturnType<typeof baseData>, photo: any, area: Ar
 function dietMirrorChanges(base: ReturnType<typeof baseData>, userData: any, photo: any): string[] {
   const mirror = base.dietMirror
   if (!mirror) return review("As versões da dieta já estão sincronizadas.")
-  const validation = validatedDiet(base.plan, base.q, userData, photo)
+  const validation = validatedDiet(base.rawPlan, base.q, userData, photo)
   const other = mirror.source === "dietPlan" ? mirror.nested : mirror.direct
   const otherLabel = mirror.source === "dietPlan" ? "plans.dietPlan" : "dietPlan"
   let otherValid = false
@@ -777,6 +786,7 @@ function applyDietLayout(layout: unknown, base: ReturnType<typeof baseData>, use
       if (ref !== null) {
         const label = /^m\d+f\d+$/.test(ref) ? ref : "(identificador inválido)"
         if (!byId.has(ref)) return review(`${position}: porção registrada desconhecida ${label}. Use um ID de portions ou um objeto foodId/grams do catálogo; não use um ID do catálogo como porção registrada.`)
+        if (byId.get(ref).__unmeasuredManual === true) return review(`${position}: a adição manual não possui peso informado. Substitua-a por uma porção mensurável de composição conhecida, sem inventar a quantidade anterior.`)
         if (used.has(ref)) return review(`${position}: porção registrada ${label} já utilizada em ${used.get(ref)}. Para repetir o alimento em outra refeição, use foodId/grams com referência permitida; não duplique a porção original.`)
         used.set(ref, position)
         if (portionObject && typeof entry === "object" && entry !== null && "grams" in entry) return resizeRegisteredPortion(byId.get(ref), entry.grams)
@@ -796,6 +806,8 @@ function applyDietLayout(layout: unknown, base: ReturnType<typeof baseData>, use
       catch { return review("A quantidade proposta precisa ser revisada.") }
     })
     enforceExistingPortionLimits(candidate.meals[i].foods)
+    const culinaryErrors = mealCulinaryErrors(candidate.meals[i])
+    if (culinaryErrors.length) return review(culinaryErrors.join(" "))
     // Legacy meals are not invalidated solely for an unchanged large rice
     // portion. A changed meal must respect the new composition policy.
     if (!same(candidate.meals[i].foods, original.meals[i].foods)) {
@@ -833,7 +845,7 @@ function applyDietLayout(layout: unknown, base: ReturnType<typeof baseData>, use
   if (macroAdjustment && (["protein", "carbs", "fats"] as const).some(k => {
     const before = macroAdjustment.previous[k], after = macroAdjustment.target[k]
     const oldActual = actual[k] + supplement[k], newActual = totals[k] + supplement[k]
-    return before !== after && (Math.sign(after-before)*(newActual-oldActual) <= 0 ||
+    return before !== after && ((!repair && Math.sign(after-before)*(newActual-oldActual) <= 0) ||
       Math.abs(newActual-after) >= Math.abs(oldActual-after))
   })) return review("O ajuste proposto deve aproximar os macros reais das novas metas, não apenas alterar os números da meta.")
   if (macroAdjustment && nutrients.some(k => !withinNutritionTarget(totals[k], originalTarget[k], DIET_FEEDBACK_TOLERANCE))) {
@@ -2444,8 +2456,9 @@ async function propose(area: Area, base: ReturnType<typeof baseData>, userData: 
       targetReviewedByProfessional: Boolean(d.approval),
       reviewedPhase: d.approval?.phase ?? null,
       targetRecompositionAdjustment: d.macroAdjustment ?? null,
-      originalMealTotals: d.actual, editedPlanRepair: d.repair, suggestions: base.suggestions }
+      originalMealTotals: d.actual, editedPlanRepair: d.repair, emptyMeals: d.original.meals.flatMap((m:any,i:number)=>m.foods.length?[]:[i]), suggestions: base.suggestions }
     rules = 'Use duas formas distintas: (1) "m0f0" ou {"portionId":"m0f0"} copia exatamente uma porção presente em portions, uma única vez no dia; (2) {"foodId":"taco-3","grams":100} usa um alimento de availableFoodsPer100g e o peso inteiro escolhido. Os IDs m...f... e taco-... são de tipos diferentes. Nunca envie taco-... como string, nem m...f... em foodId. Para repetir um alimento em outra refeição ou alterar a quantidade de alimento disponível no catálogo, utilize foodId/grams em cada refeição, não a mesma porção registrada. Use macroCreditBudget como um SALDO de trabalho: balanceToTarget = meta - soma real do dia (negativo indica excedente que precisa reduzir); existingCreditIncludedInBalance já faz parte desse saldo, NUNCA some novamente. Ao retirar uma porção libere os macros reais dela no saldo diário; ao substituir, libere a porção original e desconte somente os macros reais da nova; ao adicionar, desconte os macros da quantidade nova; ao mover entre refeições, não altere o saldo diário. Pode usar crédito de uma refeição em outra para implementar o feedback, respeitando maxFoods e as preferências. Não é obrigatório gastar todo crédito nem igualar os macros isolados de cada substituição: se o feedback pede reduzir determinado macro, não o reponha automaticamente. Escolha pesos/ingredientes conforme o saldo de cada nutriente e o conjunto do feedback. Nunca some créditos aos macros de um alimento, nunca altere a meta por causa do crédito. O servidor recalcula e liquida o saldo. Some os nutrientes por item e compare com acceptedDailyRanges antes de responder. Pode adicionar alimentos do catálogo permitido e redimensionar alimentos JÁ registrados com peso explícito. Para mudar a quantidade de um item existente sem trocar o alimento, use {"op":"resize","portionId":"m0f0","grams":100} em edits, ou {"portionId":"m0f0","grams":100} em layout. Leia resizable e seu per100g/maxGrams; o servidor calcula os nutrientes proporcionais aos dados registrados da MESMA preparação, sem inventar valores. Não converter porções sem peso explícito. Isso permite reduzir azeite, elevar porções de cereais e redistribuir alimentos mesmo quando não têm catalogId; use o máximo de liberdade pertinente nas demais refeições antes de desistir. Para aumentar o espaço de ajuste, identifique porções existentes que podem variar incluindo resize com a quantidade atual ou escolhida. O servidor pode reequilibrar as quantidades reais da proposta, sempre respeitando a direção das mudanças explícitas, os limites de composição e a auditoria independente. O código calcula os macros; não envie valores nutricionais. Mantenha a quantidade de refeições, os limites de alimentos por tipo de refeição, os limites do gerador (aveia até 60 g), suplementação e a meta fornecida; respeite preferências, praticidade e restrições. As metas não podem ser modificadas nesta etapa pela IA; use somente a meta fornecida pelo servidor. Se targetRecompositionAdjustment existir, a meta fornecida é o pequeno ajuste de macros energeticamente neutro previamente validado e ainda sujeito à confirmação. Esta é uma reformulação do cardápio inteiro, não uma substituição isolada de refeição. Você pode recompor TODAS as refeições, adicionar, substituir, remover, alterar quantidades e redistribuir os alimentos e macros entre horários; escolha mudanças pertinentes ao conjunto das sugestões, às preferências, à rotina e ao objetivo. Não é necessário dar a cada refeição os macros ou calorias antigos, nem se prender aos totais originais. O limite é a meta diária: a soma real de calorias e de cada macro deve ficar dentro de 8% da meta diária válida fornecida (não da dieta anterior). Busque a meta central e use essa margem apenas quando melhorar a execução do feedback, nunca para justificar uma piora ou acumular desvios entre avaliações. Se editedPlanRepair=true, corrija as divergências em direção às metas registradas sem criar novas metas. Mantenha refeições completas e praticáveis; observe flexibleEnergyPerMeal como faixa ampla de equilíbrio, não como meta de cada refeição. referenceDistributionNotMandatory é apenas uma referência inicial, inclusive em metas diárias revisadas. Preserve alimentos/porções úteis quando fizer sentido, mas não trate o cardápio antigo como obrigação. Justifique a reformulação pelo feedback e não invente mudanças só para variar. Não invente porções, não repita o mesmo ID nem altere a suplementação. Se a proposta exigir mudança de meta sem aprovação, ou ingrediente não disponível, use supported:false ou partial:true apenas se uma parte justificável puder ser feita dentro das restrições. Layout: uma lista de listas de strings e/ou objetos foodId/grams, uma por refeição. Para ajustes pontuais, PREFIRA o formato edits, que preserva as outras porções automaticamente. Exemplo de sintaxe (IDs fictícios): {"supported":true,"edits":[{"op":"replace","portionId":"m0f0","foodId":"taco-3","grams":100}],"partial":false}. replace SUBSTITUI o item original no mesmo lugar (não acrescenta um item); remove usa apenas op e portionId; move usa op, portionId e mealIndex de destino (índice começa em zero); add usa op, mealIndex, foodId e grams. Use add só quando houver uma vaga após todas as mudanças. Não envie layout e edits juntos. Para reformulação ampla, use layout completo. Consulte maxFoods e freeSlots de CADA refeição, contando todos os itens finais: nunca retorne mais alimentos que maxFoods, nem todos os itens originais mais as novas versões dos mesmos alimentos. Quando alterar uma quantidade, substitua a porção antiga pela nova, não duplique o ingrediente. Priorize o benefício do conjunto do feedback sobre manter cada refeição igual. Reorganize integralmente quando necessário; não concentre ajustes em um ou dois itens se houver outras porções compatíveis. Se o feedback pedir aproximar carboidratos e a proposta baixar carboidratos, não considere a meta contemplada. Nunca altere meta só para aprovar proposta rejeitada.' + "\n" + MEAL_COMPOSITION_GUIDANCE
+    rules += " Se editedPlanRepair estiver ativo, recupere as refeições vazias e a distribuição usando os alimentos realmente registrados. Itens marcados __unmeasuredManual não possuem quantidade verificável: não os copie, converta, nem invente peso; substitua-os por porções medidas que atendam ao objetivo, quando possível. O saldo já contém todos os itens visíveis."
   } else {
     return proposeWorkout(base)
   }
@@ -2624,7 +2637,7 @@ export async function POST(request: NextRequest) {
         const userData = u.data()
         const base = baseData(owner, userData, photo, "dieta")
         if (base.dietMirror) throw new OptimizationError("Sincronize as duas versões da dieta antes de aprovar uma nova meta.", 409, "DIET_SYNC_REQUIRED")
-        const original = validatedDiet(base.plan, base.q, userData, photo)
+        const original = validatedDiet(base.rawPlan, base.q, userData, photo)
         const requestedPhase = photo.nutritionTargetRequest.phase
         if (requestedPhase && (!["cutting", "bulking", "recomposicao"].includes(requestedPhase) ||
             body.reviewedPhase !== requestedPhase || parseNutritionStrategy(photo.nutritionStrategy)?.phase !== requestedPhase)) {
@@ -2670,9 +2683,9 @@ export async function POST(request: NextRequest) {
       if (area === "treino") checkGlobalWorkout(base,proposal.layout,result.candidate)
       const actualChanges = previewChanges(area, base.plan, result.candidate, result.reviewedTarget, area === "treino" ? proposal.layout : undefined)
       if (!actualChanges.length) return review("Nenhuma mudança concreta e válida pôde ser preparada.")
-      const dietCheck = area === "dieta" ? validatedDiet(base.plan, base.q, userData, photo) : null
+      const dietCheck = area === "dieta" ? validatedDiet(base.rawPlan, base.q, userData, photo) : null
       const changes = area === "treino" ? [...workoutCoverageLines(base.suggestions, proposal.coverage), ...actualChanges] :
-        [...dietQualityLines(proposal.dietQuality,base.suggestions), ...(proposal.catalogAmountsFitted ? ["Os pesos de alimentos selecionados e/ou porções já registradas foram ajustados matematicamente para respeitar as metas diárias. Nenhum ingrediente, horário ou meta foi trocado por esse ajuste. Confira os valores finais abaixo."] : []), ...(dietCheck?.repair ? ["A dieta editada foi recalculada; a proposta corrige as divergências mantendo as metas já registradas. Nenhuma alteração será salva sem confirmação."] : dietCheck?.historicalFlagsUnconfirmed ?
+        [...dietQualityLines(proposal.dietQuality,base.suggestions), ...(proposal.catalogAmountsFitted ? ["Os pesos de alimentos selecionados e/ou porções já registradas foram ajustados matematicamente para respeitar as metas diárias. Nenhum ingrediente, horário ou meta foi trocado por esse ajuste. Confira os valores finais abaixo."] : []), ...(dietCheck?.repair ? ["A dieta editada foi recalculada; a proposta corrige as divergências contra as metas válidas. Confira separadamente eventual revisão das metas e as alterações por refeição. Nenhuma alteração será salva sem confirmação."] : dietCheck?.historicalFlagsUnconfirmed ?
           ["A marcação antiga de validação estava ausente ou negativa, mas todos os valores registrados foram conferidos novamente e passaram pela validação. Nenhuma meta foi alterada por essa conferência."] : []), ...actualChanges]
       const proposalToken = seal({ uid, photoId, area, revision: previewRevision(base, photo, area),
         expiresAt: Date.now() + 10 * 60 * 1000, proposal })
@@ -2697,7 +2710,7 @@ export async function POST(request: NextRequest) {
         if (area !== "dieta" || !base.dietMirror) throw new OptimizationError("A sincronização não corresponde mais ao plano. Prepare uma nova prévia.", 409, "STALE_PREVIEW")
         // Re-check all macros, profile and both copies in the transaction.
         const mirror = base.dietMirror
-        validatedDiet(base.plan, base.q, userData, photo)
+        validatedDiet(base.rawPlan, base.q, userData, photo)
         const repairId = digest({ uid, photoId, revision: signed.revision })
         const backupRef = userRef.collection("dietMirrorRepairs").doc(repairId)
         // The backup lives outside the user document to avoid duplicating the
@@ -2729,6 +2742,7 @@ export async function POST(request: NextRequest) {
         workoutPlan: userData?.workoutPlan ?? userData?.plans?.workoutPlan ?? null,
         scientificCalculations: userData?.scientificCalculations ?? null,
         finalResults: userData?.finalResults ?? null,
+        ...(area === "dieta" ? {manualDietAdjustments: userData?.manualDietAdjustments ?? null} : {}),
       }
       const appliedAt = new Date().toISOString()
       const update: Record<string, any> = {
@@ -2748,6 +2762,9 @@ export async function POST(request: NextRequest) {
       }
       if (area === "dieta") {
         update.finalResults = result.finalResults
+        if (hasActiveDietOverlay(base.rawPlan, userData.manualDietAdjustments)) {
+          update.manualDietAdjustments = {addedFoods: [], removedFoods: []}
+        }
         if (result.scientificCalculations) update.scientificCalculations = result.scientificCalculations
         if (result.reviewedTarget?.kind === "reviewedNutritionTarget" && result.reviewedTarget.phase) {
           update.nutritionPhaseStrategy = {

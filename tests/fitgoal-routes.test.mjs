@@ -338,7 +338,7 @@ await run("diet route publishes a balanced candidate on first request and preser
   const totals = { calories: 2100, protein: 154, carbs: 214, fats: 70 }
   const candidate = { meals: names.map((name, i) => ({
     name,
-    foods: i === 0 ? proposed : [{
+    foods: name === "Almoço" ? proposed : [{
       name: "Item sintético de teste " + i, quantity: "100g",
       ...Object.fromEntries(Object.keys(totals).map(key => [key, (totals[key] - desired[key]) / (names.length - 1)])),
     }],
@@ -349,8 +349,8 @@ await run("diet route publishes a balanced candidate on first request and preser
   assert.equal(state.models.length, 1)
   assert.deepEqual(state.data.workoutPlan, oldWorkout)
   assert.ok(state.data.finalResults.macrosMatch && state.data.finalResults.valuesMatch)
-  assert.notDeepEqual(state.data.dietPlan.meals[0].foods.map(food => food.quantity), proposed.map(food => food.quantity))
-  assert.deepEqual(state.data.dietPlan.meals[0].foods.map(food => food.name), proposed.map(food => food.name))
+  assert.notDeepEqual(state.data.dietPlan.meals[names.indexOf("Almoço")].foods.map(food => food.quantity), proposed.map(food => food.quantity))
+  assert.deepEqual(state.data.dietPlan.meals[names.indexOf("Almoço")].foods.map(food => food.name), proposed.map(food => food.name))
 })
 
 await run("expanded references recognize safe aliases and keep unknown preparations fixed", async () => {
@@ -392,7 +392,7 @@ await run("five-meal synthetic high-demand fixture preserves unknown foods and a
   const names = getMealCountByGoal(["perder-peso", "ganhar-massa"]).names
   const seeds = [
     [[53, 55], [488, 100], [182, 100], [448, 180]],
-    [[129, 180], [410, 90], [561, 90]],
+    [[129, 180], [488, 90], [448, 90]],
     [[3, 230], [410, 130], [567, 90], [260, 10], [100, 80], [129, 100]],
     [[179, 100], [7, 35], [448, 180], [557, 15]],
     [[3, 180], [301, 100], [129, 100], [260, 10]],
@@ -461,7 +461,7 @@ await run("reproduces the live QA target and balances a synthetic five-meal sele
   const names = getMealCountByGoal(["perder-peso", "ganhar-massa"]).names
   const seeds = [
     [[53, 55], [488, 100], [182, 150], [448, 180]],
-    [[129, 180], [410, 60], [561, 90]],
+    [[129, 180], [488, 60], [448, 90]],
     [[3, 230], [410, 100], [567, 120], [260, 15], [100, 80], [129, 100]],
     [[179, 160], [7, 50], [448, 180], [557, 20]],
     [[3, 250], [301, 80], [129, 150], [260, 15]],
