@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation"
 import { onAuthStateChanged } from "firebase/auth"
 import { auth } from "@/lib/firebaseClient"
 import { Button } from "@/components/ui/button"
-import { Send, CheckCircle, AlertCircle } from "lucide-react"
+import { Send, CheckCircle, AlertCircle, ArrowLeft } from "lucide-react"
+import styles from "../premium-pages.module.css"
 
 export default function RecomendacoesPage() {
   const router = useRouter()
@@ -70,89 +71,91 @@ export default function RecomendacoesPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
-          <p className="text-gray-600 dark:text-gray-400">Carregando...</p>
+      <main className={styles.page}>
+        <div className={`${styles.container} ${styles.empty}`} role="status">
+          <div className="animate-spin rounded-full h-9 w-9 border-2 border-[var(--fg-track)] border-t-[var(--fg-accent)]" aria-hidden="true" />
+          <p>Carregando...</p>
         </div>
-      </div>
+      </main>
     )
   }
 
   return (
-    <div className="w-full max-w-4xl mx-auto px-4 py-8">
-      <div className="mb-12">
-        <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-2">Recomendações e Sugestões</h1>
-        <p className="text-gray-600 dark:text-gray-400">
-          Sua opinião é muito importante! Nos ajude a melhorar o FitGoal com suas sugestões
-        </p>
-      </div>
-
-      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-lg p-8 mb-8">
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">
-              Sua Sugestão ou Recomendação
-            </label>
-            <textarea
-              value={feedback}
-              onChange={(e) => setFeedback(e.target.value)}
-              placeholder="Conte-nos o que você gostaria de melhorar ou qual nova funcionalidade gostaria de ver no FitGoal..."
-              className="w-full h-32 px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              disabled={submitting}
-            />
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
-              {feedback.length}/1000 caracteres
-            </p>
+    <main className={styles.page}>
+      <div className={`${styles.container} !max-w-4xl`}>
+        <button type="button" className={styles.backButton} onClick={() => router.back()}>
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar
+        </button>
+        <header className={styles.header}>
+          <div className={styles.headerTitle}>
+            <h1>Recomendações e sugestões</h1>
+            <p>Sua opinião é muito importante! Nos ajude a melhorar o FitGoal com suas sugestões.</p>
           </div>
+        </header>
 
-          {error && (
-            <div className="flex items-center gap-3 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
-              <AlertCircle className="h-5 w-5 text-red-600 dark:text-red-400" />
-              <p className="text-red-700 dark:text-red-300">{error}</p>
+        <section className={`${styles.card} p-5 sm:p-7 mb-5`}>
+          <form onSubmit={handleSubmit} className="space-y-5">
+            <div>
+              <label htmlFor="feedback" className="block font-semibold text-[var(--fg-text)] text-sm mb-3">
+                Sua sugestão ou recomendação
+              </label>
+              <textarea
+                id="feedback"
+                value={feedback}
+                onChange={(e) => setFeedback(e.target.value)}
+                placeholder="Conte-nos o que você gostaria de melhorar ou qual nova funcionalidade gostaria de ver no FitGoal..."
+                className={`${styles.field} min-h-[160px] resize-y`}
+                disabled={submitting}
+              />
+              <p className={`${styles.muted} text-sm mt-2 text-right`}>{feedback.length}/1000 caracteres</p>
             </div>
-          )}
 
-          {submitted && (
-            <div className="flex items-center gap-3 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg">
-              <CheckCircle className="h-5 w-5 text-green-600 dark:text-green-400" />
-              <p className="text-green-700 dark:text-green-300">Obrigado! Sua sugestão foi enviada com sucesso.</p>
-            </div>
-          )}
+            {error && (
+              <div className={`${styles.danger} flex items-start gap-3`} role="alert">
+                <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <p>{error}</p>
+              </div>
+            )}
 
-          <div className="flex gap-4">
-            <button
-              type="submit"
-              disabled={submitting || !feedback.trim()}
-              className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white font-semibold py-3 px-6 rounded-lg flex items-center justify-center gap-2 transition-colors"
-            >
+            {submitted && (
+              <div className="flex items-start gap-3 p-4 rounded-xl border border-[var(--fg-border)] bg-[var(--fg-success-soft)] text-[var(--fg-success)]" role="status">
+                <CheckCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <p>Obrigado! Sua sugestão foi enviada com sucesso.</p>
+              </div>
+            )}
+
+            <button type="submit" disabled={submitting || !feedback.trim()} className={`${styles.primaryButton} w-full`}>
               {submitting ? (
                 <>
-                  <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white"></div>
+                  <div className="animate-spin rounded-full h-4 w-4 border-2 border-current border-t-transparent" aria-hidden="true" />
                   Enviando...
                 </>
               ) : (
                 <>
-                  <Send className="h-5 w-5" />
-                  Enviar Sugestão
+                  <Send className="h-4 w-4" aria-hidden="true" /> Enviar sugestão
                 </>
               )}
             </button>
-          </div>
-        </form>
-      </div>
+          </form>
+        </section>
 
-      {/* Info Box */}
-      <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-8">
-        <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-3">Como suas sugestões nos ajudam</h3>
-        <ul className="space-y-2 text-gray-700 dark:text-gray-300">
-          <li>✓ Todas as sugestões são lidas pela nossa equipe de desenvolvimento</li>
-          <li>✓ Você pode compartilhar ideias de novas funcionalidades</li>
-          <li>✓ Reportar problemas ou melhorias de usabilidade</li>
-          <li>✓ Sugerir conteúdo ou recursos que gostaria de ver</li>
-          <li>✓ Suas sugestões podem influenciar o futuro do FitGoal!</li>
-        </ul>
+        <section className={`${styles.card} p-5 sm:p-7`}>
+          <h2 className={styles.sectionTitle}>Como suas sugestões nos ajudam</h2>
+          <ul className={`${styles.muted} text-sm space-y-3 mt-4`}>
+            {[
+              "Todas as sugestões são lidas pela nossa equipe de desenvolvimento",
+              "Você pode compartilhar ideias de novas funcionalidades",
+              "Reportar problemas ou melhorias de usabilidade",
+              "Sugerir conteúdo ou recursos que gostaria de ver",
+              "Suas sugestões podem influenciar o futuro do FitGoal!",
+            ].map((item) => (
+              <li key={item} className="flex gap-3 items-start">
+                <CheckCircle className="w-4 h-4 mt-0.5 text-[var(--fg-accent)] shrink-0" aria-hidden="true" /> {item}
+              </li>
+            ))}
+          </ul>
+        </section>
       </div>
-    </div>
+    </main>
   )
 }

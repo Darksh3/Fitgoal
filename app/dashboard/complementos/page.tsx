@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation"
 import Image from "next/image"
 import { onAuthStateChanged } from "firebase/auth"
 import { auth } from "@/lib/firebaseClient"
-import { Lock, Download, ShoppingCart } from "lucide-react"
+import { Lock, Download, ShoppingCart, ArrowLeft } from "lucide-react"
 import { usePixel } from "@/components/pixel-tracker"
+import styles from "../premium-pages.module.css"
 
 interface OrderBumpStatus {
   ebook: boolean
@@ -105,101 +106,82 @@ export default function ComplementosPage() {
 
   if (loading || loadingBumps) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
-          <p className="text-gray-600 dark:text-gray-400">Carregando complementos...</p>
+      <main className={styles.page}>
+        <div className={`${styles.container} ${styles.empty}`} role="status">
+          <div className="animate-spin rounded-full h-9 w-9 border-2 border-[var(--fg-track)] border-t-[var(--fg-accent)]" aria-hidden="true" />
+          <p>Carregando complementos...</p>
         </div>
-      </div>
+      </main>
     )
   }
 
   return (
-    <div className="w-full max-w-6xl mx-auto px-4 py-8">
-      <div className="mb-12">
-        <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-2">Complementos</h1>
-        <p className="text-gray-600 dark:text-gray-400">
-          Acesse conteúdos exclusivos para potencializar seus resultados
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-        {orderBumps.map((bump) => (
-          <div key={bump.id} className="flex flex-col gap-4">
-            {/* Card com imagem da capa */}
-            <div className="relative overflow-hidden rounded-lg shadow-lg">
-              <Image
-                src={bump.cover}
-                alt={bump.name}
-                width={400}
-                height={500}
-                className={`w-full h-auto object-cover transition-all ${bump.purchaseStatus === "locked" ? "blur-sm" : ""
-                  }`}
-              />
-
-              {/* Lock overlay para itens bloqueados */}
-              {bump.purchaseStatus === "locked" && (
-                <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                  <div className="text-center">
-                    <Lock className="h-16 w-16 text-white mx-auto mb-2" />
-                    <p className="text-white font-bold text-lg">Bloqueado</p>
-                  </div>
-                </div>
-              )}
-
-              {/* Badge de adquirido */}
-              {bump.purchaseStatus === "purchased" && (
-                <div className="absolute top-3 right-3 bg-green-500 text-white px-3 py-1 rounded-full text-sm font-semibold flex items-center gap-1">
-                  <span>✓</span>
-                  <span>Adquirido</span>
-                </div>
-              )}
-            </div>
-
-            {/* Informações e botão */}
-            <div>
-              <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">{bump.name}</h2>
-              <p className="text-gray-600 dark:text-gray-400 mb-4 leading-relaxed">
-                {bump.description}
-              </p>
-
-              {/* Botão de ação */}
-              {bump.purchaseStatus === "purchased" ? (
-                <a
-                  href={bump.downloadUrl}
-                  download
-                  className="w-full bg-green-600 hover:bg-green-700 text-white font-semibold py-3 px-6 rounded-lg flex items-center justify-center gap-2 transition-colors"
-                >
-                  <Download className="h-5 w-5" />
-                  Baixar Agora
-                </a>
-              ) : (
-                <button
-                  onClick={() => handleAcquire(bump.id as "ebook" | "protocolo")}
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-6 rounded-lg flex items-center justify-center gap-2 transition-colors"
-                >
-                  <ShoppingCart className="h-5 w-5" />
-                  Adquirir Agora
-                </button>
-              )}
-            </div>
+    <main className={styles.page}>
+      <div className={styles.container}>
+        <button type="button" className={styles.backButton} onClick={() => router.back()}>
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar
+        </button>
+        <header className={styles.header}>
+          <div className={styles.headerTitle}>
+            <h1>Complementos</h1>
+            <p>Acesse conteúdos exclusivos para potencializar seus resultados</p>
           </div>
-        ))}
-      </div>
+        </header>
 
-      {/* Informações adicionais */}
-      <div className="mt-16 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-8">
-        <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-3">
-          Potencialize seus Resultados
-        </h3>
-        <p className="text-gray-700 dark:text-gray-300 mb-4">
-          Nossos complementos foram desenvolvidos para complementar seu plano de transformação corporal.
-          Acesse conteúdo exclusivo, dicas avançadas e protocolos especializados para atingir seus objetivos ainda mais rápido.
-        </p>
-        <p className="text-sm text-gray-600 dark:text-gray-400">
-          Todas as compras incluem acesso vitalício ao conteúdo.
-        </p>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {orderBumps.map((bump) => (
+            <article key={bump.id} className={`${styles.card} flex flex-col overflow-hidden`}>
+              <div className="relative overflow-hidden bg-[var(--fg-soft)] flex items-center justify-center p-5 sm:p-6">
+                <Image
+                  src={bump.cover}
+                  alt={bump.name}
+                  width={400}
+                  height={500}
+                  className={`w-full max-w-[300px] h-auto max-h-[340px] rounded-xl object-contain transition-all ${bump.purchaseStatus === "locked" ? "blur-sm" : ""}`}
+                />
+                {bump.purchaseStatus === "locked" && (
+                  <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
+                    <div className="flex flex-col items-center gap-2 text-white">
+                      <span className="flex items-center justify-center rounded-2xl bg-black/30 border border-white/30 w-14 h-14">
+                        <Lock className="h-6 w-6" aria-hidden="true" />
+                      </span>
+                      <p className="font-semibold">Bloqueado</p>
+                    </div>
+                  </div>
+                )}
+                {bump.purchaseStatus === "purchased" && (
+                  <span className={`${styles.badge} absolute top-3 right-3`}>
+                    <span aria-hidden="true">✓</span> Adquirido
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-col flex-1 gap-3 p-5 sm:p-6 border-t border-[var(--fg-border)]">
+                <h2 className={styles.sectionTitle}>{bump.name}</h2>
+                <p className={`${styles.muted} leading-relaxed text-sm flex-1`}>{bump.description}</p>
+                {bump.purchaseStatus === "purchased" ? (
+                  <a href={bump.downloadUrl} download className={`${styles.primaryButton} w-full`}>
+                    <Download className="h-4 w-4" aria-hidden="true" /> Baixar agora
+                  </a>
+                ) : (
+                  <button type="button" onClick={() => handleAcquire(bump.id as "ebook" | "protocolo")} className={`${styles.primaryButton} w-full`}>
+                    <ShoppingCart className="h-4 w-4" aria-hidden="true" /> Adquirir agora
+                  </button>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+
+        <section className={`${styles.card} p-5 sm:p-6 mt-6`}>
+          <h2 className={styles.sectionTitle}>Potencialize seus resultados</h2>
+          <p className={`${styles.muted} text-sm leading-relaxed mt-2 mb-3`}>
+            Nossos complementos foram desenvolvidos para complementar seu plano de transformação corporal.
+            Acesse conteúdo exclusivo, dicas avançadas e protocolos especializados para atingir seus objetivos ainda mais rápido.
+          </p>
+          <p className={`${styles.muted} text-sm`}>Todas as compras incluem acesso vitalício ao conteúdo.</p>
+        </section>
       </div>
-    </div>
+    </main>
   )
 }

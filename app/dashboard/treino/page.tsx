@@ -7,12 +7,11 @@ import { auth, db } from "@/lib/firebaseClient"
 import { countWorkoutExercises, workoutExerciseKind, parseTreadmillMinutes } from "@/lib/plan-optimization-rules"
 import { writeUserCache } from "@/lib/client-plan-view"
 import { doc, getDoc, updateDoc } from "firebase/firestore"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
 import ProtectedRoute from "@/components/protected-route"
 import { Dumbbell, Calendar, Lightbulb, Target, RefreshCw, Download, AlertCircle, ArrowLeft } from "lucide-react"
 import React from "react"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
+import styles from "../premium-pages.module.css"
 
 interface Exercise {
   name: string
@@ -109,7 +108,8 @@ function ExerciseSubstituteButton({
     <button
       onClick={handleSubstitute}
       disabled={isSubstituting}
-      className="px-3 py-1.5 text-xs font-medium rounded-md border-2 border-lime-400 dark:border-lime-500 bg-transparent text-lime-600 dark:text-lime-400 hover:bg-lime-400/10 dark:hover:bg-lime-500/10 transition-all duration-200 shadow-[0_0_10px_rgba(163,230,53,0.3)] hover:shadow-[0_0_15px_rgba(163,230,53,0.5)] disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+      type="button"
+      className={`${styles.secondaryButton} shrink-0 !min-h-[36px] !px-3 !py-1.5 !text-xs`}
     >
       {isSubstituting ? <RefreshCw className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
       {isSubstituting ? "Substituindo..." : "Substituir"}
@@ -554,14 +554,14 @@ export default function TreinoPage() {
   if (loading || isLoading || (user && loadedUid !== user.uid)) {
     return (
       <ProtectedRoute>
-        <div className="container mx-auto px-4 py-8">
-          <div className="flex items-center justify-center min-h-[400px]">
-            <div className="text-center">
-              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
-              <p className="text-gray-600">Carregando seu plano de treino...</p>
+        <main className={styles.page}>
+          <div className={styles.container}>
+            <div className={styles.empty} role="status">
+              <RefreshCw className="h-7 w-7 animate-spin text-[var(--fg-accent)]" aria-hidden="true" />
+              <p>Carregando seu plano de treino...</p>
             </div>
           </div>
-        </div>
+        </main>
       </ProtectedRoute>
     )
   }
@@ -573,135 +573,121 @@ export default function TreinoPage() {
   if (!workoutPlan || !workoutPlan.days || workoutPlan.days.length === 0) {
     return (
       <ProtectedRoute>
-        <div className="container mx-auto px-4 py-8">
-          <div className="text-center py-12">
-            <Dumbbell className="h-16 w-16 text-gray-400 mx-auto mb-4" />
-            <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Plano de Treino Não Encontrado</h2>
-            <p className="text-gray-600 dark:text-gray-400 mb-6">
-              Parece que você ainda não tem um plano de treino personalizado.
-            </p>
-            {userData?.quizData ? (
-              <Button onClick={generatePlans} disabled={isRegenerating} className="mt-4">
-                {isRegenerating ? "Gerando planos..." : "Tentar gerar os planos novamente"}
-              </Button>
-            ) : (
-              <Button onClick={() => router.push("/quiz")} className="mt-4">
-                Fazer Quiz Gratuito
-              </Button>
-            )}
+        <main className={styles.page}>
+          <div className={styles.container}>
+            <button type="button" className={styles.backButton} onClick={() => window.history.back()}>
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar
+            </button>
+            <div className={styles.empty}>
+              <span className={styles.iconTile}><Dumbbell className="h-6 w-6" aria-hidden="true" /></span>
+              <h2 className={styles.sectionTitle}>Plano de treino não encontrado</h2>
+              <p className={styles.muted}>Parece que você ainda não tem um plano de treino personalizado.</p>
+              {userData?.quizData ? (
+                <button type="button" onClick={generatePlans} disabled={isRegenerating} className={styles.primaryButton}>
+                  {isRegenerating && <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                  {isRegenerating ? "Gerando planos..." : "Tentar gerar os planos novamente"}
+                </button>
+              ) : (
+                <button type="button" onClick={() => router.push("/quiz")} className={styles.primaryButton}>
+                  Fazer quiz gratuito
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        </main>
       </ProtectedRoute>
     )
   }
 
   return (
     <ProtectedRoute>
-      <div className="min-h-screen bg-white dark:bg-gray-900">
-        <div className="container mx-auto px-4 py-8">
-          <div className="mb-8">
-            <button
-              onClick={() => window.history.back()}
-              className="mb-4 px-4 py-2 text-sm font-medium rounded-md border-2 border-blue-400 dark:border-blue-500 bg-transparent text-blue-600 dark:text-blue-400 hover:bg-blue-400/10 dark:hover:bg-blue-500/10 transition-all duration-200 shadow-[0_0_10px_rgba(59,130,246,0.3)] hover:shadow-[0_0_15px_rgba(59,130,246,0.5)] flex items-center gap-2"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Voltar
-            </button>
-            <div className="flex items-center justify-between mb-2">
-              <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Seu Plano de Treino</h1>
-              <button
-                onClick={downloadWorkoutPDF}
-                className="px-4 py-2 text-sm font-medium rounded-md border-2 border-blue-400 dark:border-blue-500 bg-transparent text-blue-600 dark:text-blue-400 hover:bg-blue-400/10 dark:hover:bg-blue-500/10 transition-all duration-200 shadow-[0_0_10px_rgba(59,130,246,0.3)] hover:shadow-[0_0_15px_rgba(59,130,246,0.5)] flex items-center gap-2"
-              >
-                <Download className="h-4 w-4" />
-                Baixar PDF
+      <main className={styles.page}>
+        <div className={styles.container}>
+          <button type="button" onClick={() => window.history.back()} className={styles.backButton}>
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar
+          </button>
+          <header className={styles.header}>
+            <div className="min-w-0">
+              <h1 className={styles.headerTitle}>Seu plano de treino</h1>
+              <p className={styles.muted}>Plano personalizado para atingir seus objetivos</p>
+            </div>
+            <div className={styles.headerActions}>
+              <button type="button" onClick={downloadWorkoutPDF} className={styles.secondaryButton}>
+                <Download className="h-4 w-4" aria-hidden="true" /> Baixar PDF
               </button>
             </div>
-            <p className="text-gray-600 dark:text-gray-400">Plano personalizado para atingir seus objetivos</p>
-          </div>
+          </header>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-3">
-                  <Calendar className="h-8 w-8 text-blue-600 dark:text-blue-400 flex-shrink-0" />
-                  <div className="flex flex-col justify-center">
-                    <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Programação Semanal</p>
-                    <p className="text-lg font-bold text-gray-900 dark:text-white">{actualTrainingFrequency}</p>
-                    {process.env.NODE_ENV === "development" && (
-                      <p className="text-xs text-gray-500 dark:text-gray-400">
-                        Quiz: {(userData as any)?.quizData?.trainingDaysPerWeek || "N/A"} | Plan:{" "}
-                        {workoutPlan?.days?.length || "N/A"} dias
-                        <br />
-                        User: {(userData as any)?.quizData?.name || "N/A"}
-                        {workoutPlan?.days?.length !== (userData as any)?.quizData?.trainingDaysPerWeek && (
-                          <span className="text-orange-500 dark:text-orange-400"> (Discrepância detectada)</span>
-                        )}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-3">
-                  <Target className="h-8 w-8 text-green-600 dark:text-green-400 flex-shrink-0" />
-                  <div className="flex flex-col justify-center">
-                    <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Tempo de musculação (esteira à parte)</p>
-                    <p className="text-lg font-bold text-gray-900 dark:text-white">
-                      {workoutPlan.days[0]?.duration || "Não especificado"}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
+            <section className={`${styles.card} p-5 sm:p-6`} aria-label="Programação semanal">
+              <div className="flex items-center gap-4">
+                <span className={styles.iconTile}><Calendar className="h-5 w-5" aria-hidden="true" /></span>
+                <div className="min-w-0">
+                  <p className={`${styles.muted} text-sm font-medium`}>Programação semanal</p>
+                  <p className={styles.metric}>{actualTrainingFrequency}</p>
+                  {process.env.NODE_ENV === "development" && (
+                    <p className={`${styles.muted} text-xs`}>
+                      Quiz: {(userData as any)?.quizData?.trainingDaysPerWeek || "N/A"} | Plan:{" "}
+                      {workoutPlan?.days?.length || "N/A"} dias
+                      <br />
+                      User: {(userData as any)?.quizData?.name || "N/A"}
+                      {workoutPlan?.days?.length !== (userData as any)?.quizData?.trainingDaysPerWeek && (
+                        <span className="text-amber-600 dark:text-amber-400"> (Discrepância detectada)</span>
+                      )}
                     </p>
-                  </div>
+                  )}
                 </div>
-              </CardContent>
-            </Card>
+              </div>
+            </section>
+            <section className={`${styles.card} p-5 sm:p-6`} aria-label="Tempo de treino">
+              <div className="flex items-center gap-4">
+                <span className={styles.iconTile}><Target className="h-5 w-5" aria-hidden="true" /></span>
+                <div className="min-w-0">
+                  <p className={`${styles.muted} text-sm font-medium`}>Tempo de musculação</p>
+                  <p className={styles.metric}>{workoutPlan.days[0]?.duration || "Não especificado"}</p>
+                  <p className={`${styles.muted} text-xs`}>Esteira à parte</p>
+                </div>
+              </div>
+            </section>
           </div>
 
           {workoutPlan?.days?.length !== (userData as any)?.quizData?.trainingDaysPerWeek && (
-            <div className="hidden mb-6 rounded-lg border border-orange-200 dark:border-orange-800/50 bg-orange-50/50 dark:bg-orange-900/10 p-4">
-              <div className="flex items-start justify-between gap-4">
+            <div className={`!hidden mb-6 ${styles.warning}`}>
+              <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="flex items-start gap-3">
-                  <AlertCircle className="h-5 w-5 text-orange-600 dark:text-orange-400 flex-shrink-0 mt-0.5" />
+                  <AlertCircle className="h-5 w-5 flex-shrink-0 mt-0.5" aria-hidden="true" />
                   <div>
-                    <h3 className="font-semibold text-sm text-orange-800 dark:text-orange-300 mb-1">
-                      Discrepância Detectada
-                    </h3>
-                    <p className="text-xs text-orange-700 dark:text-orange-400">
+                    <h3 className="font-semibold text-sm mb-1">Discrepância detectada</h3>
+                    <p className="text-xs">
                       Seu plano tem {workoutPlan?.days?.length || 0} dias, mas você selecionou{" "}
                       {getTrainingDaysPerWeek((userData as any)?.quizData)} dias no quiz.
                     </p>
                   </div>
                 </div>
-                <button
-                  onClick={generatePlans}
-                  disabled={isRegenerating}
-                  className="px-4 py-2 text-sm font-medium rounded-md border-2 border-orange-400 dark:border-orange-500 bg-transparent text-orange-600 dark:text-orange-400 hover:bg-orange-400/10 dark:hover:bg-orange-500/10 transition-all duration-200 shadow-[0_0_8px_rgba(251,146,60,0.3)] hover:shadow-[0_0_12px_rgba(251,146,60,0.5)] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-                >
-                  {isRegenerating ? "Regenerando..." : "Regenerar Plano"}
+                <button type="button" onClick={generatePlans} disabled={isRegenerating} className={styles.secondaryButton}>
+                  {isRegenerating ? "Regenerando..." : "Regenerar plano"}
                 </button>
               </div>
             </div>
           )}
 
-          <div className="space-y-4 mb-8">
-            <Accordion type="multiple">
+          <section className="space-y-4 mb-8" aria-labelledby="workout-days">
+            <h2 id="workout-days" className={styles.sectionTitle}>Sua rotina</h2>
+            <Accordion type="multiple" className="space-y-3">
               {workoutPlan.days.map((day, dayIndex) => (
                 <AccordionItem
                   key={dayIndex}
                   value={`day-${dayIndex}`}
-                  className="bg-white dark:bg-gray-800/50 border-2 border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow"
+                  className={`${styles.card} !p-0 overflow-hidden`}
                 >
-                  <AccordionTrigger className="px-6 py-4 hover:no-underline hover:bg-gray-50 dark:hover:bg-gray-800/70 transition-colors">
-                    <div className="flex items-center gap-3 text-left w-full">
-                      <div className="p-2.5 rounded-lg bg-gradient-to-br from-blue-500 to-blue-600 dark:from-blue-400 dark:to-blue-500 shadow-md">
-                        <Dumbbell className="h-6 w-6 text-white" />
-                      </div>
-                      <div className="flex-1">
-                        <h3 className="text-xl font-bold text-gray-900 dark:text-white">
+                  <AccordionTrigger className="px-4 sm:px-6 py-5 gap-3 hover:no-underline hover:bg-[var(--fg-soft)] transition-colors [&>svg]:shrink-0 [&>svg]:text-[var(--fg-muted)]">
+                    <div className="flex items-center gap-3 text-left min-w-0 w-full">
+                      <span className={styles.iconTile}><Dumbbell className="h-5 w-5" aria-hidden="true" /></span>
+                      <div className="flex-1 min-w-0">
+                        <h3 className="text-base sm:text-lg font-bold tracking-tight text-[var(--fg-text)] break-words">
                           {day.title || day.day} - {day.focus}
                         </h3>
-                        <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
+                        <p className={`${styles.muted} text-xs sm:text-sm leading-relaxed mt-1`}>
                           {(() => {
                             const counts = countWorkoutExercises(day.exercises ?? [])
                             const times = (day.exercises ?? []).filter(e => workoutExerciseKind(e) === "treadmill").map(e => parseTreadmillMinutes(e.reps))
@@ -712,18 +698,25 @@ export default function TreinoPage() {
                       </div>
                     </div>
                   </AccordionTrigger>
-                  <AccordionContent className="px-6 pb-6 pt-2">
-                    <div className="space-y-6">
+                  <AccordionContent className="px-3 sm:px-6 pb-5 pt-1">
+                    <div className="space-y-3">
                       {day.exercises && day.exercises.length > 0 ? (
                         day.exercises.map((exercise, exerciseIndex) => (
-                          <div
+                          <article
                             key={exerciseIndex}
-                            className="bg-gray-50 dark:bg-gray-800/30 rounded-lg p-4 border border-gray-200 dark:border-gray-700/50 hover:border-blue-300 dark:hover:border-blue-700 transition-colors"
+                            className="rounded-2xl p-4 bg-[var(--fg-soft)] border border-[var(--fg-border)]"
                           >
-                            <div className="flex items-start justify-between gap-3 mb-3">
-                              <h4 className="font-bold text-lg text-gray-900 dark:text-white flex-1">
-                                {exercise.name}
-                              </h4>
+                            <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+                              <div className="flex-1 min-w-[140px]">
+                                {workoutExerciseKind(exercise) !== "principal" && (
+                                  <p className={`${styles.badge} mb-1`}>
+                                    {workoutExerciseKind(exercise) === "treadmill" ? "Esteira · tempo à parte" : "Core / abdominal"}
+                                  </p>
+                                )}
+                                <h4 className="font-bold text-base sm:text-lg text-[var(--fg-text)] break-words">
+                                  {exercise.name}
+                                </h4>
+                              </div>
                               <ExerciseSubstituteButton
                                 exercise={exercise}
                                 dayIndex={dayIndex}
@@ -733,63 +726,58 @@ export default function TreinoPage() {
                                 userPreferences={userData?.quizData}
                               />
                             </div>
-                            <div className="flex flex-wrap gap-2 mb-3">
-                              <span className="px-3 py-1 text-xs font-medium rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                                {workoutExerciseKind(exercise)==="treadmill"?"Blocos":"Séries"}: {exercise.sets}
-                              </span>
-                              <span className="px-3 py-1 text-xs font-medium rounded-full bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-                                {workoutExerciseKind(exercise)==="treadmill"?"Tempo adicional":"Repetições / tempo"}: {exercise.reps}
-                              </span>
-                              <span className="px-3 py-1 text-xs font-medium rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 border border-green-200 dark:border-green-800">
-                                Descanso: {exercise.rest}
-                              </span>
-                            </div>
-                            <p className="text-sm text-gray-600 dark:text-gray-400 leading-relaxed">
-                              {exercise.description}
-                            </p>
-                          </div>
+                            <dl className="grid grid-cols-3 rounded-xl border border-[var(--fg-border)] bg-[var(--fg-surface)] mb-3 divide-x divide-[var(--fg-border)]">
+                              <div className="min-w-0 px-2.5 sm:px-4 py-3">
+                                <dt className={`${styles.muted} text-[11px] sm:text-xs leading-tight`}>{workoutExerciseKind(exercise)==="treadmill"?"Blocos":"Séries"}</dt>
+                                <dd className="mt-1 text-sm sm:text-base font-bold tabular-nums text-[var(--fg-text)] break-words">{exercise.sets}</dd>
+                              </div>
+                              <div className="min-w-0 px-2.5 sm:px-4 py-3">
+                                <dt className={`${styles.muted} text-[11px] sm:text-xs leading-tight`}>{workoutExerciseKind(exercise)==="treadmill"?"Tempo adicional":"Repetições / tempo"}</dt>
+                                <dd className="mt-1 text-sm sm:text-base font-bold tabular-nums text-[var(--fg-text)] break-words">{exercise.reps}</dd>
+                              </div>
+                              <div className="min-w-0 px-2.5 sm:px-4 py-3">
+                                <dt className={`${styles.muted} text-[11px] sm:text-xs leading-tight`}>Descanso</dt>
+                                <dd className="mt-1 text-sm sm:text-base font-bold tabular-nums text-[var(--fg-text)] break-words">{exercise.rest}</dd>
+                              </div>
+                            </dl>
+                            <p className={`${styles.muted} text-sm leading-relaxed break-words`}>{exercise.description}</p>
+                          </article>
                         ))
                       ) : (
-                        <p className="text-gray-500 dark:text-gray-400 text-sm text-center py-4">
-                          Nenhum exercício especificado para este dia.
-                        </p>
+                        <p className={`${styles.muted} text-sm text-center py-5`}>Nenhum exercício especificado para este dia.</p>
                       )}
                     </div>
                   </AccordionContent>
                 </AccordionItem>
               ))}
             </Accordion>
-          </div>
+          </section>
 
           {workoutPlan.tips && workoutPlan.tips.length > 0 && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center">
-                  <Lightbulb className="h-5 w-5 mr-2 text-yellow-600 dark:text-yellow-400" />
-                  Dicas de Treino
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <ul className="space-y-2">
-                  {workoutPlan.tips.map((tip, index) => (
-                    <li key={index} className="flex items-start">
-                      <span className="text-blue-600 dark:text-blue-400 mr-2">•</span>
-                      <span className="text-gray-700 dark:text-gray-400">{tip}</span>
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
+            <section className={`${styles.card} p-5 sm:p-6`} aria-labelledby="training-tips">
+              <div className="flex items-center gap-3 mb-4">
+                <span className={styles.iconTile}><Lightbulb className="h-5 w-5" aria-hidden="true" /></span>
+                <h2 id="training-tips" className={styles.sectionTitle}>Dicas de treino</h2>
+              </div>
+              <ul className="space-y-3">
+                {workoutPlan.tips.map((tip, index) => (
+                  <li key={index} className="flex items-start gap-3">
+                    <span className="mt-2.5 w-1.5 h-1.5 rounded-full shrink-0 bg-[var(--fg-accent)]" aria-hidden="true" />
+                    <span className={`${styles.muted} text-sm leading-relaxed break-words`}>{tip}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
 
           {/* Disclaimer Footer */}
-          <div className="mt-12 pt-8 border-t border-gray-200 dark:border-gray-700">
-            <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed max-w-3xl">
+          <footer className="mt-10 pt-6 border-t border-[var(--fg-border)]">
+            <p className={`${styles.muted} text-xs leading-relaxed max-w-3xl`}>
               <strong>Aviso:</strong> Este plano é informativo e educativo, não substitui acompanhamento médico, nutricional ou de um profissional de saúde. Antes de iniciar qualquer dieta ou treino, consulte um profissional habilitado.
             </p>
-          </div>
+          </footer>
         </div>
-      </div>
+      </main>
     </ProtectedRoute>
   )
 }

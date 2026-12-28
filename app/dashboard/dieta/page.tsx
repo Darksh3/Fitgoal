@@ -4,9 +4,9 @@ import { useEffect, useState } from "react"
 import { useAuthState } from "react-firebase-hooks/auth"
 import { auth, db } from "@/lib/firebaseClient"
 import { doc, getDoc, updateDoc } from "firebase/firestore"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import styles from "../premium-pages.module.css"
 import { Badge } from "@/components/ui/badge"
-import { Clock, RefreshCw, Replace, Download, Plus, RotateCcw, Trash2 } from "lucide-react"
+import { Clock, RefreshCw, Replace, Download, Plus, RotateCcw, Trash2, Flame, PieChart } from "lucide-react"
 import ProtectedRoute from "@/components/protected-route"
 import { Button } from "@/components/ui/button"
 import { StyledButton } from "@/components/ui/styled-button"
@@ -1323,12 +1323,12 @@ export default function DietPage() {
 
   return (
     <ProtectedRoute>
-      <div className="min-h-screen bg-white dark:bg-gray-900">
-        <div className="container mx-auto px-4 py-8">
-          <div className="mb-4">
+      <div className={styles.page}>
+        <div className={styles.container}>
+          <div>
             <button
               onClick={() => window.history.back()}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg border border-blue-400 dark:border-blue-500 text-blue-600 dark:text-blue-400 bg-transparent hover:bg-blue-500/10 dark:hover:bg-blue-500/20 shadow-[0_0_10px_rgba(59,130,246,0.3)] dark:shadow-[0_0_10px_rgba(59,130,246,0.5)] transition-all duration-200"
+              className={styles.backButton}
             >
               <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
@@ -1337,34 +1337,35 @@ export default function DietPage() {
             </button>
           </div>
 
-          <div className="flex justify-between items-center mb-6">
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Plano de Dieta</h1>
-            <div className="flex items-center gap-4">
+          <div className={styles.header}>
+            <div className={styles.headerTitle}>
+              <h1>Plano de dieta</h1>
+            </div>
+            <div className={styles.headerActions}>
               {dietPlan && (
-                // Converting Baixar PDF button to HTML with neon border
                 <button
                   onClick={downloadDietPDF}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg border border-blue-400 dark:border-blue-500 text-blue-600 dark:text-blue-400 bg-transparent hover:bg-blue-500/10 dark:hover:bg-blue-500/20 shadow-[0_0_10px_rgba(59,130,246,0.3)] dark:shadow-[0_0_10px_rgba(59,130,246,0.5)] transition-all duration-200"
+                  className={styles.secondaryButton}
                 >
                   <Download className="h-4 w-4" />
                   Baixar PDF
                 </button>
               )}
-              {error && <p className="text-red-500 dark:text-red-400">{error}</p>}
             </div>
           </div>
 
-          {loading && <p className="text-gray-500 dark:text-gray-400">Carregando plano de dieta...</p>}
+          {error && <p role="alert" className={`${styles.danger} mb-5`}>{error}</p>}
+          {loading && <p role="status" className={`${styles.status} mb-5`}>Carregando plano de dieta...</p>}
 
           {(displayTotals.calories === "Dados não disponíveis" ||
             displayTotals.protein === "Dados não disponíveis" ||
             displayTotals.carbs === "Dados não disponíveis" ||
             displayTotals.fats === "Dados não disponíveis") && (
-            <div className="mb-6 p-4 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
-              <p className="text-yellow-800 dark:text-yellow-300 font-medium">
-                ⚠️ Alguns dados nutricionais não estão disponíveis
+            <div className={`${styles.warning} mb-5`}>
+              <p className="font-semibold">
+                Alguns dados nutricionais não estão disponíveis
               </p>
-              <p className="text-yellow-700 dark:text-yellow-400 text-sm mt-1">
+              <p className="text-sm mt-1">
                 Os cálculos podem estar incorretos. Tente regenerar os planos para obter cálculos precisos baseados nas
                 fórmulas científicas.
               </p>
@@ -1372,7 +1373,7 @@ export default function DietPage() {
                 onClick={generatePlans}
                 variant="outline"
                 size="sm"
-                className="mt-2 border-yellow-300 dark:border-yellow-700 text-yellow-700 dark:text-yellow-300 hover:bg-yellow-100 dark:hover:bg-yellow-900/30 bg-transparent"
+                className={`${styles.secondaryButton} mt-3`}
               >
                 Gerar Dieta Novamente
               </Button>
@@ -1380,16 +1381,16 @@ export default function DietPage() {
           )}
 
           {quizData && dietPlan && (
-            <div className="hidden mb-6 p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg">
-              <p className="text-blue-800 dark:text-blue-300 font-medium">🔄 Sincronizar Valores</p>
-              <p className="text-blue-700 dark:text-blue-400 text-sm mt-1">
+            <div className="hidden mb-6 p-4 bg-[var(--fg-soft)] border border-[var(--fg-border)] rounded-xl">
+              <p className="font-semibold text-[var(--fg-text)]">🔄 Sincronizar Valores</p>
+              <p className="text-[var(--fg-muted)] text-sm mt-1">
                 Atualizar os valores salvos no plano de dieta com o cálculo científico atual (
                 {calculateScientificCalories(quizData)} kcal). Valor atual salvo:{" "}
                 {dietPlan?.totalDailyCalories || "não encontrado"}.
               </p>
               <button
                 onClick={updateSavedValuesWithScientificCalculation}
-                className="mt-2 inline-flex items-center justify-center px-4 py-2 text-sm font-medium rounded-lg border border-blue-400 dark:border-blue-500 text-blue-600 dark:text-blue-400 bg-transparent hover:bg-blue-500/10 dark:hover:bg-blue-500/20 shadow-[0_0_10px_rgba(59,130,246,0.3)] dark:shadow-[0_0_10px_rgba(59,130,246,0.5)] transition-all duration-200"
+                className={`${styles.secondaryButton} mt-3`}
               >
                 Atualizar Valores Salvos
               </button>
@@ -1397,67 +1398,60 @@ export default function DietPage() {
           )}
 
           {dietPlan && needsReview && (
-            <div className="mb-4 p-3 rounded border border-yellow-300 text-yellow-700 dark:text-yellow-300">
+            <div className={`${styles.warning} mb-5`}>
               A dieta foi modificada ou não está confirmada. Os valores mostrados são a soma dos alimentos registrados; novas otimizações precisam de revisão.
             </div>
           )}
 
           {dietPlan && (
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-6">
-              <Card>
-                <CardHeader>
-                  <CardTitle>Calorias Reais</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-2xl font-bold text-blue-600">{adjustedTotals.calories}</p>
-                  {(manualAdjustments.addedFoods.length > 0 || manualAdjustments.removedFoods.length > 0) && (
-                    <p className="text-xs text-gray-500 mt-1">(Plano sem ajustes sobrepostos: {calculatedTotals.calories})</p>
-                  )}
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader>
-                  <CardTitle>Calorias Recomendadas</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-2xl font-bold text-purple-600">
-                    {scientificTarget === null ? "—" : `${scientificTarget} kcal`}
-                  </p>
-                  <p className="text-xs text-gray-500 mt-1">Meta registrada do plano</p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader>
-                  <CardTitle>Proteínas</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-2xl font-bold text-red-600">{adjustedTotals.protein}</p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader>
-                  <CardTitle>Carboidratos</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-2xl font-bold text-yellow-600">{adjustedTotals.carbs}</p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader>
-                  <CardTitle>Gorduras</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-2xl font-bold text-green-600">{adjustedTotals.fats}</p>
-                </CardContent>
-              </Card>
+            <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.2fr] gap-4 mb-6">
+              <section className={`${styles.card} p-5 sm:p-6 min-w-0`} aria-labelledby="diet-energy-title">
+                <div className="flex items-center gap-3 mb-5">
+                  <span className={styles.iconTile}><Flame size={20} aria-hidden="true" /></span>
+                  <h2 id="diet-energy-title" className={styles.sectionTitle}>Calorias do plano</h2>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm text-[var(--fg-muted)]">Total registrado</p>
+                    <p className={`${styles.metric} mt-1 break-words`}>{adjustedTotals.calories}</p>
+                  </div>
+                  <div className="min-w-0 border-l border-[var(--fg-border)] pl-3">
+                    <p className="text-sm text-[var(--fg-muted)]">Meta registrada</p>
+                    <p className="mt-2 text-xl font-semibold tracking-tight tabular-nums text-[var(--fg-accent)] break-words">
+                      {scientificTarget === null ? "—" : `${scientificTarget} kcal`}
+                    </p>
+                  </div>
+                </div>
+                {(manualAdjustments.addedFoods.length > 0 || manualAdjustments.removedFoods.length > 0) && (
+                  <p className="text-xs text-[var(--fg-muted)] mt-4">Plano sem ajustes sobrepostos: {calculatedTotals.calories}</p>
+                )}
+              </section>
+              <section className={`${styles.card} p-5 sm:p-6 min-w-0`} aria-labelledby="diet-macros-title">
+                <div className="flex items-center gap-3 mb-5">
+                  <span className={styles.iconTile}><PieChart size={20} aria-hidden="true" /></span>
+                  <h2 id="diet-macros-title" className={styles.sectionTitle}>Macronutrientes</h2>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { label: "Proteínas", total: adjustedTotals.protein },
+                    { label: "Carboidratos", total: adjustedTotals.carbs },
+                    { label: "Gorduras", total: adjustedTotals.fats },
+                  ].map(({ label, total }) => (
+                    <div key={label} className="min-w-0 rounded-xl bg-[var(--fg-soft)] p-2.5 sm:p-3">
+                      <p className="text-xs text-[var(--fg-muted)] break-words">{label}</p>
+                      <p className="mt-2 font-semibold text-base sm:text-xl tracking-tight tabular-nums text-[var(--fg-text)] break-words">{total}</p>
+                    </div>
+                  ))}
+                </div>
+              </section>
             </div>
           )}
 
           {dietPlan && (
-            <div className="mb-6 flex gap-4">
+            <div className={`${styles.toolbar} mb-6 flex flex-wrap items-center gap-3`}>
               <button
                 onClick={() => setShowAddFoodModal(true)}
-                className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-lg border border-blue-400 dark:border-blue-500 text-blue-600 dark:text-blue-400 bg-transparent hover:bg-blue-500/10 dark:hover:bg-blue-500/20 shadow-[0_0_10px_rgba(59,130,246,0.3)] dark:shadow-[0_0_10px_rgba(59,130,246,0.5)] transition-all duration-200"
+                className={styles.primaryButton}
               >
                 <Plus className="h-4 w-4" />
                 Adicionar Alimento
@@ -1473,6 +1467,7 @@ export default function DietPage() {
                     } catch { setError("Não foi possível limpar os ajustes.") }
                   }}
                   variant="outline"
+                  className={styles.secondaryButton}
                 >
                   <RotateCcw className="h-4 w-4 mr-2" />
                   Limpar Ajustes Sobrepostos
@@ -1482,13 +1477,13 @@ export default function DietPage() {
           )}
 
           {showAddFoodModal && (
-            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-              <div className="bg-white dark:bg-gray-800 p-6 rounded-lg max-w-md w-full mx-4">
-                <h3 className="text-lg font-semibold mb-4 text-gray-900 dark:text-white">Adicionar Alimento</h3>
+            <div className="fixed inset-0 bg-black/65 flex items-center justify-center z-50 p-3 sm:p-4">
+              <div role="dialog" aria-modal="true" aria-label="Adicionar alimento" className={`${styles.card} w-full max-w-md max-h-[90dvh] overflow-y-auto p-5 sm:p-6`}>
+                <h3 className="text-lg font-semibold mb-4 text-[var(--fg-text)]">Adicionar Alimento</h3>
 
                 <div className="space-y-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">
+                    <label className="block text-sm font-medium mb-1 text-[var(--fg-muted)]">
                       Nome do Alimento *
                     </label>
                     <FoodAutocomplete
@@ -1509,65 +1504,65 @@ export default function DietPage() {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">
+                    <label className="block text-sm font-medium mb-1 text-[var(--fg-muted)]">
                       Calorias *
                     </label>
                     <input
                       type="number"
                       value={newFood.calories}
                       onChange={(e) => setNewFood({ ...newFood, calories: e.target.value })}
-                      className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400"
+                      className="w-full p-3 min-h-11 border border-[var(--fg-border)] rounded-xl bg-[var(--fg-soft)] text-[var(--fg-text)] placeholder:text-[var(--fg-muted)]"
                       placeholder="Ex: 105"
                     />
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div>
-                      <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">
+                      <label className="block text-sm font-medium mb-1 text-[var(--fg-muted)]">
                         Proteína (g)
                       </label>
                       <input
                         type="number"
                         value={newFood.protein}
                         onChange={(e) => setNewFood({ ...newFood, protein: e.target.value })}
-                        className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400"
+                        className="w-full p-3 min-h-11 border border-[var(--fg-border)] rounded-xl bg-[var(--fg-soft)] text-[var(--fg-text)] placeholder:text-[var(--fg-muted)]"
                         placeholder="0"
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">
+                      <label className="block text-sm font-medium mb-1 text-[var(--fg-muted)]">
                         Carboidratos (g)
                       </label>
                       <input
                         type="number"
                         value={newFood.carbs}
                         onChange={(e) => setNewFood({ ...newFood, carbs: e.target.value })}
-                        className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400"
+                        className="w-full p-3 min-h-11 border border-[var(--fg-border)] rounded-xl bg-[var(--fg-soft)] text-[var(--fg-text)] placeholder:text-[var(--fg-muted)]"
                         placeholder="0"
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">
+                      <label className="block text-sm font-medium mb-1 text-[var(--fg-muted)]">
                         Gorduras (g)
                       </label>
                       <input
                         type="number"
                         value={newFood.fats}
                         onChange={(e) => setNewFood({ ...newFood, fats: e.target.value })}
-                        className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400"
+                        className="w-full p-3 min-h-11 border border-[var(--fg-border)] rounded-xl bg-[var(--fg-soft)] text-[var(--fg-text)] placeholder:text-[var(--fg-muted)]"
                         placeholder="0"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">
+                    <label className="block text-sm font-medium mb-1 text-[var(--fg-muted)]">
                       Adicionar à Refeição
                     </label>
                     <select
                       value={newFood.mealIndex}
                       onChange={(e) => setNewFood({ ...newFood, mealIndex: Number(e.target.value) })}
-                      className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400"
+                      className="w-full p-3 min-h-11 border border-[var(--fg-border)] rounded-xl bg-[var(--fg-soft)] text-[var(--fg-text)] placeholder:text-[var(--fg-muted)]"
                     >
                       {dietPlan?.meals.map((meal, index) => (
                         <option key={index} value={index}>
@@ -1578,11 +1573,11 @@ export default function DietPage() {
                   </div>
                 </div>
 
-                <div className="flex gap-2 mt-6">
-                  <StyledButton onClick={handleAddFood} className="flex-1">
+                <div className="flex flex-wrap gap-2 mt-6">
+                  <StyledButton onClick={handleAddFood} className={`${styles.primaryButton} flex-1`}>
                     Adicionar
                   </StyledButton>
-                  <StyledButton onClick={() => setShowAddFoodModal(false)} variant="outline" className="flex-1">
+                  <StyledButton onClick={() => setShowAddFoodModal(false)} variant="outline" className={`${styles.secondaryButton} flex-1`}>
                     Cancelar
                   </StyledButton>
                 </div>
@@ -1591,13 +1586,13 @@ export default function DietPage() {
           )}
 
           {addingFood && (
-            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-              <div className="bg-white dark:bg-gray-800 p-6 rounded-lg max-w-md w-full mx-4">
-                <h3 className="text-lg font-semibold mb-4 text-gray-900 dark:text-white">Recomendar Alimento</h3>
+            <div className="fixed inset-0 bg-black/65 flex items-center justify-center z-50 p-3 sm:p-4">
+              <div role="dialog" aria-modal="true" aria-label="Recomendar alimento" className={`${styles.card} w-full max-w-md max-h-[90dvh] overflow-y-auto p-5 sm:p-6`}>
+                <h3 className="text-lg font-semibold mb-4 text-[var(--fg-text)]">Recomendar Alimento</h3>
 
                 <div className="space-y-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">
+                    <label className="block text-sm font-medium mb-1 text-[var(--fg-muted)]">
                       Qual alimento você quer recomendar?
                     </label>
                     <input
@@ -1610,44 +1605,40 @@ export default function DietPage() {
                         }
                       }}
                       placeholder="Ex: Batata inglesa, Banana, etc"
-                      className="w-full p-2 border dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                      className="w-full p-3 min-h-11 border border-[var(--fg-border)] rounded-xl bg-[var(--fg-soft)] text-[var(--fg-text)] placeholder:text-[var(--fg-muted)]"
                       autoFocus
                     />
                   </div>
 
                   {isSubmittingFood && !addFoodMessage && (
-                    <div className="p-3 rounded-md text-sm bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-200 flex items-center gap-2">
-                      <div className="animate-spin w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full"></div>
+                    <div className={`${styles.status} flex items-center gap-2`}>
+                      <div className="animate-spin w-4 h-4 border-2 border-[var(--fg-accent)] border-t-transparent rounded-full"></div>
                       <span>Analisando alimento...</span>
                     </div>
                   )}
 
                   {addFoodMessage && (
                     <div
-                      className={`p-3 rounded-md text-sm ${
-                        addFoodMessage.type === "success"
-                          ? "bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-200"
-                          : "bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-200"
-                      }`}
+                      className={addFoodMessage.type === "success" ? styles.status : styles.danger}
                     >
                       {addFoodMessage.text}
                     </div>
                   )}
                 </div>
 
-                <div className="flex gap-2 mt-6">
+                <div className="flex flex-wrap gap-2 mt-6">
                   {addFoodMessage?.type === "success" ? (
                     <>
                       <StyledButton
                         onClick={handleIncludeRecommendedFood}
-                        className="flex-1"
+                        className={`${styles.primaryButton} flex-1`}
                       >
                         Incluir
                       </StyledButton>
                       <StyledButton
                         onClick={handleCancelRecommendedFood}
                         variant="outline"
-                        className="flex-1"
+                        className={`${styles.secondaryButton} flex-1`}
                       >
                         Cancelar
                       </StyledButton>
@@ -1657,7 +1648,7 @@ export default function DietPage() {
                       <StyledButton
                         onClick={() => handleAddFoodToMeal(addingFood.mealIndex, addingFood.foodIndex)}
                         disabled={!addFoodInput.trim() || isSubmittingFood}
-                        className="flex-1"
+                        className={`${styles.primaryButton} flex-1`}
                       >
                         {isSubmittingFood ? "Analisando..." : addFoodMessage?.type === "error" ? "Tentar Novamente" : "Recomendar"}
                       </StyledButton>
@@ -1670,7 +1661,7 @@ export default function DietPage() {
                           setRecommendedFood(null)
                         }}
                         variant="outline"
-                        className="flex-1"
+                        className={`${styles.secondaryButton} flex-1`}
                       >
                         Cancelar
                       </StyledButton>
@@ -1678,7 +1669,7 @@ export default function DietPage() {
                   )}
                 </div>
 
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-4">
+                <p className="text-xs text-[var(--fg-muted)] mt-4">
                   💡 A IA sugerirá uma porção. Confira os totais; ajustes manuais não equivalem a uma dieta revalidada.
                 </p>
               </div>
@@ -1686,15 +1677,15 @@ export default function DietPage() {
           )}
 
           {editingFood && (
-            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-              <div className="bg-white dark:bg-gray-800 p-6 rounded-lg max-w-md w-full mx-4 max-h-[90vh] overflow-y-auto">
-                <h3 className="text-lg font-semibold mb-4 text-gray-900 dark:text-white">
+            <div className="fixed inset-0 bg-black/65 flex items-center justify-center z-50 p-3 sm:p-4">
+              <div role="dialog" aria-modal="true" aria-label={editingFood.isSupplement ? "Editar suplemento" : "Editar alimento"} className={`${styles.card} w-full max-w-md max-h-[90dvh] overflow-y-auto p-5 sm:p-6`}>
+                <h3 className="text-lg font-semibold mb-4 text-[var(--fg-text)]">
                   {editingFood.isSupplement ? "Editar Suplemento" : "Editar Alimento"}
                 </h3>
 
                 <div className="space-y-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">Nome *</label>
+                    <label className="block text-sm font-medium mb-1 text-[var(--fg-muted)]">Nome *</label>
                     <input
                       type="text"
                       value={editingFood.food.name}
@@ -1704,13 +1695,13 @@ export default function DietPage() {
                           food: { ...editingFood.food, name: e.target.value },
                         })
                       }
-                      className="w-full p-2 border dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                      className="w-full p-3 min-h-11 border border-[var(--fg-border)] rounded-xl bg-[var(--fg-soft)] text-[var(--fg-text)] placeholder:text-[var(--fg-muted)]"
                       placeholder="Ex: Banana"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">
+                    <label className="block text-sm font-medium mb-1 text-[var(--fg-muted)]">
                       Quantidade
                     </label>
                     <input
@@ -1722,13 +1713,13 @@ export default function DietPage() {
                           food: { ...editingFood.food, quantity: e.target.value },
                         })
                       }
-                      className="w-full p-2 border dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                      className="w-full p-3 min-h-11 border border-[var(--fg-border)] rounded-xl bg-[var(--fg-soft)] text-[var(--fg-text)] placeholder:text-[var(--fg-muted)]"
                       placeholder="Ex: 100g ou 1 unidade"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">
+                    <label className="block text-sm font-medium mb-1 text-[var(--fg-muted)]">
                       Calorias *
                     </label>
                     <input
@@ -1740,14 +1731,14 @@ export default function DietPage() {
                           food: { ...editingFood.food, calories: e.target.value },
                         })
                       }
-                      className="w-full p-2 border dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                      className="w-full p-3 min-h-11 border border-[var(--fg-border)] rounded-xl bg-[var(--fg-soft)] text-[var(--fg-text)] placeholder:text-[var(--fg-muted)]"
                       placeholder="Ex: 105"
                     />
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div>
-                      <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">
+                      <label className="block text-sm font-medium mb-1 text-[var(--fg-muted)]">
                         Proteína (g)
                       </label>
                       <input
@@ -1759,12 +1750,12 @@ export default function DietPage() {
                             food: { ...editingFood.food, protein: e.target.value },
                           })
                         }
-                        className="w-full p-2 border dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                        className="w-full p-3 min-h-11 border border-[var(--fg-border)] rounded-xl bg-[var(--fg-soft)] text-[var(--fg-text)] placeholder:text-[var(--fg-muted)]"
                         placeholder="0"
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">
+                      <label className="block text-sm font-medium mb-1 text-[var(--fg-muted)]">
                         Carboidratos (g)
                       </label>
                       <input
@@ -1776,12 +1767,12 @@ export default function DietPage() {
                             food: { ...editingFood.food, carbs: e.target.value },
                           })
                         }
-                        className="w-full p-2 border dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                        className="w-full p-3 min-h-11 border border-[var(--fg-border)] rounded-xl bg-[var(--fg-soft)] text-[var(--fg-text)] placeholder:text-[var(--fg-muted)]"
                         placeholder="0"
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">
+                      <label className="block text-sm font-medium mb-1 text-[var(--fg-muted)]">
                         Gorduras (g)
                       </label>
                       <input
@@ -1793,18 +1784,18 @@ export default function DietPage() {
                             food: { ...editingFood.food, fats: e.target.value },
                           })
                         }
-                        className="w-full p-2 border dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                        className="w-full p-3 min-h-11 border border-[var(--fg-border)] rounded-xl bg-[var(--fg-soft)] text-[var(--fg-text)] placeholder:text-[var(--fg-muted)]"
                         placeholder="0"
                       />
                     </div>
                   </div>
                 </div>
 
-                <div className="flex gap-2 mt-6">
-                  <StyledButton onClick={handleEditFood} className="flex-1">
+                <div className="flex flex-wrap gap-2 mt-6">
+                  <StyledButton onClick={handleEditFood} className={`${styles.primaryButton} flex-1`}>
                     Salvar Alterações
                   </StyledButton>
-                  <StyledButton onClick={() => setEditingFood(null)} variant="outline" className="flex-1">
+                  <StyledButton onClick={() => setEditingFood(null)} variant="outline" className={`${styles.secondaryButton} flex-1`}>
                     Cancelar
                   </StyledButton>
                 </div>
@@ -1814,12 +1805,13 @@ export default function DietPage() {
 
           {dietPlan && (
             <Accordion type="multiple" className="space-y-4">
+              <h2 className={styles.sectionTitle}>Refeições do dia</h2>
               {dietPlan.supplements && Array.isArray(dietPlan.supplements) && dietPlan.supplements.length > 0 && (
                 <AccordionItem
                   value="item-supplements"
-                  className="border-lime-500 border-2 bg-lime-50 dark:bg-lime-900/30 dark:border-lime-700 rounded-lg px-4"
+                  className={`${styles.card} px-4 sm:px-5 overflow-hidden`}
                 >
-                  <AccordionTrigger className="text-lime-700 dark:text-lime-300 font-bold py-4">
+                  <AccordionTrigger className="text-[var(--fg-accent)] font-semibold py-4 hover:no-underline">
                     <div className="flex items-center">
                       <svg className="h-5 w-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path
@@ -1837,16 +1829,16 @@ export default function DietPage() {
                       {dietPlan.supplements.map((supplement: any, index: number) => (
                         <div
                           key={index}
-                          className="p-4 bg-white dark:bg-gray-700 rounded-lg border border-lime-200 dark:border-lime-700 shadow-sm"
+                          className="p-4 bg-[var(--fg-soft)] rounded-xl border border-[var(--fg-border)]"
                         >
-                          <div className="flex justify-between items-start mb-3">
-                            <div className="flex-1">
-                              <h3 className="font-bold text-lg text-gray-900 dark:text-white">{supplement.name}</h3>
-                              <p className="text-sm text-gray-600 dark:text-gray-300">{supplementQuantity(supplement)}</p>
+                          <div className="flex flex-wrap justify-between items-start gap-3 mb-3">
+                            <div className="flex-1 min-w-0 break-words">
+                              <h3 className="font-bold text-lg text-[var(--fg-text)]">{supplement.name}</h3>
+                              <p className="text-sm text-[var(--fg-muted)]">{supplementQuantity(supplement)}</p>
                             </div>
                             <div className="flex items-center gap-2">
                               <div className="text-right">
-                                <p className="text-lg font-bold text-lime-600 dark:text-lime-300">
+                                <p className="text-lg font-bold text-[var(--fg-accent)]">
                                   {supplement.calories} kcal
                                 </p>
                               </div>
@@ -1868,7 +1860,7 @@ export default function DietPage() {
                                 }
                                 variant="outline"
                                 size="sm"
-                                className="h-8 px-2 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-600"
+                                aria-label={`Editar ${supplement.name}`} className={styles.secondaryButton}
                               >
                                 <svg className="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                   <path
@@ -1882,34 +1874,34 @@ export default function DietPage() {
                             </div>
                           </div>
 
-                          <div className="grid grid-cols-3 gap-3 mb-3">
-                            <div className="text-center p-2 bg-red-50 dark:bg-red-900/20 rounded">
-                              <p className="text-xs text-gray-600 dark:text-gray-300">Proteína</p>
-                              <p className="text-sm font-bold text-red-600 dark:text-red-400">{supplement.protein}g</p>
+                          <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-3">
+                            <div className="text-center min-w-0 p-2 bg-[var(--fg-surface)] border border-[var(--fg-border)] rounded-lg break-words">
+                              <p className="text-xs text-[var(--fg-muted)]">Proteína</p>
+                              <p className="text-sm font-bold text-[var(--fg-text)]">{supplement.protein}g</p>
                             </div>
-                            <div className="text-center p-2 bg-yellow-50 dark:bg-yellow-900/20 rounded">
-                              <p className="text-xs text-gray-600 dark:text-gray-300">Carboidratos</p>
-                              <p className="text-sm font-bold text-yellow-600 dark:text-yellow-400">
+                            <div className="text-center min-w-0 p-2 bg-[var(--fg-surface)] border border-[var(--fg-border)] rounded-lg break-words">
+                              <p className="text-xs text-[var(--fg-muted)]">Carboidratos</p>
+                              <p className="text-sm font-bold text-[var(--fg-text)]">
                                 {supplement.carbs}g
                               </p>
                             </div>
-                            <div className="text-center p-2 bg-green-50 dark:bg-green-900/20 rounded">
-                              <p className="text-xs text-gray-600 dark:text-gray-300">Gorduras</p>
-                              <p className="text-sm font-bold text-green-600 dark:text-green-400">{formattedNutrition(readNutrition(supplement)).fats}</p>
+                            <div className="text-center min-w-0 p-2 bg-[var(--fg-surface)] border border-[var(--fg-border)] rounded-lg break-words">
+                              <p className="text-xs text-[var(--fg-muted)]">Gorduras</p>
+                              <p className="text-sm font-bold text-[var(--fg-text)]">{formattedNutrition(readNutrition(supplement)).fats}</p>
                             </div>
                           </div>
 
                           {supplement.timing && (
-                            <div className="mb-2 p-2 bg-blue-50 dark:bg-blue-900/20 rounded">
-                              <p className="text-xs font-medium text-blue-700 dark:text-blue-300">⏰ Horário ideal:</p>
-                              <p className="text-sm text-blue-900 dark:text-blue-100">{supplement.timing}</p>
+                            <div className="mb-2 p-3 bg-[var(--fg-surface)] border border-[var(--fg-border)] rounded-lg">
+                              <p className="text-xs font-medium text-[var(--fg-muted)]">⏰ Horário ideal:</p>
+                              <p className="text-sm text-[var(--fg-text)]">{supplement.timing}</p>
                             </div>
                           )}
 
                           {supplement.benefits && (
-                            <div className="p-2 bg-purple-50 dark:bg-purple-900/20 rounded">
-                              <p className="text-xs font-medium text-purple-700 dark:text-purple-300">✨ Benefícios:</p>
-                              <p className="text-sm text-purple-900 dark:text-purple-100">{supplement.benefits}</p>
+                            <div className="p-3 bg-[var(--fg-surface)] border border-[var(--fg-border)] rounded-lg">
+                              <p className="text-xs font-medium text-[var(--fg-muted)]">✨ Benefícios:</p>
+                              <p className="text-sm text-[var(--fg-text)]">{supplement.benefits}</p>
                             </div>
                           )}
                         </div>
@@ -1932,30 +1924,30 @@ export default function DietPage() {
                   <AccordionItem
                     key={index}
                     value={`meal-${index}`}
-                    className="border border-gray-200 dark:border-gray-800 rounded-lg bg-white dark:bg-gray-800/50 backdrop-blur-sm overflow-hidden"
+                    className={`${styles.card} overflow-hidden`}
                   >
-                    <AccordionTrigger className="px-6 py-4 hover:no-underline hover:bg-gray-50 dark:hover:bg-gray-800/70">
-                      <div className="flex items-center justify-between w-full pr-4">
-                        <div className="flex items-center gap-3">
-                          <Clock className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-                          <div className="text-left">
-                            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
+                    <AccordionTrigger className="px-4 sm:px-6 py-4 sm:py-5 hover:no-underline hover:bg-[var(--fg-soft)]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0 w-full pr-2 sm:pr-4">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <span className={styles.iconTile}><Clock className="h-5 w-5" aria-hidden="true" /></span>
+                          <div className="text-left min-w-0 break-words">
+                            <h3 className="text-lg font-semibold text-[var(--fg-text)]">
                               {meal.name || `Refeição ${index + 1}`}
                             </h3>
-                            <p className="text-sm text-gray-500 dark:text-gray-400">
+                            <p className="text-sm text-[var(--fg-muted)]">
                               {filteredFoods.length + manualFoodsForMeal.length} alimentos • {calculateMealCalories(meal, index)}
                             </p>
                           </div>
                         </div>
                         <Badge
                           variant="secondary"
-                          className="bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200"
+                          className={`${styles.badge} whitespace-normal shrink-0 max-w-full`}
                         >
                           {meal.time || "Horário não definido"}
                         </Badge>
                       </div>
                     </AccordionTrigger>
-                    <AccordionContent className="px-6 pb-4">
+                    <AccordionContent className="px-4 sm:px-6 pb-5">
                       <div className="space-y-3">
                         {/* macroCredit Display */}
                         <MacroCreditDisplay 
@@ -2020,39 +2012,39 @@ export default function DietPage() {
                             return (
                               <div
                                 key={foodIndex}
-                                className="flex justify-between items-center py-4 border-b border-gray-100/50 dark:border-gray-700/50 last:border-b-0"
+                                className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 py-4 border-b border-[var(--fg-border)] last:border-b-0"
                               >
-                                <div className="flex-1">
-                                  <p className="font-semibold text-gray-900 dark:text-white text-base mb-1">
+                                <div className="flex-1 min-w-0 break-words">
+                                  <p className="font-semibold text-[var(--fg-text)] text-base mb-1">
                                     {foodName}
                                   </p>
                                   {foodQuantity && (
-                                    <p className="text-sm text-blue-600 dark:text-blue-400 font-medium mb-2">
+                                    <p className="text-sm text-[var(--fg-accent)] font-medium mb-2">
                                       {foodQuantity}
                                     </p>
                                   )}
                                   {typeof food === "object" && food && (food.protein || food.carbs || food.fats) && (
-                                    <div className="flex gap-4 mt-2 text-xs font-medium">
+                                    <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-xs font-medium text-[var(--fg-muted)] tabular-nums">
                                       {food.protein && (
-                                        <span className="text-[#ff6b6b] dark:text-[#ff6b6b]">P: {food.protein}g</span>
+                                        <span className="text-[var(--fg-muted)]">P: {food.protein}g</span>
                                       )}
                                       {food.carbs && (
-                                        <span className="text-[#f1c40f] dark:text-[#f1c40f]">C: {food.carbs}g</span>
+                                        <span className="text-[var(--fg-muted)]">C: {food.carbs}g</span>
                                       )}
                                       {food.fats && (
-                                        <span className="text-[#2ecc71] dark:text-[#2ecc71]">G: {food.fats}g</span>
+                                        <span className="text-[var(--fg-muted)]">G: {food.fats}g</span>
                                       )}
                                     </div>
                                   )}
                                 </div>
 
-                                <div className="flex items-center gap-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 min-w-0 sm:justify-end">
                                   {foodCalories && (
-                                    <div className="text-right mr-4">
-                                      <p className="text-lg font-bold text-white dark:text-white">{foodCalories}</p>
+                                    <div className="text-left sm:text-right sm:mr-3 shrink-0 tabular-nums">
+                                      <p className="text-lg font-bold text-[var(--fg-text)]">{foodCalories}</p>
                                     </div>
                                   )}
-                                  <div className="flex items-center gap-1 bg-blue-100/80 dark:bg-gray-700/50 rounded-full p-1 backdrop-blur-sm border border-blue-200/50 dark:border-gray-600/30">
+                                  <div className="flex flex-wrap items-center gap-1 bg-[var(--fg-soft)] rounded-xl p-1 border border-[var(--fg-border)]">
                                     <button
                                       onClick={() => {
                                         const extractNumber = (value: any) => {
@@ -2076,7 +2068,7 @@ export default function DietPage() {
                                           },
                                         })
                                       }}
-                                      className="h-8 w-8 rounded-full flex items-center justify-center text-blue-600 dark:text-gray-300 hover:text-blue-700 dark:hover:text-white hover:bg-blue-200/50 dark:hover:bg-gray-700/50 transition-all"
+                                      aria-label={`Editar ${foodName}`} className="h-10 w-10 rounded-lg flex items-center justify-center text-[var(--fg-muted)] hover:text-[var(--fg-accent)] hover:bg-[var(--fg-surface)] transition-colors"
                                     >
                                       <svg
                                         className="h-3.5 w-3.5"
@@ -2094,7 +2086,7 @@ export default function DietPage() {
                                     </button>
                                     <button
                                       onClick={() => handleRemoveFood(index, originalIndex)}
-                                      className="h-8 w-8 rounded-full flex items-center justify-center text-red-400 hover:text-red-300 hover:bg-red-500/20 transition-all"
+                                      aria-label={`Remover ${foodName}`} className="h-10 w-10 rounded-lg flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors"
                                     >
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </button>
@@ -2103,7 +2095,7 @@ export default function DietPage() {
                                       disabled={
                                         replacingFood?.mealIndex === index && replacingFood?.foodIndex === originalIndex
                                       }
-                                      className="h-8 px-3 rounded-full flex items-center justify-center bg-blue-200/60 dark:bg-gray-700/30 text-blue-700 dark:text-gray-300 hover:bg-blue-300/60 dark:hover:bg-gray-700/50 border border-blue-300/50 dark:border-gray-600 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                                      className="min-h-10 px-3 rounded-lg flex items-center justify-center bg-[var(--fg-surface)] text-[var(--fg-text)] hover:text-[var(--fg-accent)] border border-[var(--fg-border)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                     >
                                       {replacingFood?.mealIndex === index &&
                                       replacingFood?.foodIndex === originalIndex ? (
@@ -2124,7 +2116,7 @@ export default function DietPage() {
                             )
                           })
                         ) : (
-                          <p className="text-gray-500 dark:text-gray-400 text-sm italic">
+                          <p className={`${styles.empty} text-sm`}>
                             Nenhum alimento nesta refeição
                           </p>
                         )}
@@ -2132,24 +2124,24 @@ export default function DietPage() {
                         {manualFoodsForMeal.map((manualFood, manualFoodIndex) => (
                           <div
                             key={`manual-${manualFoodIndex}`}
-                            className="flex justify-between items-center py-4 border-b border-gray-100/50 dark:border-gray-700/50 last:border-b-0 bg-lime-50/30 dark:bg-lime-900/20"
+                            className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 py-4 border-b border-[var(--fg-border)] last:border-b-0 bg-[var(--fg-soft)] rounded-lg px-3"
                           >
-                            <div className="flex-1">
-                              <p className="font-semibold text-gray-900 dark:text-white text-base mb-1">
+                            <div className="flex-1 min-w-0 break-words">
+                              <p className="font-semibold text-[var(--fg-text)] text-base mb-1">
                                 {manualFood.name}
                               </p>
-                              <p className="text-xs text-lime-600 dark:text-lime-400 font-medium mb-2">
+                              <p className="text-xs text-[var(--fg-accent)] font-medium mb-2">
                                 Adicionado manualmente
                               </p>
-                              <div className="flex gap-4 mt-2 text-xs font-medium">
-                                <span className="text-[#ff6b6b] dark:text-[#ff6b6b]">P: {manualFood.protein}g</span>
-                                <span className="text-[#f1c40f] dark:text-[#f1c40f]">C: {manualFood.carbs}g</span>
-                                <span className="text-[#2ecc71] dark:text-[#2ecc71]">G: {manualFood.fats}g</span>
+                              <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-xs font-medium text-[var(--fg-muted)] tabular-nums">
+                                <span className="text-[var(--fg-muted)]">P: {manualFood.protein}g</span>
+                                <span className="text-[var(--fg-muted)]">C: {manualFood.carbs}g</span>
+                                <span className="text-[var(--fg-muted)]">G: {manualFood.fats}g</span>
                               </div>
                             </div>
-                            <div className="flex items-center gap-3">
-                              <div className="text-right mr-4">
-                                <p className="text-lg font-bold text-white dark:text-white">
+                            <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
+                              <div className="text-left sm:text-right sm:mr-3 shrink-0 tabular-nums">
+                                <p className="text-lg font-bold text-[var(--fg-text)]">
                                   {manualFood.calories} kcal
                                 </p>
                               </div>
@@ -2166,7 +2158,7 @@ export default function DietPage() {
                                 }}
                                 variant="outline"
                                 size="sm"
-                                className="h-8 px-2 text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 border-red-300 hover:border-red-400"
+                                aria-label={`Remover ${manualFood.name}`} className="h-10 px-3 text-red-600 dark:text-red-400 border-[var(--fg-border)] hover:bg-red-500/10"
                               >
                                 <Trash2 className="h-3 w-3" />
                               </Button>
@@ -2174,11 +2166,11 @@ export default function DietPage() {
                           </div>
                         ))}
 
-                        <div className="pt-3 border-t border-gray-200 dark:border-gray-700 flex gap-2">
+                        <div className="pt-4 border-t border-[var(--fg-border)] flex flex-wrap gap-2">
                           <button
                             onClick={() => handleReplaceMeal(index)}
                             disabled={replacingMeal === index}
-                            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg border border-blue-400 dark:border-blue-500 text-blue-600 dark:text-blue-400 bg-transparent hover:bg-blue-500/10 dark:hover:bg-blue-500/20 shadow-[0_0_10px_rgba(59,130,246,0.3)] dark:shadow-[0_0_10px_rgba(59,130,246,0.5)] transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                            className={styles.secondaryButton}
                           >
                             {replacingMeal === index ? (
                               <>
@@ -2195,24 +2187,24 @@ export default function DietPage() {
                           <button
                             onClick={() => setAddingFood({ mealIndex: index, foodIndex: -1 })}
                             disabled={addingFood?.mealIndex === index && addingFood?.foodIndex === -1}
-                            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-green-200/60 dark:bg-green-700/30 text-green-700 dark:text-green-300 hover:bg-green-300/60 dark:hover:bg-green-700/50 border border-green-300/50 dark:border-green-600 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                            className={styles.secondaryButton}
                           >
                             <Plus className="h-4 w-4" />
                             Recomendar Alimento
                           </button>
                         </div>
                         {meal.macros && typeof meal.macros === "object" && (
-                          <div className="mt-4 pt-3 border-t border-gray-200 dark:border-gray-700">
-                            <div className="flex justify-between items-center">
-                              <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                          <div className="mt-4 pt-3 border-t border-[var(--fg-border)]">
+                            <div className="flex flex-wrap justify-between items-center gap-2">
+                              <span className="text-sm font-medium text-[var(--fg-muted)]">
                                 Macros da refeição:
                               </span>
-                              <div className="flex gap-4 text-sm font-medium">
-                                <span className="text-red-600 dark:text-red-400">P: {meal.macros.protein || "0g"}</span>
-                                <span className="text-yellow-600 dark:text-yellow-400">
+                              <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm font-medium tabular-nums">
+                                <span className="text-[var(--fg-text)]">P: {meal.macros.protein || "0g"}</span>
+                                <span className="text-[var(--fg-text)]">
                                   C: {meal.macros.carbs || "0g"}
                                 </span>
-                                <span className="text-green-600 dark:text-green-400">
+                                <span className="text-[var(--fg-text)]">
                                   G: {meal.macros.fats || "0g"}
                                 </span>
                               </div>
@@ -2228,29 +2220,29 @@ export default function DietPage() {
           )}
 
           <div className="mt-8">
-            <h2 className="text-xl font-bold mb-4 text-gray-900 dark:text-white">Dicas Nutricionais</h2>
+            <h2 className={`${styles.sectionTitle} mb-4`}>Dicas Nutricionais</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg">
-                <p className="text-blue-800 dark:text-blue-300 font-medium">Dica 1</p>
-                <p className="text-blue-700 dark:text-blue-400 text-sm mt-1">
+              <div className={`${styles.card} p-4 sm:p-5`}>
+                <p className="font-semibold text-[var(--fg-text)]">Proteínas</p>
+                <p className="text-[var(--fg-muted)] text-sm mt-1">
                   Coma alimentos ricos em proteínas para manter seu corpo saudável.
                 </p>
               </div>
-              <div className="p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg">
-                <p className="text-green-800 dark:text-green-300 font-medium">Dica 2</p>
-                <p className="text-green-700 dark:text-green-400 text-sm mt-1">
+              <div className={`${styles.card} p-4 sm:p-5`}>
+                <p className="font-semibold text-[var(--fg-text)]">Frutas e vegetais</p>
+                <p className="text-[var(--fg-muted)] text-sm mt-1">
                   Inclua frutas e vegetais em suas refeições para obter vitaminas e minerais.
                 </p>
               </div>
-              <div className="p-4 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
-                <p className="text-yellow-800 dark:text-yellow-300 font-medium">Dica 3</p>
-                <p className="text-yellow-700 dark:text-yellow-400 text-sm mt-1">
+              <div className={`${styles.card} p-4 sm:p-5`}>
+                <p className="font-semibold">Porções</p>
+                <p className="text-sm mt-1">
                   Controle suas porções para evitar excesso de calorias.
                 </p>
               </div>
-              <div className="p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
-                <p className="text-red-800 dark:text-red-300 font-medium">Dica 4</p>
-                <p className="text-red-700 dark:text-red-400 text-sm mt-1">
+              <div className={`${styles.card} p-4 sm:p-5`}>
+                <p className="font-semibold text-[var(--fg-text)]">Escolhas alimentares</p>
+                <p className="text-[var(--fg-muted)] text-sm mt-1">
                   Evite alimentos processados e ricos em açúcares.
                 </p>
               </div>
@@ -2258,8 +2250,8 @@ export default function DietPage() {
           </div>
 
           {/* Disclaimer Footer */}
-          <div className="mt-12 pt-8 border-t border-gray-200 dark:border-gray-700">
-            <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed max-w-3xl">
+          <div className="mt-12 pt-8 border-t border-[var(--fg-border)]">
+            <p className="text-xs text-[var(--fg-muted)] leading-relaxed max-w-3xl">
               <strong>Aviso:</strong> Este plano é informativo e educativo, não substitui acompanhamento médico, nutricional ou de um profissional de saúde. Antes de iniciar qualquer dieta ou treino, consulte um profissional habilitado.
             </p>
           </div>

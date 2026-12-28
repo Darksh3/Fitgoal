@@ -11,8 +11,11 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
+import styles from "../premium-pages.module.css"
 import {
   ArrowLeft,
+  AlertTriangle,
+  Lightbulb,
   Upload,
   Camera,
   Sparkles,
@@ -405,7 +408,7 @@ export default function AnaliseCorporalPage() {
       (photo.nutritionTargetRequest?.status === "approved" || photo.nutritionStrategy?.macroTargets)))
     if (applied || legacyApplied) {
       return (
-        <p className="text-sm font-medium text-green-700 dark:text-green-400 flex items-center gap-2 mt-3">
+        <p className="text-sm font-medium text-[var(--fg-accent)] flex items-center gap-2 mt-3">
           <CheckCircle className="h-4 w-4" />
           {applied ? "Alterações aplicadas" : "Avaliação antiga já marcada como otimizada"}
         </p>
@@ -419,36 +422,35 @@ export default function AnaliseCorporalPage() {
             size="sm"
             onClick={() => requestOptimizationPreview(photo.id, area)}
             disabled={Boolean(optimizationBusy)}
-            className={area === "dieta" ? "w-full bg-green-600 hover:bg-green-700 text-white" :
-              "w-full bg-blue-600 hover:bg-blue-700 text-white"}
+            className={`${styles.primaryButton} w-full whitespace-normal h-auto`}
           >
             {busy && optimizationBusy?.action === "preview" ? "Preparando alterações..." : area === "dieta" ?
               "Aderir feedback à dieta" : "Aderir feedback ao treino"}
           </Button>
         )}
         {!preview && !canPreview && (
-          <p className="text-xs text-muted-foreground">{pendingPhase ? "Aguarde a revisão da estratégia aceita antes de preparar a dieta." : "Não há alteração aplicável nesta avaliação. Confira as observações e os dados do plano antes de preparar mudanças."}</p>
+          <p className="text-xs text-[var(--fg-muted)]">{pendingPhase ? "Aguarde a revisão da estratégia aceita antes de preparar a dieta." : "Não há alteração aplicável nesta avaliação. Confira as observações e os dados do plano antes de preparar mudanças."}</p>
         )}
         {preview && (
-          <div className="space-y-3 p-3 rounded-lg border bg-background text-foreground">
-            <p className="text-sm font-semibold">{preview.kind === "syncDietMirror" ? "Sincronizar versões da dieta" : "Prévia das alterações"}</p>
-            <p className="text-xs text-muted-foreground">
+          <div className="space-y-4 p-4 sm:p-5 rounded-xl border border-[var(--fg-border)] bg-[var(--fg-soft)] text-[var(--fg-text)]">
+            <p className="text-base font-semibold flex items-center gap-2"><Settings className="w-4 h-4 text-[var(--fg-accent)]" aria-hidden="true" />{preview.kind === "syncDietMirror" ? "Sincronizar versões da dieta" : "Prévia das alterações"}</p>
+            <p className="text-xs text-[var(--fg-muted)]">
               {preview.kind === "syncDietMirror"
                 ? "Confira as duas versões antes de confirmar qual será preservada. Esta etapa não adere ao feedback nem altera metas."
                 : "Somente as alterações abaixo serão aplicadas. As demais sugestões exigem nova análise ou revisão."}
               {preview.partial ? " Esta prévia contempla apenas parte do feedback." : ""}
             </p>
-            <div className="space-y-2 max-h-64 overflow-y-auto">
+            <div tabIndex={0} aria-label="Alterações propostas" className="space-y-3 max-h-[min(60vh,460px)] overflow-y-auto rounded-xl border border-[var(--fg-border)] bg-[var(--fg-surface)] p-3 sm:p-4 focus-visible:outline-2 focus-visible:outline-[var(--fg-accent)]">
               {preview.changes.map((change, index) => (
-                <p key={index} className="text-sm whitespace-pre-wrap border-b pb-2 break-words">{change}</p>
+                <p key={index} className="text-sm leading-relaxed whitespace-pre-wrap border-b border-[var(--fg-border)] pb-3 last:border-b-0 last:pb-0 break-words">{change}</p>
               ))}
             </div>
             <div className="flex flex-col sm:flex-row gap-2">
-              <Button size="sm" variant="outline" className="flex-1"
+              <Button size="sm" variant="outline" className={`${styles.secondaryButton} flex-1 min-w-0 whitespace-normal h-auto`}
                 disabled={Boolean(optimizationBusy)} onClick={() => setOptimizationPreview(null)}>
                 Cancelar
               </Button>
-              <Button size="sm" className="flex-1" disabled={Boolean(optimizationBusy)}
+              <Button size="sm" className={`${styles.primaryButton} flex-1 min-w-0 whitespace-normal h-auto`} disabled={Boolean(optimizationBusy)}
                 onClick={() => confirmOptimization(preview)}>
                 {busy ? "Aplicando..." : preview.kind === "syncDietMirror" ? "Confirmar sincronização" : "Confirmar alterações"}
               </Button>
@@ -459,27 +461,27 @@ export default function AnaliseCorporalPage() {
           <div className="space-y-1">
             {photo.nutritionTargetRequest?.status === "approved" ? (
               <div className="space-y-2">
-                <p className="text-xs text-green-700 dark:text-green-400">
+                <p className="text-xs text-[var(--fg-accent)]">
                   Meta revisada disponível: prepare uma nova prévia antes de confirmar.
                 </p>
-                <Button variant="outline" size="sm" className="w-full"
+                <Button variant="outline" size="sm" className={`${styles.secondaryButton} w-full whitespace-normal h-auto`}
                   disabled={Boolean(optimizationBusy)} onClick={() => requestNutritionReview(photo.id)}>
                   {busy && optimizationBusy?.action === "review" ? "Registrando..." : "Solicitar nova revisão"}
                 </Button>
               </div>
             ) : photo.nutritionTargetRequest?.status === "pending" || localReviewRequests[photo.id] ? (
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-[var(--fg-muted)]">
                 Solicitação de revisão registrada, aguardando avaliação profissional.
               </p>
             ) : (
-              <Button variant="outline" size="sm" className="w-full"
+              <Button variant="outline" size="sm" className={`${styles.secondaryButton} w-full whitespace-normal h-auto`}
                 disabled={Boolean(optimizationBusy)} onClick={() => requestNutritionReview(photo.id)}>
                 {busy && optimizationBusy?.action === "review" ? "Registrando..." : photo.nutritionStrategy?.weightGoalReview ? "Solicitar revisão da meta de peso e nutrição" : "Solicitar revisão das metas nutricionais"}
               </Button>
             )}
           </div>
         )}
-        {message && <p role="status" className="text-sm text-amber-700 dark:text-amber-300">{message}</p>}
+        {message && <p role="status" className={styles.warning}>{message}</p>}
       </div>
     )
   }
@@ -718,53 +720,57 @@ export default function AnaliseCorporalPage() {
 
   const getPhotoTypeColor = (type: string) => {
     const colors = {
-      front: "bg-blue-100 text-blue-800",
-      back: "bg-green-100 text-green-800",
-      side: "bg-purple-100 text-purple-800",
+      front: "bg-[#101721]/90 text-white border-white/10",
+      back: "bg-[#101721]/90 text-white border-white/10",
+      side: "bg-[#101721]/90 text-white border-white/10",
     }
     return colors[type as keyof typeof colors]
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 p-6">
-      <div className="max-w-6xl mx-auto">
+    <div className={styles.page}>
+      <div className={styles.container}>
         {/* Header */}
-        <div className="flex items-center mb-6">
-          <button
-            onClick={() => router.back()}
-            className="mr-4 px-6 py-2.5 rounded-full bg-gray-800/80 hover:bg-gray-700 text-white border-2 border-gray-600/50 transition-all flex items-center gap-2 font-medium"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Voltar
-          </button>
-          <div>
-            <h1 className="text-3xl font-bold text-gray-800 dark:text-white">Análise Corporal Profissional</h1>
-            <p className="text-gray-600 dark:text-gray-400">
-              Receba feedback técnico de personal trainer e nutricionista especializado
-            </p>
+        <header className={styles.header}>
+          <div className="min-w-0 space-y-4">
+            <button type="button" onClick={() => router.back()} className={styles.backButton}>
+              <ArrowLeft className="h-4 w-4" />
+              Voltar
+            </button>
+            <div className="flex items-start gap-3 sm:gap-4">
+              <span className={styles.iconTile}><Camera size={24} aria-hidden="true" /></span>
+              <div className="min-w-0">
+                <h1 className={styles.headerTitle}>Análise corporal</h1>
+                <p className={styles.muted}>Acompanhe sua evolução por fotos e confira as sugestões para seu plano.</p>
+              </div>
+            </div>
           </div>
-        </div>
+        </header>
 
         {/* Tabs for Upload and History */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-          <div className="flex gap-4 max-w-md">
+          <div className="grid grid-cols-2 gap-1.5 max-w-lg rounded-xl p-1.5 border border-[var(--fg-border)] bg-[var(--fg-surface)]">
             <button
               onClick={() => setActiveTab("upload")}
-              className={`flex-1 px-6 py-3 rounded-full font-semibold transition-all border-2 flex items-center justify-center gap-2 ${
+              aria-pressed={activeTab === "upload"}
+              type="button"
+              className={`flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-lg px-2 sm:px-4 py-2.5 text-sm font-semibold transition-colors ${
                 activeTab === "upload"
-                  ? "bg-[#3B82F6] hover:bg-blue-600 text-white border-[#3B82F6] shadow-lg shadow-blue-500/30"
-                  : "bg-[#0f121a] hover:bg-gray-800 text-white border-gray-600/50"
+                  ? "bg-[var(--fg-action)] text-[var(--fg-action-ink)]"
+                  : "text-[var(--fg-muted)] hover:bg-[var(--fg-soft)] hover:text-[var(--fg-text)]"
               }`}
             >
               <Camera className="h-4 w-4" />
-              Nova Foto
+              Nova avaliação
             </button>
             <button
               onClick={() => setActiveTab("history")}
-              className={`flex-1 px-6 py-3 rounded-full font-semibold transition-all border-2 flex items-center justify-center gap-2 ${
+              aria-pressed={activeTab === "history"}
+              type="button"
+              className={`flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-lg px-2 sm:px-4 py-2.5 text-sm font-semibold transition-colors ${
                 activeTab === "history"
-                  ? "bg-[#3B82F6] hover:bg-blue-600 text-white border-[#3B82F6] shadow-lg shadow-blue-500/30"
-                  : "bg-[#0f121a] hover:bg-gray-800 text-white border-gray-600/50"
+                  ? "bg-[var(--fg-action)] text-[var(--fg-action-ink)]"
+                  : "text-[var(--fg-muted)] hover:bg-[var(--fg-soft)] hover:text-[var(--fg-text)]"
               }`}
             >
               <History className="h-4 w-4" />
@@ -773,22 +779,23 @@ export default function AnaliseCorporalPage() {
           </div>
 
           {/* Upload Tab */}
-          <TabsContent value="upload" className="space-y-6">
+          <TabsContent value="upload" className="space-y-6 min-w-0">
             {/* Upload Section */}
-            <Card className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-gray-800 dark:to-gray-700 border-blue-200 dark:border-gray-600">
+            <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)] items-start">
+            <Card className={styles.card}>
               <CardHeader>
-                <CardTitle className="flex items-center space-x-2 text-gray-900 dark:text-white">
-                  <Camera className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-                  <span>Adicionar Fotos para Análise</span>
+                <CardTitle className="flex items-center space-x-2 text-[var(--fg-text)]">
+                  <Camera className="h-5 w-5 text-[var(--fg-accent)]" />
+                  <span>Enviar fotos para avaliação</span>
                 </CardTitle>
-                <p className="text-sm text-gray-600 dark:text-gray-400 mt-2">
+                <p className="text-sm text-[var(--fg-muted)] mt-2">
                   Adicione 2 ou 3 fotos (frente, costas e/ou lateral) e envie todas juntas para análise completa
                 </p>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div>
-                  <p className="text-lg font-bold text-white mb-4 text-center">Selecione o tipo de foto:</p>
-                  <div className="flex gap-3 justify-center mb-4">
+                  <p className="text-sm font-semibold text-[var(--fg-text)] mb-3">Tipo de foto</p>
+                  <div className="grid grid-cols-3 gap-2 mb-4">
                     {[
                       { key: "front", label: "Frente" },
                       { key: "back", label: "Costas" },
@@ -797,12 +804,14 @@ export default function AnaliseCorporalPage() {
                       <button
                         key={type.key}
                         onClick={() => setSelectedPhotoType(type.key as "front" | "back" | "side")}
+                        type="button"
+                        aria-pressed={selectedPhotoType === type.key}
                         className={`
-                          px-5 py-1.5 text-sm font-semibold rounded-[2rem] border-2 transition-all
+                          min-w-0 px-2 sm:px-4 py-3 text-sm font-semibold rounded-xl border transition-colors
                           ${
                             selectedPhotoType === type.key
-                              ? "bg-[#3B82F6] text-white border-[#60A5FA] shadow-lg shadow-blue-500/40"
-                              : "bg-[#0f121a] text-gray-300 border-gray-600/50 hover:bg-[#1a1f2e]"
+                              ? "bg-[var(--fg-accent-soft)] text-[var(--fg-accent)] border-[var(--fg-accent)]"
+                              : "bg-[var(--fg-soft)] text-[var(--fg-muted)] border-[var(--fg-border)] hover:text-[var(--fg-text)]"
                           }
                         `}
                       >
@@ -815,7 +824,8 @@ export default function AnaliseCorporalPage() {
                 <button
                   onClick={() => fileInputRef.current?.click()}
                   disabled={isAnalyzing}
-                  className="w-full px-4 py-2.5 text-base font-bold rounded-[2rem] bg-[#3B82F6] hover:bg-[#2563EB] text-white border-2 border-[#60A5FA] shadow-lg shadow-blue-600/30 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+                  type="button"
+                  className={`${styles.secondaryButton} w-full whitespace-normal h-auto min-h-12 border-dashed justify-center`}
                 >
                   <Upload className="h-4 w-4 mr-2" />
                   Adicionar Foto {getPhotoTypeLabel(selectedPhotoType)}
@@ -825,17 +835,17 @@ export default function AnaliseCorporalPage() {
 
                 {pendingPhotos.length > 0 && (
                   <div className="space-y-3">
-                    <p className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                    <p className="text-sm font-medium text-[var(--fg-text)]">
                       Fotos adicionadas ({pendingPhotos.length}):
                     </p>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                       {pendingPhotos.map((photo) => (
                         <div key={photo.type} className="relative">
-                          <div className="aspect-[3/4] bg-gray-100 dark:bg-gray-700 rounded-lg overflow-hidden">
+                          <div className="aspect-[3/4] bg-[var(--fg-soft)] rounded-xl overflow-hidden border border-[var(--fg-border)]">
                             <img
                               src={photo.preview || "/placeholder.svg"}
                               alt={getPhotoTypeLabel(photo.type)}
-                              className="w-full h-full object-cover"
+                              className="w-full h-full object-contain"
                             />
                           </div>
                           <Badge className={`absolute top-2 left-2 ${getPhotoTypeColor(photo.type)}`}>
@@ -844,7 +854,8 @@ export default function AnaliseCorporalPage() {
                           <Button
                             variant="destructive"
                             size="sm"
-                            className="absolute top-2 right-2"
+                            className="absolute top-2 right-2 bg-[#101721]/90 hover:bg-red-700 text-white size-8 rounded-lg"
+                            aria-label={`Remover foto ${getPhotoTypeLabel(photo.type)}`}
                             onClick={() => handleRemovePendingPhoto(photo.type)}
                           >
                             <X className="h-3 w-3" />
@@ -853,17 +864,17 @@ export default function AnaliseCorporalPage() {
                       ))}
                     </div>
 
-                    <div className="flex items-start space-x-3 p-4 bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-lg">
+                    <div className="flex items-start gap-3 p-4 bg-[var(--fg-soft)] border border-[var(--fg-border)] rounded-xl">
                       <input
                         type="checkbox"
                         id="consent-checkbox"
                         checked={hasConsent}
                         onChange={(e) => setHasConsent(e.target.checked)}
-                        className="mt-1 h-4 w-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                        className="mt-1 h-4 w-4 shrink-0 accent-[var(--fg-accent)] border-[var(--fg-border)] rounded"
                       />
                       <label
                         htmlFor="consent-checkbox"
-                        className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer"
+                        className="text-sm text-[var(--fg-text)] cursor-pointer"
                       >
                         Autorizo o envio das minhas fotos para análise profissional por inteligência artificial.
                         Compreendo que as imagens serão processadas de forma segura e confidencial para gerar feedback
@@ -873,13 +884,13 @@ export default function AnaliseCorporalPage() {
 
                     <Button
                       onClick={handleAnalyzePhotos}
-                      className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700"
+                      className={`${styles.primaryButton} w-full whitespace-normal h-auto`}
                       disabled={isAnalyzing || !hasConsent}
                       size="lg"
                     >
                       {isAnalyzing ? (
                         <>
-                          <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
+                          <div className="w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin mr-2" />
                           Analisando...
                         </>
                       ) : (
@@ -892,11 +903,16 @@ export default function AnaliseCorporalPage() {
                   </div>
                 )}
 
-                <div className="p-4 bg-blue-100 dark:bg-blue-900 rounded-lg">
-                  <h4 className="font-medium text-blue-800 dark:text-blue-200 mb-2 flex items-center gap-2">
-                    <Camera className="h-4 w-4" />📸 Dicas para melhores fotos:
-                  </h4>
-                  <ul className="text-sm text-blue-700 dark:text-gray-300 space-y-1">
+              </CardContent>
+            </Card>
+            <Card className={styles.card}>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base font-semibold">
+                  <Lightbulb className="h-5 w-5 text-[var(--fg-accent)]" aria-hidden="true" /> Dicas para melhores fotos
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                  <ul className="text-sm text-[var(--fg-muted)] space-y-1">
                     <li>• Use boa iluminação natural</li>
                     <li>• Mantenha a mesma distância da câmera</li>
                     <li>• Use roupas justas ou mínimas</li>
@@ -904,22 +920,22 @@ export default function AnaliseCorporalPage() {
                     <li>• Mantenha a mesma pose</li>
                     <li>• Tire fotos a cada 2-4 semanas para melhor comparação</li>
                   </ul>
-                </div>
               </CardContent>
             </Card>
+            </div>
 
             {/* Analysis Status */}
             {(isAnalyzing || isComparing) && (
-              <Card className="bg-gradient-to-r from-purple-50 to-pink-50 dark:from-gray-800 dark:to-gray-700 border-purple-200 dark:border-gray-600">
-                <CardContent className="p-4">
-                  <div className="flex items-center space-x-3">
-                    <div className="w-6 h-6 border-2 border-purple-500 dark:border-purple-400 rounded-full animate-spin border-t-transparent"></div>
+              <Card className={styles.card}>
+                <CardContent className="p-4 sm:p-5">
+                  <div className="flex items-center space-x-3" role="status" aria-live="polite">
+                    <div className="w-6 h-6 border-2 border-[var(--fg-accent)] rounded-full animate-spin border-t-transparent"></div>
                     <div>
-                      <p className="font-medium text-purple-800 dark:text-purple-200">
+                      <p className="font-medium text-[var(--fg-text)]">
                         {isAnalyzing && "IA analisando sua foto..."}
                         {isComparing && "Comparando com fotos anteriores..."}
                       </p>
-                      <p className="text-sm text-purple-600 dark:text-purple-300">Isso pode levar alguns segundos</p>
+                      <p className="text-sm text-[var(--fg-muted)]">Isso pode levar alguns segundos</p>
                     </div>
                   </div>
                 </CardContent>
@@ -927,23 +943,32 @@ export default function AnaliseCorporalPage() {
             )}
 
             {currentAnalysis && !isAnalyzing && !isComparing && (
-              <Card className="bg-gradient-to-r from-green-50 to-emerald-50 dark:from-gray-800 dark:to-gray-700 border-green-200 dark:border-gray-600">
+              <Card className={styles.card}>
                 <CardHeader
-                  className="cursor-pointer hover:bg-muted/50 transition-colors"
+                  className="cursor-pointer hover:bg-[var(--fg-soft)] transition-colors rounded-xl focus-visible:outline-2 focus-visible:outline-[var(--fg-accent)]"
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={expandedAnalysis === "current"}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault()
+                      setExpandedAnalysis(expandedAnalysis === "current" ? null : "current")
+                    }
+                  }}
                   onClick={() => setExpandedAnalysis(expandedAnalysis === "current" ? null : "current")}
                 >
                   <div className="flex items-center justify-between">
-                    <CardTitle className="flex items-center space-x-2 text-gray-900 dark:text-white">
-                      <Sparkles className="h-5 w-5 text-green-600 dark:text-green-400" />
+                    <CardTitle className="flex items-center space-x-2 text-[var(--fg-text)]">
+                      <Sparkles className="h-5 w-5 text-[var(--fg-accent)]" />
                       <span>Resultado da sua Análise</span>
                     </CardTitle>
                     {expandedAnalysis === "current" ? (
-                      <ChevronUp className="h-5 w-5 text-green-600 dark:text-green-400" />
+                      <ChevronUp className="h-5 w-5 text-[var(--fg-accent)]" />
                     ) : (
-                      <ChevronDown className="h-5 w-5 text-green-600 dark:text-green-400" />
+                      <ChevronDown className="h-5 w-5 text-[var(--fg-accent)]" />
                     )}
                   </div>
-                  <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
+                  <p className="text-sm text-[var(--fg-muted)] mt-1">
                     Clique para {expandedAnalysis === "current" ? "ocultar" : "ver"} a análise completa
                   </p>
                 </CardHeader>
@@ -952,18 +977,18 @@ export default function AnaliseCorporalPage() {
                   <CardContent className="space-y-6 pt-4">
                     {/* Photo Preview */}
                     <div className="flex items-center gap-4">
-                      <div className="w-32 h-40 bg-gray-100 dark:bg-gray-700 rounded-lg overflow-hidden">
+                      <div className="w-32 h-40 bg-[var(--fg-soft)] rounded-lg overflow-hidden">
                         <img
                           src={currentAnalysis.photoUrl || "/placeholder.svg"}
                           alt="Foto analisada"
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-contain"
                         />
                       </div>
                       <div>
                         <Badge className={getPhotoTypeColor(currentAnalysis.photoType)}>
                           {getPhotoTypeLabel(currentAnalysis.photoType)}
                         </Badge>
-                        <p className="text-sm text-gray-600 dark:text-gray-400 mt-2">
+                        <p className="text-sm text-[var(--fg-muted)] mt-2">
                           {new Date(currentAnalysis.createdAt).toLocaleDateString("pt-BR", {
                             day: "2-digit",
                             month: "long",
@@ -977,21 +1002,21 @@ export default function AnaliseCorporalPage() {
 
                     {/* Analysis Content */}
                     {currentAnalysis.motivacao && (
-                      <div className="p-4 bg-white dark:bg-gray-800 rounded-lg border border-green-200 dark:border-green-700">
-                        <h4 className="font-semibold text-green-800 dark:text-green-200 mb-2 flex items-center gap-2">
+                      <div className="p-4 bg-[var(--fg-soft)] rounded-lg border border-[var(--fg-border)]">
+                        <h4 className="font-semibold text-[var(--fg-text)] mb-2 flex items-center gap-2">
                           <Sparkles className="h-4 w-4" />
                           Motivação
                         </h4>
-                        <p className="text-gray-700 dark:text-gray-300">{currentAnalysis.motivacao}</p>
+                        <p className="text-[var(--fg-text)]">{currentAnalysis.motivacao}</p>
                       </div>
                     )}
 
                     {currentAnalysis.pontosForts && currentAnalysis.pontosForts.length > 0 && (
-                      <div className="p-4 bg-white dark:bg-gray-800 rounded-lg border border-green-200 dark:border-green-700">
-                        <h4 className="font-semibold text-green-800 dark:text-green-200 mb-2">✅ Pontos Fortes</h4>
+                      <div className="p-4 bg-[var(--fg-soft)] rounded-lg border border-[var(--fg-border)]">
+                        <h4 className="font-semibold text-[var(--fg-text)] mb-2">Pontos fortes</h4>
                         <ul className="space-y-1">
                           {currentAnalysis.pontosForts.map((ponto: string, idx: number) => (
-                            <li key={idx} className="text-gray-700 dark:text-gray-300">
+                            <li key={idx} className="text-[var(--fg-text)]">
                               • {ponto}
                             </li>
                           ))}
@@ -1000,13 +1025,13 @@ export default function AnaliseCorporalPage() {
                     )}
 
                     {currentAnalysis.areasParaMelhorar && currentAnalysis.areasParaMelhorar.length > 0 && (
-                      <div className="p-4 bg-white dark:bg-gray-800 rounded-lg border border-orange-200 dark:border-orange-700">
-                        <h4 className="font-semibold text-orange-800 dark:text-orange-200 mb-2">
-                          ⚠️ Áreas para Melhorar
+                      <div className="p-4 bg-[var(--fg-soft)] rounded-lg border border-[var(--fg-border)]">
+                        <h4 className="font-semibold text-[var(--fg-text)] mb-2">
+                          Áreas para melhorar
                         </h4>
                         <ul className="space-y-1">
                           {currentAnalysis.areasParaMelhorar.map((area: string, idx: number) => (
-                            <li key={idx} className="text-gray-700 dark:text-gray-300">
+                            <li key={idx} className="text-[var(--fg-text)]">
                               • {area}
                             </li>
                           ))}
@@ -1015,11 +1040,11 @@ export default function AnaliseCorporalPage() {
                     )}
 
                     {currentAnalysis.dicasEspecificas && currentAnalysis.dicasEspecificas.length > 0 && (
-                      <div className="p-4 bg-white dark:bg-gray-800 rounded-lg border border-blue-200 dark:border-blue-700">
-                        <h4 className="font-semibold text-blue-800 dark:text-blue-200 mb-2">💡 Dicas Específicas</h4>
+                      <div className="p-4 bg-[var(--fg-soft)] rounded-lg border border-[var(--fg-border)]">
+                        <h4 className="font-semibold text-[var(--fg-text)] mb-2">Dicas específicas</h4>
                         <ul className="space-y-1">
                           {currentAnalysis.dicasEspecificas.map((dica: string, idx: number) => (
-                            <li key={idx} className="text-gray-700 dark:text-gray-300">
+                            <li key={idx} className="text-[var(--fg-text)]">
                               • {dica}
                             </li>
                           ))}
@@ -1028,25 +1053,25 @@ export default function AnaliseCorporalPage() {
                     )}
 
                     {currentAnalysis.focoPrincipal && (
-                      <div className="p-4 bg-white dark:bg-gray-800 rounded-lg border border-purple-200 dark:border-purple-700">
-                        <h4 className="font-semibold text-purple-800 dark:text-purple-200 mb-2">🎯 Foco Principal</h4>
-                        <p className="text-gray-700 dark:text-gray-300">{currentAnalysis.focoPrincipal}</p>
+                      <div className="p-4 bg-[var(--fg-soft)] rounded-lg border border-[var(--fg-border)]">
+                        <h4 className="font-semibold text-[var(--fg-text)] mb-2">Foco principal</h4>
+                        <p className="text-[var(--fg-text)]">{currentAnalysis.focoPrincipal}</p>
                       </div>
                     )}
 
                     {currentAnalysis.progressoGeral && (
-                      <div className="p-4 bg-white dark:bg-gray-800 rounded-lg border border-indigo-200 dark:border-indigo-700">
-                        <h4 className="font-semibold text-indigo-800 dark:text-indigo-200 mb-2">📊 Progresso Geral</h4>
-                        <p className="text-gray-700 dark:text-gray-300">{currentAnalysis.progressoGeral}</p>
+                      <div className="p-4 bg-[var(--fg-soft)] rounded-lg border border-[var(--fg-border)]">
+                        <h4 className="font-semibold text-[var(--fg-text)] mb-2">Progresso geral</h4>
+                        <p className="text-[var(--fg-text)]">{currentAnalysis.progressoGeral}</p>
                       </div>
                     )}
 
                     {currentAnalysis.recomendacoesTreino && currentAnalysis.recomendacoesTreino.length > 0 && (
-                      <div className="p-4 bg-white dark:bg-gray-800 rounded-lg border border-red-200 dark:border-red-700">
-                        <h4 className="font-semibold text-red-800 dark:text-red-200 mb-2">🏋️ Recomendações de Treino</h4>
+                      <div className="p-4 bg-[var(--fg-soft)] rounded-lg border border-[var(--fg-border)]">
+                        <h4 className="font-semibold text-[var(--fg-text)] mb-2">Recomendações de treino</h4>
                         <ul className="space-y-1">
                           {currentAnalysis.recomendacoesTreino.map((rec: string, idx: number) => (
-                            <li key={idx} className="text-gray-700 dark:text-gray-300">
+                            <li key={idx} className="text-[var(--fg-text)]">
                               • {rec}
                             </li>
                           ))}
@@ -1055,13 +1080,13 @@ export default function AnaliseCorporalPage() {
                     )}
 
                     {currentAnalysis.recomendacoesDieta && currentAnalysis.recomendacoesDieta.length > 0 && (
-                      <div className="p-4 bg-white dark:bg-gray-800 rounded-lg border border-yellow-200 dark:border-yellow-700">
-                        <h4 className="font-semibold text-yellow-800 dark:text-yellow-200 mb-2">
-                          🥗 Recomendações de Dieta
+                      <div className="p-4 bg-[var(--fg-soft)] rounded-lg border border-[var(--fg-border)]">
+                        <h4 className="font-semibold text-[var(--fg-text)] mb-2">
+                          Recomendações de dieta
                         </h4>
                         <ul className="space-y-1">
                           {currentAnalysis.recomendacoesDieta.map((rec: string, idx: number) => (
-                            <li key={idx} className="text-gray-700 dark:text-gray-300">
+                            <li key={idx} className="text-[var(--fg-text)]">
                               • {rec}
                             </li>
                           ))}
@@ -1071,47 +1096,47 @@ export default function AnaliseCorporalPage() {
 
                     {/* Optimization Buttons */}
                     {currentAnalysis.otimizacoesSugeridas && (
-                      <div className="space-y-4 pt-4 border-t border-green-200 dark:border-green-700">
-                        <h4 className="font-semibold text-gray-800 dark:text-white flex items-center gap-2">
+                      <div className="space-y-4 pt-4 border-t border-[var(--fg-border)]">
+                        <h4 className="font-semibold text-[var(--fg-text)] flex items-center gap-2">
                           <Settings className="h-4 w-4" />
                           Otimizações Sugeridas
                         </h4>
 
                         {currentAnalysis.otimizacoesSugeridas.dieta?.necessaria && (
-                          <div className="p-4 bg-yellow-50 dark:bg-yellow-950/20 rounded-lg border border-yellow-200 dark:border-yellow-700">
-                            <h5 className="font-medium text-yellow-900 dark:text-yellow-100 mb-2">
-                              🥗 Ajustes na Dieta
+                          <div className="p-4 bg-[var(--fg-soft)] rounded-xl border border-[var(--fg-border)]">
+                            <h5 className="font-medium text-[var(--fg-text)] mb-2">
+                              Ajustes na dieta
                             </h5>
-                            <p className="text-sm text-yellow-800 dark:text-yellow-200 mb-2">
+                            <p className="text-sm text-[var(--fg-text)] mb-2">
                               {currentAnalysis.otimizacoesSugeridas.dieta.justificativa}
                             </p>
-                            <ul className="text-sm text-yellow-700 dark:text-yellow-200 space-y-1 mb-3">
+                            <ul className="text-sm text-[var(--fg-muted)] space-y-1 mb-3">
                               {currentAnalysis.otimizacoesSugeridas.dieta.mudancas.map(
                                 (mudanca: string, idx: number) => (
                                   <li key={idx}>• {mudanca}</li>
                                 ),
                               )}
                             </ul>
-                            <p className="text-xs text-muted-foreground">
+                            <p className="text-xs text-[var(--fg-muted)]">
                               Para aderir às sugestões, utilize uma avaliação em lote no histórico.
                             </p>
                           </div>
                         )}
 
                         {currentAnalysis.otimizacoesSugeridas.treino?.necessaria && (
-                          <div className="p-4 bg-red-50 dark:bg-red-950/20 rounded-lg border border-red-200 dark:border-red-700">
-                            <h5 className="font-medium text-red-900 dark:text-red-100 mb-2">🏋️ Ajustes no Treino</h5>
-                            <p className="text-sm text-red-800 dark:text-red-200 mb-2">
+                          <div className="p-4 bg-[var(--fg-soft)] rounded-xl border border-[var(--fg-border)]">
+                            <h5 className="font-medium text-[var(--fg-text)] mb-2">Ajustes no treino</h5>
+                            <p className="text-sm text-[var(--fg-text)] mb-2">
                               {currentAnalysis.otimizacoesSugeridas.treino.justificativa}
                             </p>
-                            <ul className="text-sm text-red-700 dark:text-red-200 space-y-1 mb-3">
+                            <ul className="text-sm text-[var(--fg-muted)] space-y-1 mb-3">
                               {currentAnalysis.otimizacoesSugeridas.treino.mudancas.map(
                                 (mudanca: string, idx: number) => (
                                   <li key={idx}>• {mudanca}</li>
                                 ),
                               )}
                             </ul>
-                            <p className="text-xs text-muted-foreground">
+                            <p className="text-xs text-[var(--fg-muted)]">
                               Para aderir às sugestões, utilize uma avaliação em lote no histórico.
                             </p>
                           </div>
@@ -1125,28 +1150,28 @@ export default function AnaliseCorporalPage() {
 
             {photos.length > 0 && (
               <div>
-                <h3 className="text-lg font-semibold text-gray-800 dark:text-white mb-4">Últimas Análises</h3>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <h3 className="text-lg font-semibold text-[var(--fg-text)] mb-4">Últimas Análises</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   {photos.slice(0, 3).map((photo) => (
-                    <Card key={photo.id} className="hover:shadow-lg transition-shadow">
+                    <Card key={photo.id} className={styles.card}>
                       <CardContent className="p-4 space-y-3">
-                        <div className="aspect-[3/4] bg-gray-100 dark:bg-gray-700 rounded-lg overflow-hidden">
+                        <div className="aspect-[3/4] bg-[var(--fg-soft)] rounded-xl overflow-hidden border border-[var(--fg-border)]">
                           <img
                             src={photo.photoUrl || "/placeholder.svg"}
                             alt={`Foto ${getPhotoTypeLabel(photo.photoType)}`}
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-contain"
                           />
                         </div>
                         <div className="flex items-center justify-between">
                           <Badge className={getPhotoTypeColor(photo.photoType)}>
                             {getPhotoTypeLabel(photo.photoType)}
                           </Badge>
-                          <p className="text-xs text-gray-600 dark:text-gray-400">
+                          <p className="text-xs text-[var(--fg-muted)]">
                             {new Date(photo.createdAt).toLocaleDateString("pt-BR")}
                           </p>
                         </div>
                         {photo.analysis && (
-                          <p className="text-xs text-gray-700 dark:text-gray-300 line-clamp-2">
+                          <p className="text-xs text-[var(--fg-text)] line-clamp-2">
                             {photo.analysis.motivacao}
                           </p>
                         )}
@@ -1156,7 +1181,7 @@ export default function AnaliseCorporalPage() {
                 </div>
                 <button
                   onClick={() => setActiveTab("history")}
-                  className="w-full mt-4 px-6 py-3 rounded-full bg-[#3B82F6] hover:bg-blue-600 text-white border-2 border-[#3B82F6] shadow-lg shadow-blue-500/30 font-semibold transition-all"
+                  className={`${styles.secondaryButton} w-full whitespace-normal h-auto mt-4`}
                 >
                   Ver Histórico Completo
                 </button>
@@ -1165,16 +1190,16 @@ export default function AnaliseCorporalPage() {
           </TabsContent>
 
           {/* History Tab */}
-          <TabsContent value="history" className="space-y-6">
+          <TabsContent value="history" className="space-y-6 min-w-0">
             {photos.length === 0 ? (
-              <Card>
-                <CardContent className="p-12 text-center">
-                  <Camera className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-                  <h3 className="text-lg font-semibold text-gray-800 dark:text-white mb-2">Nenhuma foto ainda</h3>
-                  <p className="text-gray-600 dark:text-gray-400 mb-4">
+              <Card className={styles.card}>
+                <CardContent className="p-8 sm:p-12 text-center">
+                  <Camera className="h-12 w-12 text-[var(--fg-muted)] mx-auto mb-4" />
+                  <h3 className="text-lg font-semibold text-[var(--fg-text)] mb-2">Nenhuma foto ainda</h3>
+                  <p className="text-[var(--fg-muted)] mb-4">
                     Comece enviando sua primeira foto para análise
                   </p>
-                  <Button onClick={() => setActiveTab("upload")}>
+                  <Button className={styles.primaryButton} onClick={() => setActiveTab("upload")}>
                     <Upload className="h-4 w-4 mr-2" />
                     Enviar Primeira Foto
                   </Button>
@@ -1216,52 +1241,56 @@ export default function AnaliseCorporalPage() {
                   const isExpanded = expandedAnalysis === photo.id
 
                   return (
-                    <Card key={photo.id} className="overflow-hidden hover:shadow-md transition-shadow">
-                      <CardHeader
-                        className="cursor-pointer hover:bg-muted/50 transition-colors py-4"
-                        onClick={() => setExpandedAnalysis(isExpanded ? null : photo.id)}
-                      >
-                        <div className="flex items-center justify-between">
-                          <CardTitle className="text-lg font-medium text-gray-900 dark:text-white">
-                            Avaliação dia {displayDate}
-                          </CardTitle>
-                          <div className="flex items-center gap-2">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleDeletePhoto(photo.id)
-                              }}
-                              className="text-muted-foreground hover:text-destructive"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
+                    <Card key={photo.id} className={`${styles.card} overflow-hidden`}>
+                      <CardHeader className="py-4 px-3 sm:px-6">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            aria-expanded={isExpanded}
+                            onClick={() => setExpandedAnalysis(isExpanded ? null : photo.id)}
+                            className="min-w-0 flex-1 flex items-center justify-between gap-3 rounded-xl p-2 text-left hover:bg-[var(--fg-soft)] transition-colors"
+                          >
+                            <span className="flex min-w-0 items-center gap-3">
+                              <span className={styles.iconTile}><History size={19} aria-hidden="true" /></span>
+                              <span className="font-semibold text-[var(--fg-text)]">Avaliação de {displayDate}</span>
+                            </span>
                             {isExpanded ? (
-                              <ChevronUp className="h-5 w-5 text-muted-foreground" />
+                              <ChevronUp className="h-5 w-5 shrink-0 text-[var(--fg-muted)]" aria-hidden="true" />
                             ) : (
-                              <ChevronDown className="h-5 w-5 text-muted-foreground" />
+                              <ChevronDown className="h-5 w-5 shrink-0 text-[var(--fg-muted)]" aria-hidden="true" />
                             )}
-                          </div>
+                          </button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Excluir avaliação de ${displayDate}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleDeletePhoto(photo.id)
+                            }}
+                            className="shrink-0 text-[var(--fg-muted)] hover:text-[var(--fg-danger)]"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
                         </div>
                       </CardHeader>
 
                       {isExpanded && (
-                        <CardContent className="px-6 pb-6">
+                        <CardContent className="px-3 sm:px-6 pb-4 sm:pb-6 min-w-0">
                           {photosList.length > 0 && (
-                            <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-6">
+                            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4 mb-6">
                               {photosList.map((p: any, idx: number) => (
                                 <div
                                   key={idx}
-                                  className="relative aspect-[3/4] rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-700"
+                                  className="relative aspect-[3/4] rounded-xl overflow-hidden bg-[var(--fg-soft)] border border-[var(--fg-border)]"
                                 >
                                   <img
                                     src={p.photoUrl || "/placeholder.svg"}
                                     alt={`Foto ${p.photoType}`}
-                                    className="w-full h-full object-cover"
+                                    className="w-full h-full object-contain"
                                   />
                                   <div className="absolute top-2 left-2">
-                                    <Badge variant="secondary" className="text-xs">
+                                    <Badge variant="secondary" className="text-xs bg-[#101721]/90 text-white border-white/10">
                                       {p.photoType === "front"
                                         ? "Frente"
                                         : p.photoType === "back"
@@ -1275,15 +1304,15 @@ export default function AnaliseCorporalPage() {
                           )}
 
                           {photo.analysis ? (
-                            <div className="space-y-4">
+                            <div className="space-y-6 break-words leading-relaxed">
                               {/* Pontos Fortes */}
                               {photo.analysis.pontosFortes && photo.analysis.pontosFortes.length > 0 && (
-                                <div className="space-y-2">
-                                  <h3 className="text-base font-semibold text-green-600">Pontos Fortes do Físico</h3>
+                                <div className="space-y-3 border-b border-[var(--fg-border)] pb-5">
+                                  <h3 className="text-base font-semibold text-[var(--fg-accent)]">Pontos Fortes do Físico</h3>
                                   <ul className="space-y-1">
                                     {photo.analysis.pontosFortes.map((ponto: string, idx: number) => (
                                       <li key={idx} className="flex items-start gap-2 text-sm">
-                                        <span className="text-green-600 mt-0.5 flex-shrink-0">✅</span>
+                                        <CheckCircle className="h-4 w-4 text-[var(--fg-accent)] mt-0.5 flex-shrink-0" aria-hidden="true" />
                                         <span>{ponto}</span>
                                       </li>
                                     ))}
@@ -1293,12 +1322,12 @@ export default function AnaliseCorporalPage() {
 
                               {/* Pontos a Melhorar */}
                               {photo.analysis.pontosAMelhorar && photo.analysis.pontosAMelhorar.length > 0 && (
-                                <div className="space-y-2">
-                                  <h3 className="text-base font-semibold text-orange-600">Pontos a Melhorar no Físico</h3>
+                                <div className="space-y-3 border-b border-[var(--fg-border)] pb-5">
+                                  <h3 className="text-base font-semibold text-[var(--fg-warning)]">Pontos a Melhorar no Físico</h3>
                                   <ul className="space-y-1">
                                     {photo.analysis.pontosAMelhorar.map((ponto: string, idx: number) => (
                                       <li key={idx} className="flex items-start gap-2 text-sm">
-                                        <span className="text-orange-600 mt-0.5 flex-shrink-0">⚠️</span>
+                                        <AlertTriangle className="h-4 w-4 text-[var(--fg-warning)] mt-0.5 flex-shrink-0" aria-hidden="true" />
                                         <span>{ponto}</span>
                                       </li>
                                     ))}
@@ -1308,9 +1337,9 @@ export default function AnaliseCorporalPage() {
 
                               {/* Composição Corporal */}
                               {photo.analysis.composicaoCorporal && (
-                                <div className="space-y-2">
+                                <div className="space-y-3 border-b border-[var(--fg-border)] pb-5">
                                   <h3 className="text-base font-semibold">Composição Corporal</h3>
-                                  <div className="bg-muted/50 dark:bg-gray-800 rounded-lg p-4 space-y-2 text-sm">
+                                  <div className="bg-[var(--fg-soft)] rounded-xl p-4 space-y-4 text-sm border border-[var(--fg-border)]">
                                     <div className="space-y-1">
                                       <span className="font-medium block">Gordura corporal — referência registrada:</span>
                                       <span className="font-medium block">
@@ -1329,7 +1358,7 @@ export default function AnaliseCorporalPage() {
                                       </div>
                                     )}
                                     {photo.analysis.composicaoCorporal.observacoes && (
-                                      <p className="text-muted-foreground dark:text-gray-400 pt-2 border-t dark:border-gray-700">
+                                      <p className="text-[var(--fg-muted)] pt-2 border-t border-[var(--fg-border)]">
                                         {photo.analysis.composicaoCorporal.observacoes}
                                       </p>
                                     )}
@@ -1339,9 +1368,9 @@ export default function AnaliseCorporalPage() {
 
                               {/* Sobre o Treino */}
                               {photo.analysis.sobreTreino && (
-                                <div className="space-y-2">
+                                <div className="space-y-3 border-b border-[var(--fg-border)] pb-5">
                                   <h3 className="text-base font-semibold">Sobre o Treino</h3>
-                                  <p className="text-sm text-muted-foreground dark:text-gray-400">
+                                  <p className="text-sm text-[var(--fg-muted)]">
                                     {photo.analysis.sobreTreino}
                                   </p>
                                 </div>
@@ -1349,14 +1378,14 @@ export default function AnaliseCorporalPage() {
 
                               {/* Sobre a Dieta */}
                               {photo.analysis.sobreDieta && (
-                                <div className="space-y-2">
+                                <div className="space-y-3 border-b border-[var(--fg-border)] pb-5">
                                   <h3 className="text-base font-semibold">Sobre a Dieta</h3>
                                   {typeof photo.currentPlansSnapshot?.nutritionalAudit?.comparisonSummary === "string" && (
-                                    <p className="text-sm font-medium text-muted-foreground dark:text-gray-300">
+                                    <p className="text-sm font-medium text-[var(--fg-muted)]">
                                       {photo.currentPlansSnapshot.nutritionalAudit.comparisonSummary}
                                     </p>
                                   )}
-                                  <p className="text-sm text-muted-foreground dark:text-gray-400">
+                                  <p className="text-sm text-[var(--fg-muted)]">
                                     {photo.analysis.sobreDieta}
                                   </p>
                                 </div>
@@ -1364,11 +1393,11 @@ export default function AnaliseCorporalPage() {
 
                               {/* Evolução Comparada */}
                               {photo.analysis.evolucaoComparada && (
-                                <div className="space-y-2">
-                                  <h3 className="text-base font-semibold text-blue-600">
+                                <div className="space-y-3 border-b border-[var(--fg-border)] pb-5">
+                                  <h3 className="text-base font-semibold text-[var(--fg-accent)]">
                                     Evolução em Comparação à Última Avaliação
                                   </h3>
-                                  <div className="bg-blue-50 dark:bg-blue-950/20 rounded-lg p-4 space-y-3">
+                                  <div className="bg-[var(--fg-soft)] rounded-xl p-4 space-y-3 border border-[var(--fg-border)]">
                                     <p className="text-sm">
                                       <span className="font-medium">Período:</span>{" "}
                                       {photo.analysis.evolucaoComparada.diasDesdeUltimaAnalise} dias desde a última
@@ -1379,14 +1408,14 @@ export default function AnaliseCorporalPage() {
                                     {photo.analysis.evolucaoComparada.melhorias &&
                                       photo.analysis.evolucaoComparada.melhorias.length > 0 && (
                                         <div>
-                                          <p className="text-sm font-semibold text-green-700 dark:text-green-400 mb-1">
+                                          <p className="text-sm font-semibold text-[var(--fg-accent)] mb-1">
                                             Melhorias:
                                           </p>
                                           <ul className="space-y-1">
                                             {photo.analysis.evolucaoComparada.melhorias.map(
                                               (m: string, idx: number) => (
                                                 <li key={idx} className="text-sm flex items-start gap-2">
-                                                  <span className="text-green-600 flex-shrink-0">✅</span>
+                                                  <CheckCircle className="h-4 w-4 text-[var(--fg-accent)] flex-shrink-0" aria-hidden="true" />
                                                   <span>{m}</span>
                                                 </li>
                                               ),
@@ -1398,14 +1427,14 @@ export default function AnaliseCorporalPage() {
                                     {photo.analysis.evolucaoComparada.retrocessos &&
                                       photo.analysis.evolucaoComparada.retrocessos.length > 0 && (
                                         <div>
-                                          <p className="text-sm font-semibold text-red-700 dark:text-red-400 mb-1">
+                                          <p className="text-sm font-semibold text-[var(--fg-danger)] mb-1">
                                             Retrocessos:
                                           </p>
                                           <ul className="space-y-1">
                                             {photo.analysis.evolucaoComparada.retrocessos.map(
                                               (r: string, idx: number) => (
                                                 <li key={idx} className="text-sm flex items-start gap-2">
-                                                  <span className="text-red-600 flex-shrink-0">⚠️</span>
+                                                  <AlertTriangle className="h-4 w-4 text-[var(--fg-danger)] flex-shrink-0" aria-hidden="true" />
                                                   <span>{r}</span>
                                                 </li>
                                               ),
@@ -1428,12 +1457,12 @@ export default function AnaliseCorporalPage() {
 
                               {/* Dicas */}
                               {photo.analysis.dicas && photo.analysis.dicas.length > 0 && (
-                                <div className="space-y-2">
+                                <div className="space-y-3 border-b border-[var(--fg-border)] pb-5">
                                   <h3 className="text-base font-semibold">Dicas</h3>
                                   <ul className="space-y-1">
                                     {photo.analysis.dicas.map((dica: string, idx: number) => (
                                       <li key={idx} className="flex items-start gap-2 text-sm">
-                                        <span className="text-blue-600 mt-0.5 flex-shrink-0">💡</span>
+                                        <Lightbulb className="h-4 w-4 text-[var(--fg-accent)] mt-0.5 flex-shrink-0" aria-hidden="true" />
                                         <span>{dica}</span>
                                       </li>
                                     ))}
@@ -1442,7 +1471,7 @@ export default function AnaliseCorporalPage() {
                               )}
 
                               {photo.nutritionStrategy && (
-                                <div className="space-y-3 border-l-4 border-green-500 pl-4 bg-green-50/50 dark:bg-green-950/20 p-4 rounded-r-lg">
+                                <div className="space-y-4 rounded-2xl border border-[var(--fg-border)] bg-[var(--fg-soft)] p-4 sm:p-5">
                                   <h3 className="text-base font-semibold">Estratégia para o objetivo</h3>
                                   <p className="text-sm font-semibold">{({
                                     recomposicao: "Recomposição corporal",
@@ -1458,7 +1487,7 @@ export default function AnaliseCorporalPage() {
                                       <p className="font-semibold">Vale revisar a meta de peso e o prazo</p>
                                       <p>{photo.nutritionStrategy.weightGoalReview.rationale}</p>
                                       <p><strong>Para discutir na revisão:</strong> {photo.nutritionStrategy.weightGoalReview.discussion}</p>
-                                      <p className="text-xs text-muted-foreground">A meta de peso cadastrada e o plano não serão alterados automaticamente.</p>
+                                      <p className="text-xs text-[var(--fg-muted)]">A meta de peso cadastrada e o plano não serão alterados automaticamente.</p>
                                     </div>
                                   )}
                                   {photo.nutritionStrategy.macroTargets && (
@@ -1466,21 +1495,21 @@ export default function AnaliseCorporalPage() {
                                       <p className="font-semibold">Proposta de ajuste de macros, sem alterar as calorias</p>
                                       <p>{photo.nutritionStrategy.macroTargets.calories} kcal • P {photo.nutritionStrategy.macroTargets.protein}g • C {photo.nutritionStrategy.macroTargets.carbs}g • G {photo.nutritionStrategy.macroTargets.fats}g</p>
                                       <p>{photo.nutritionStrategy.macroRationale}</p>
-                                      <p className="text-xs text-muted-foreground">Confira as novas metas e os alimentos na prévia de adesão à dieta antes de confirmar.</p>
+                                      <p className="text-xs text-[var(--fg-muted)]">Confira as novas metas e os alimentos na prévia de adesão à dieta antes de confirmar.</p>
                                     </div>
                                   )}
                                   {photo.phaseNeedsReview && (
                                     <div className="space-y-2">
                                       {photo.nutritionTargetRequest?.phase || localPhaseRequests[photo.id] ? (
-                                        <p className="text-sm font-medium text-green-700 dark:text-green-400">
+                                        <p className="text-sm font-medium text-[var(--fg-accent)]">
                                           {photo.nutritionTargetRequest?.status === "applied" ? "Estratégia aplicada" :
                                             photo.nutritionTargetRequest?.status === "approved" ? "Estratégia revisada. Prepare a prévia da dieta." :
                                               "Estratégia aceita, aguardando revisão das metas."}
                                         </p>
                                       ) : (
                                         <>
-                                          <p className="text-xs text-muted-foreground">A fase é uma estratégia temporária. O objetivo original e a dieta atual são preservados até a revisão e confirmação das novas metas.</p>
-                                          <Button size="sm" variant="outline" className="w-full" disabled={Boolean(optimizationBusy)}
+                                          <p className="text-xs text-[var(--fg-muted)]">A fase é uma estratégia temporária. O objetivo original e a dieta atual são preservados até a revisão e confirmação das novas metas.</p>
+                                          <Button size="sm" variant="outline" className={`${styles.secondaryButton} w-full whitespace-normal h-auto`} disabled={Boolean(optimizationBusy)}
                                             onClick={() => requestNutritionReview(photo.id, true)}>
                                             Aceitar estratégia proposta
                                           </Button>
@@ -1493,8 +1522,8 @@ export default function AnaliseCorporalPage() {
 
                               {/* Ajustes (só aparece se necessário) */}
                               {photo.analysis.ajustes && photo.analysis.ajustes.necessario && (
-                                <div className="space-y-3 border-l-4 border-yellow-500 pl-4 bg-yellow-50/50 dark:bg-yellow-950/20 p-4 rounded-r-lg">
-                                  <h3 className="text-base font-semibold text-yellow-700 dark:text-yellow-400">
+                                <div className="space-y-4 rounded-2xl border border-amber-500/25 bg-[var(--fg-surface)] p-4 sm:p-5">
+                                  <h3 className="text-base font-semibold text-[var(--fg-warning)]">
                                     Ajustes Recomendados
                                   </h3>
 
@@ -1502,12 +1531,12 @@ export default function AnaliseCorporalPage() {
                                     photo.analysis.ajustes.treino.status === "ajuste necessário" &&
                                     photo.analysis.ajustes.treino.sugestoes &&
                                     photo.analysis.ajustes.treino.sugestoes.length > 0 && (
-                                      <div className="space-y-1">
-                                        <p className="text-sm font-semibold">Treino:</p>
+                                      <div className="space-y-3 p-3 sm:p-4 rounded-xl border border-[var(--fg-border)] bg-[var(--fg-soft)]">
+                                        <p className="text-base font-semibold">Treino</p>
                                         <ul className="space-y-1">
                                           {photo.analysis.ajustes.treino.sugestoes.map((sug: string, idx: number) => (
                                             <li key={idx} className="text-sm flex items-start gap-2">
-                                              <span className="text-yellow-600 flex-shrink-0">➤</span>
+                                              <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--fg-accent)]" aria-hidden="true" />
                                               <span>{sug}</span>
                                             </li>
                                           ))}
@@ -1518,12 +1547,12 @@ export default function AnaliseCorporalPage() {
 
                                   {photo.analysis.ajustes.dieta &&
                                     photo.analysis.ajustes.dieta.status === "ajuste necessário" && (
-                                      <div className="space-y-1">
-                                        <p className="text-sm font-semibold">Dieta:</p>
+                                      <div className="space-y-3 p-3 sm:p-4 rounded-xl border border-[var(--fg-border)] bg-[var(--fg-soft)]">
+                                        <p className="text-base font-semibold">Dieta</p>
                                         <ul className="space-y-1">
                                           {(photo.analysis.ajustes.dieta.sugestoes || []).map((sug: string, idx: number) => (
                                             <li key={idx} className="text-sm flex items-start gap-2">
-                                              <span className="text-yellow-600 flex-shrink-0">➤</span>
+                                              <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--fg-accent)]" aria-hidden="true" />
                                               <span>{sug}</span>
                                             </li>
                                           ))}
@@ -1536,9 +1565,9 @@ export default function AnaliseCorporalPage() {
 
                               {/* Conclusão Geral */}
                               {photo.analysis.conclusaoGeral && (
-                                <div className="space-y-2 bg-primary/5 dark:bg-primary/10 rounded-lg p-4 border-l-4 border-primary pl-4">
+                                <div className="space-y-3 bg-[var(--fg-soft)] rounded-xl p-4 sm:p-5 border border-[var(--fg-border)]">
                                   <h3 className="text-base font-semibold">Conclusão Geral</h3>
-                                  <p className="text-sm text-muted-foreground dark:text-gray-400">
+                                  <p className="text-sm text-[var(--fg-muted)]">
                                     {photo.analysis.conclusaoGeral}
                                   </p>
                                 </div>
@@ -1549,14 +1578,14 @@ export default function AnaliseCorporalPage() {
                                 (photo.analysis.desenvolvimentoMuscular ||
                                   photo.analysis.resumoExecutivo ||
                                   photo.analysis.composicaoCorporal) && (
-                                  <div className="p-4 bg-muted/30 dark:bg-gray-800 rounded-lg text-sm text-center text-muted-foreground">
+                                  <div className="p-4 bg-[var(--fg-soft)] border border-[var(--fg-border)] rounded-xl text-sm text-center text-[var(--fg-muted)]">
                                     Esta análise usa um formato anterior. As novas análises terão um formato mais
                                     organizado com seções claras.
                                   </div>
                                 )}
                             </div>
                           ) : (
-                            <div className="p-8 text-center text-gray-500 dark:text-gray-400">
+                            <div className="p-8 text-center text-[var(--fg-muted)]">
                               <p>Nenhuma análise disponível para esta avaliação.</p>
                             </div>
                           )}

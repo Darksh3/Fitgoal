@@ -12,6 +12,8 @@ import { ArrowLeft, User, Target, Calendar, Ruler, Save, Edit } from "lucide-rea
 import { getAuth } from "firebase/auth" // Importar getAuth
 import { doc, getDoc } from "firebase/firestore" // Importar doc e getDoc
 import { db, app } from "@/lib/firebase" // Importar db e app do firebase
+import styles from "../premium-pages.module.css"
+import { readUserCache, writeUserCache } from "@/lib/client-plan-view"
 
 interface QuizData {
   gender: string
@@ -54,109 +56,89 @@ export default function ResumoPage() {
     thigh: "",
     height: "",
   })
-  const [progressData, setProgressData] = useState<ProgressData>({
-    consecutiveDays: 0,
-    completedWorkouts: 0,
-    dietAdherence: 0,
-    weightProgress: 0,
-  })
+  const [progressData, setProgressData] = useState<Partial<ProgressData> | null>(null)
+  const [loadedUid, setLoadedUid] = useState<string | null>(null)
   const [isEditing, setIsEditing] = useState(false)
   const [loadingQuizData, setLoadingQuizData] = useState(true)
 
-  const calculateDaysSinceStart = (startDate: string): number => {
-    const start = new Date(startDate)
-    const now = new Date()
-    const diffTime = Math.abs(now.getTime() - start.getTime())
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24))
-    return diffDays
-  }
-
-  const loadProgressData = (userData: QuizData) => {
-    const savedProgress = localStorage.getItem("userProgress")
-
-    if (savedProgress) {
-      // Load existing progress data
-      setProgressData(JSON.parse(savedProgress))
-    } else {
-      // Initialize progress for new user
-      const startDate = userData.startDate || new Date().toISOString()
-      const daysSinceStart = calculateDaysSinceStart(startDate)
-
-      // For new users (less than 1 day), show 0 values
-      // For users who have been in the program longer, show minimal realistic progress
-      const initialProgress: ProgressData = {
-        consecutiveDays: daysSinceStart < 1 ? 0 : Math.min(daysSinceStart, 3),
-        completedWorkouts: daysSinceStart < 1 ? 0 : Math.min(Math.floor(daysSinceStart / 2), 5),
-        dietAdherence: daysSinceStart < 1 ? 0 : Math.min(60 + daysSinceStart * 5, 85),
-        weightProgress: daysSinceStart < 1 ? 0 : Math.min(daysSinceStart * 0.1, 1.5),
-        lastUpdated: new Date().toISOString(),
-      }
-
-      setProgressData(initialProgress)
-      localStorage.setItem("userProgress", JSON.stringify(initialProgress))
-    }
-  }
-
   useEffect(() => {
     const auth = getAuth(app)
+    let disposed = false
     const unsubscribe = auth.onAuthStateChanged(async (user) => {
-      if (user) {
-        const savedQuizData = localStorage.getItem("quizData")
-        if (savedQuizData) {
-          const parsedQuizData = JSON.parse(savedQuizData)
-          setQuizData(parsedQuizData)
-          loadProgressData(parsedQuizData)
-          setLoadingQuizData(false)
-        } else if (db) {
-          try {
-            const userDocRef = doc(db, "users", user.uid)
-            const docSnap = await getDoc(userDocRef)
+      // Never display cached data or unsaved measurements from another account.
+      setLoadingQuizData(true)
+      setLoadedUid(null)
+      setQuizData(null)
+      setProgressData(null)
+      setMeasurements({ chest: "", waist: "", hip: "", arm: "", thigh: "", height: "" })
+      setIsEditing(false)
 
-            if (docSnap.exists()) {
-              const data = docSnap.data()
-              if (data.quizData) {
-                const quizDataWithStartDate = {
-                  ...data.quizData,
-                  startDate: data.quizData.startDate || new Date().toISOString(),
-                }
-                setQuizData(quizDataWithStartDate)
-                localStorage.setItem("quizData", JSON.stringify(quizDataWithStartDate))
-                loadProgressData(quizDataWithStartDate)
-              } else {
-                router.push("/quiz")
-              }
-            } else {
-              router.push("/quiz")
+      if (!user) {
+        router.push("/auth")
+        setLoadingQuizData(false)
+        return
+      }
+
+      const uid = user.uid
+      const current = () => !disposed && auth.currentUser?.uid === uid
+
+      const savedMeasurements = readUserCache<Measurements>(localStorage, uid, "userMeasurements")
+      if (savedMeasurements) setMeasurements(savedMeasurements)
+      // Do not invent workout counts, adherence or weight change when no record exists.
+      setProgressData(readUserCache<Partial<ProgressData>>(localStorage, uid, "userProgress"))
+
+      try {
+        const savedQuizData = readUserCache<QuizData>(localStorage, uid, "quizData")
+        if (savedQuizData) {
+          setQuizData(savedQuizData)
+        } else if (db) {
+          const userDocRef = doc(db, "users", uid)
+          const docSnap = await getDoc(userDocRef)
+          if (!current()) return
+          if (docSnap.exists() && docSnap.data().quizData) {
+            const data = docSnap.data()
+            const quizDataWithStartDate = {
+              ...data.quizData,
+              startDate: data.quizData.startDate || new Date().toISOString(),
             }
-          } catch (error) {
-            console.error("Erro ao buscar quizData do Firestore:", error)
+            setQuizData(quizDataWithStartDate)
+            writeUserCache(localStorage, uid, "quizData", { ...quizDataWithStartDate, uid })
+          } else {
             router.push("/quiz")
-          } finally {
-            setLoadingQuizData(false)
           }
         } else {
           console.warn("Firebase DB not initialized. Redirecting to quiz.")
           router.push("/quiz")
+        }
+      } catch (error) {
+        if (current()) {
+          console.error("Erro ao buscar quizData do Firestore:", error)
+          router.push("/quiz")
+        }
+      } finally {
+        if (current()) {
+          setLoadedUid(uid)
           setLoadingQuizData(false)
         }
-      } else {
-        router.push("/auth")
-        setLoadingQuizData(false)
       }
     })
-
-    const savedMeasurements = localStorage.getItem("userMeasurements")
-    if (savedMeasurements) {
-      setMeasurements(JSON.parse(savedMeasurements))
+    return () => {
+      disposed = true
+      unsubscribe()
     }
-
-    return () => unsubscribe()
   }, [router])
 
   const handleSaveMeasurements = () => {
-    localStorage.setItem("userMeasurements", JSON.stringify(measurements))
+    const user = getAuth(app).currentUser
+    if (!user || user.uid !== loadedUid) return
+    writeUserCache(localStorage, user.uid, "userMeasurements", measurements)
     setIsEditing(false)
   }
+
+  const displayProgress = (value: number | undefined, suffix = "", decimals?: number) =>
+    typeof value === "number" && Number.isFinite(value)
+      ? `${decimals === undefined ? value : value.toFixed(decimals)}${suffix}`
+      : "—"
 
   const getGoalText = (goals: string[]) => {
     const goalMap: { [key: string]: string } = {
@@ -195,110 +177,108 @@ export default function ResumoPage() {
   const bmi = calculateBMI()
   const bmiCategory = bmi ? getBMICategory(Number.parseFloat(bmi)) : null
 
-  if (loadingQuizData) {
+  if (loadingQuizData || !loadedUid) {
     return (
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
-        <div className="text-center text-gray-700 dark:text-gray-300">Carregando suas informações...</div>
-      </div>
+      <main className={styles.page}>
+        <div className={`${styles.container} ${styles.empty}`} role="status">Carregando suas informações...</div>
+      </main>
     )
   }
 
   if (!quizData) {
     return (
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
-        <div className="text-center text-gray-700 dark:text-gray-300">
+      <main className={styles.page}>
+        <div className={`${styles.container} ${styles.empty}`} role="status">
           Nenhum dado do quiz encontrado. Redirecionando para o quiz...
         </div>
-      </div>
+      </main>
     )
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 p-6">
-      <div className="max-w-4xl mx-auto">
-        {/* Header */}
-        <div className="flex items-center mb-6">
-          <Button variant="ghost" onClick={() => router.back()} className="mr-4">
-            <ArrowLeft className="h-4 w-4 mr-2" />
-            Voltar
-          </Button>
-          <div>
-            <h1 className="text-3xl font-bold text-gray-800 dark:text-white">Resumo Completo</h1>
-            <p className="text-gray-600 dark:text-gray-400">Suas informações e progresso detalhado</p>
+    <main className={styles.page}>
+      <div className={styles.container}>
+        <Button variant="ghost" onClick={() => router.back()} className={styles.backButton}>
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar
+        </Button>
+        <header className={styles.header}>
+          <div className={styles.headerTitle}>
+            <h1>Resumo completo</h1>
+            <p>Suas informações e progresso detalhado</p>
           </div>
-        </div>
+        </header>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* Personal Info */}
-          <div className="space-y-6">
-            <Card>
+          <div className="space-y-5">
+            <Card className={`${styles.card} !shadow-none`}>
               <CardHeader>
-                <CardTitle className="flex items-center space-x-2">
-                  <User className="h-5 w-5 text-blue-500" />
+                <CardTitle className={`${styles.sectionTitle} flex items-center gap-3`}>
+                  <span className={styles.iconTile}><User className="h-5 w-5" aria-hidden="true" /></span>
                   <span>Informações Pessoais</span>
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <Label className="text-sm text-gray-600 dark:text-gray-400">Nome</Label>
-                    <p className="font-medium text-gray-900 dark:text-white">{quizData?.name || "Não informado"}</p>
+                    <Label className={`${styles.muted} text-sm`}>Nome</Label>
+                    <p className="font-medium text-[var(--fg-text)]">{quizData?.name || "Não informado"}</p>
                   </div>
                   <div>
-                    <Label className="text-sm text-gray-600 dark:text-gray-400">Gênero</Label>
-                    <p className="font-medium capitalize text-gray-900 dark:text-white">
+                    <Label className={`${styles.muted} text-sm`}>Gênero</Label>
+                    <p className="font-medium capitalize text-[var(--fg-text)]">
                       {quizData?.gender || "Não informado"}
                     </p>
                   </div>
                   <div>
-                    <Label className="text-sm text-gray-600 dark:text-gray-400">Peso Atual</Label>
-                    <p className="font-medium text-gray-900 dark:text-white">{quizData?.currentWeight} kg</p>
+                    <Label className={`${styles.muted} text-sm`}>Peso Atual</Label>
+                    <p className="font-medium text-[var(--fg-text)]">{quizData?.currentWeight} kg</p>
                   </div>
                   <div>
-                    <Label className="text-sm text-gray-600 dark:text-gray-400">Peso Meta</Label>
-                    <p className="font-medium text-gray-900 dark:text-white">{quizData?.targetWeight} kg</p>
+                    <Label className={`${styles.muted} text-sm`}>Peso Meta</Label>
+                    <p className="font-medium text-[var(--fg-text)]">{quizData?.targetWeight} kg</p>
                   </div>
                 </div>
 
                 <div>
-                  <Label className="text-sm text-gray-600 dark:text-gray-400">Tipo Corporal</Label>
-                  <p className="font-medium text-gray-900 dark:text-white">
+                  <Label className={`${styles.muted} text-sm`}>Tipo Corporal</Label>
+                  <p className="font-medium text-[var(--fg-text)]">
                     {getBodyTypeText(quizData?.bodyType || "")}
                   </p>
                 </div>
 
                 <div>
-                  <Label className="text-sm text-gray-600 dark:text-gray-400">Experiência</Label>
-                  <Badge variant="outline" className="capitalize">
+                  <Label className={`${styles.muted} text-sm`}>Experiência</Label>
+                  <Badge variant="outline" className={`${styles.badge} capitalize`}>
                     {quizData?.experience || "Não informado"}
                   </Badge>
                 </div>
               </CardContent>
             </Card>
 
-            <Card>
+            <Card className={`${styles.card} !shadow-none`}>
               <CardHeader>
-                <CardTitle className="flex items-center space-x-2">
-                  <Target className="h-5 w-5 text-green-500" />
+                <CardTitle className={`${styles.sectionTitle} flex items-center gap-3`}>
+                  <span className={styles.iconTile}><Target className="h-5 w-5" aria-hidden="true" /></span>
                   <span>Objetivos</span>
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div>
-                  <Label className="text-sm text-gray-600 dark:text-gray-400">Metas Principais</Label>
-                  <p className="font-medium text-gray-900 dark:text-white">{getGoalText(quizData?.goal || [])}</p>
+                  <Label className={`${styles.muted} text-sm`}>Metas Principais</Label>
+                  <p className="font-medium text-[var(--fg-text)]">{getGoalText(quizData?.goal || [])}</p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <Label className="text-sm text-gray-600 dark:text-gray-400">Prazo</Label>
-                    <p className="font-medium text-gray-900 dark:text-white">
+                    <Label className={`${styles.muted} text-sm`}>Prazo</Label>
+                    <p className="font-medium text-[var(--fg-text)]">
                       {quizData?.timeToGoal || "Não definido"}
                     </p>
                   </div>
                   <div>
-                    <Label className="text-sm text-gray-600 dark:text-gray-400">Tempo de Treino</Label>
-                    <p className="font-medium text-gray-900 dark:text-white">
+                    <Label className={`${styles.muted} text-sm`}>Tempo de Treino</Label>
+                    <p className="font-medium text-[var(--fg-text)]">
                       {quizData?.workoutTime || "Não definido"}
                     </p>
                   </div>
@@ -308,17 +288,17 @@ export default function ResumoPage() {
 
             {/* BMI Card */}
             {bmi && (
-              <Card>
+              <Card className={`${styles.card} !shadow-none`}>
                 <CardHeader>
-                  <CardTitle className="flex items-center space-x-2">
-                    <Calendar className="h-5 w-5 text-purple-500" />
+                  <CardTitle className={`${styles.sectionTitle} flex items-center gap-3`}>
+                    <span className={styles.iconTile}><Calendar className="h-5 w-5" aria-hidden="true" /></span>
                     <span>Índice de Massa Corporal</span>
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div className="text-center">
-                    <div className="text-4xl font-bold text-purple-600 mb-2">{bmi}</div>
-                    <div className={`text-lg font-medium ${bmiCategory?.color}`}>{bmiCategory?.text}</div>
+                    <div className={`${styles.metric} mb-2`}>{bmi}</div>
+                    <div className={`${styles.muted} text-lg font-medium`}>{bmiCategory?.text}</div>
                   </div>
                 </CardContent>
               </Card>
@@ -327,14 +307,14 @@ export default function ResumoPage() {
 
           {/* Measurements */}
           <div>
-            <Card>
+            <Card className={`${styles.card} !shadow-none`}>
               <CardHeader>
-                <div className="flex items-center justify-between">
-                  <CardTitle className="flex items-center space-x-2">
-                    <Ruler className="h-5 w-5 text-orange-500" />
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <CardTitle className={`${styles.sectionTitle} flex items-center gap-3`}>
+                    <span className={styles.iconTile}><Ruler className="h-5 w-5" aria-hidden="true" /></span>
                     <span>Medidas Corporais</span>
                   </CardTitle>
-                  <Button variant="outline" size="sm" onClick={() => setIsEditing(!isEditing)}>
+                  <Button variant="outline" size="sm" className={styles.secondaryButton} onClick={() => setIsEditing(!isEditing)}>
                     <Edit className="h-4 w-4 mr-2" />
                     {isEditing ? "Cancelar" : "Editar"}
                   </Button>
@@ -345,6 +325,7 @@ export default function ResumoPage() {
                   <div>
                     <Label htmlFor="height">Altura (cm)</Label>
                     <Input
+                      className={styles.field}
                       id="height"
                       value={measurements.height}
                       onChange={(e) => setMeasurements((prev) => ({ ...prev, height: e.target.value }))}
@@ -355,6 +336,7 @@ export default function ResumoPage() {
                   <div>
                     <Label htmlFor="chest">Peitoral (cm)</Label>
                     <Input
+                      className={styles.field}
                       id="chest"
                       value={measurements.chest}
                       onChange={(e) => setMeasurements((prev) => ({ ...prev, chest: e.target.value }))}
@@ -365,6 +347,7 @@ export default function ResumoPage() {
                   <div>
                     <Label htmlFor="waist">Cintura (cm)</Label>
                     <Input
+                      className={styles.field}
                       id="waist"
                       value={measurements.waist}
                       onChange={(e) => setMeasurements((prev) => ({ ...prev, waist: e.target.value }))}
@@ -375,6 +358,7 @@ export default function ResumoPage() {
                   <div>
                     <Label htmlFor="hip">Quadril (cm)</Label>
                     <Input
+                      className={styles.field}
                       id="hip"
                       value={measurements.hip}
                       onChange={(e) => setMeasurements((prev) => ({ ...prev, hip: e.target.value }))}
@@ -385,6 +369,7 @@ export default function ResumoPage() {
                   <div>
                     <Label htmlFor="arm">Braço (cm)</Label>
                     <Input
+                      className={styles.field}
                       id="arm"
                       value={measurements.arm}
                       onChange={(e) => setMeasurements((prev) => ({ ...prev, arm: e.target.value }))}
@@ -395,6 +380,7 @@ export default function ResumoPage() {
                   <div>
                     <Label htmlFor="thigh">Coxa (cm)</Label>
                     <Input
+                      className={styles.field}
                       id="thigh"
                       value={measurements.thigh}
                       onChange={(e) => setMeasurements((prev) => ({ ...prev, thigh: e.target.value }))}
@@ -405,15 +391,15 @@ export default function ResumoPage() {
                 </div>
 
                 {isEditing && (
-                  <StyledButton onClick={handleSaveMeasurements} className="w-full">
+                  <StyledButton onClick={handleSaveMeasurements} className={`${styles.primaryButton} w-full !shadow-none`}>
                     <Save className="h-4 w-4 mr-2" />
                     Salvar Medidas
                   </StyledButton>
                 )}
 
-                <div className="mt-6 p-4 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
-                  <h4 className="font-medium text-blue-800 dark:text-blue-300 mb-2">💡 Por que adicionar medidas?</h4>
-                  <ul className="text-sm text-blue-700 dark:text-blue-400 space-y-1">
+                <div className="mt-6 p-4 bg-[var(--fg-soft)] border border-[var(--fg-border)] rounded-xl">
+                  <h4 className="font-semibold text-[var(--fg-text)] mb-2">💡 Por que adicionar medidas?</h4>
+                  <ul className={`${styles.muted} text-sm space-y-1`}>
                     <li>• Acompanhar progresso além do peso</li>
                     <li>• Dietas e treinos mais precisos</li>
                     <li>• Análise corporal detalhada</li>
@@ -425,38 +411,39 @@ export default function ResumoPage() {
         </div>
 
         {/* Progress Summary */}
-        <Card className="mt-8">
+        <Card className={`${styles.card} !shadow-none mt-6`}>
           <CardHeader>
-            <CardTitle className="flex items-center space-x-2">
-              <Calendar className="h-5 w-5 text-green-500" />
+            <CardTitle className={`${styles.sectionTitle} flex items-center gap-3`}>
+              <span className={styles.iconTile}><Calendar className="h-5 w-5" aria-hidden="true" /></span>
               <span>Resumo do Progresso</span>
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-              <div className="text-center">
-                <div className="text-3xl font-bold text-blue-600 mb-2">{progressData.consecutiveDays}</div>
-                <div className="text-sm text-gray-600 dark:text-gray-400">Dias Consecutivos</div>
+            <p className={`${styles.muted} text-xs mb-4`}>Os indicadores vêm do histórico disponível e podem incluir estimativas legadas do sistema. Sem valor registrado, exibimos “—”.</p>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="text-center rounded-xl p-3 bg-[var(--fg-soft)] border border-[var(--fg-border)]">
+                <div className={`${styles.metric} mb-2`}>{displayProgress(progressData?.consecutiveDays)}</div>
+                <div className={`${styles.muted} text-sm`}>Dias Consecutivos</div>
               </div>
-              <div className="text-center">
-                <div className="text-3xl font-bold text-green-600 mb-2">{progressData.completedWorkouts}</div>
-                <div className="text-sm text-gray-600 dark:text-gray-400">Treinos Completos</div>
+              <div className="text-center rounded-xl p-3 bg-[var(--fg-soft)] border border-[var(--fg-border)]">
+                <div className={`${styles.metric} mb-2`}>{displayProgress(progressData?.completedWorkouts)}</div>
+                <div className={`${styles.muted} text-sm`}>Treinos Completos</div>
               </div>
-              <div className="text-center">
-                <div className="text-3xl font-bold text-orange-600 mb-2">{progressData.dietAdherence}%</div>
-                <div className="text-sm text-gray-600 dark:text-gray-400">Aderência à Dieta</div>
+              <div className="text-center rounded-xl p-3 bg-[var(--fg-soft)] border border-[var(--fg-border)]">
+                <div className={`${styles.metric} mb-2`}>{displayProgress(progressData?.dietAdherence, "%")}</div>
+                <div className={`${styles.muted} text-sm`}>Aderência à Dieta</div>
               </div>
-              <div className="text-center">
-                <div className="text-3xl font-bold text-purple-600 mb-2">
-                  {progressData.weightProgress.toFixed(1)}kg
+              <div className="text-center rounded-xl p-3 bg-[var(--fg-soft)] border border-[var(--fg-border)]">
+                <div className={`${styles.metric} mb-2`}>
+                  {displayProgress(progressData?.weightProgress, " kg", 1)}
                 </div>
-                <div className="text-sm text-gray-600 dark:text-gray-400">Progresso</div>
+                <div className={`${styles.muted} text-sm`}>Progresso</div>
               </div>
             </div>
-            {progressData.consecutiveDays === 0 && progressData.completedWorkouts === 0 && (
-              <div className="mt-4 p-4 bg-green-50 dark:bg-green-900/20 rounded-lg text-center">
-                <p className="text-green-800 dark:text-green-300 font-medium">🎯 Bem-vindo ao seu programa!</p>
-                <p className="text-green-700 dark:text-green-400 text-sm mt-1">
+            {(!progressData || (progressData.consecutiveDays === 0 && progressData.completedWorkouts === 0)) && (
+              <div className="mt-4 p-4 bg-[var(--fg-accent-soft)] rounded-xl text-center">
+                <p className="text-[var(--fg-accent)] font-medium">🎯 Bem-vindo ao seu programa!</p>
+                <p className={`${styles.muted} text-sm mt-1`}>
                   Seus dados de progresso serão atualizados conforme você completa treinos e segue sua dieta.
                 </p>
               </div>
@@ -464,6 +451,6 @@ export default function ResumoPage() {
           </CardContent>
         </Card>
       </div>
-    </div>
+    </main>
   )
 }

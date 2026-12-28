@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
+import styles from "../premium-pages.module.css"
 import { useRouter } from "next/navigation"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -278,10 +279,10 @@ export default function DadosPage() {
 
   if (authLoading || isLoading || (user && loadedUid !== user.uid)) {
     return (
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
-          <p className="text-gray-700 dark:text-gray-300">Carregando seus dados...</p>
+      <div className={`${styles.page} flex items-center justify-center`}>
+        <div role="status" className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-2 border-[var(--fg-border)] border-t-[var(--fg-accent)] mx-auto mb-4"></div>
+          <p className={styles.muted}>Carregando seus dados...</p>
         </div>
       </div>
     )
@@ -290,102 +291,97 @@ export default function DadosPage() {
   if (!user) return <ProtectedRoute><div /></ProtectedRoute>
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 p-6">
-      <div className="max-w-7xl mx-auto">
-        <div className="flex items-center justify-between mb-8">
-          <div className="flex items-center gap-4">
-            <button
-              onClick={() => router.back()}
-              className="px-5 py-2 text-sm font-semibold rounded-full transition-all border-2 bg-white/5 backdrop-blur-md hover:bg-white/10 text-gray-900 dark:text-gray-100 border-gray-300 dark:border-white/10"
-            >
-              <ArrowLeft className="h-4 w-4 mr-2 inline" />
-              Voltar
-            </button>
-            <div>
-              <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Meus Dados</h1>
-              <p className="text-gray-600 dark:text-gray-400">Gerencie suas informações pessoais</p>
-            </div>
+    <div className={styles.page}>
+      <div className={`${styles.container} pb-24`}>
+        <button onClick={() => router.back()} className={styles.backButton}>
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Voltar
+        </button>
+        <header className={styles.header}>
+          <div className={styles.headerTitle}>
+            <h1>Meus dados</h1>
+            <p>Gerencie suas informações pessoais</p>
           </div>
-          <div className="flex gap-2">
+          <div className={styles.headerActions}>
             {hasOldData && (
               <button
                 onClick={handleCleanup}
                 disabled={isCleaningUp}
-                className="px-5 py-2 text-sm font-semibold rounded-full transition-all border-2 bg-red-600/80 hover:bg-red-700 text-white border-red-500/50 disabled:opacity-50"
+                className={styles.secondaryButton} style={{ color: "var(--fg-danger)" }}
               >
-                <Trash2 className={`h-4 w-4 mr-2 inline ${isCleaningUp ? "animate-spin" : ""}`} />
+                <Trash2 className={`h-4 w-4 ${isCleaningUp ? "animate-spin" : ""}`} aria-hidden="true" />
                 {isCleaningUp ? "Excluindo..." : "Excluir minha conta"}
               </button>
             )}
             <button
               onClick={handleSync}
               disabled={isSyncing}
-              className="px-5 py-2 text-sm font-semibold rounded-full transition-all border-2 bg-blue-600/80 hover:bg-blue-700 text-white border-blue-500/50 disabled:opacity-50"
+              className={styles.secondaryButton}
             >
-              <RefreshCw className={`h-4 w-4 mr-2 inline ${isSyncing ? "animate-spin" : ""}`} />
+              <RefreshCw className={`h-4 w-4 ${isSyncing ? "animate-spin" : ""}`} aria-hidden="true" />
               Sincronizar
             </button>
             <button
               onClick={() => setIsEditing(!isEditing)}
-              className="px-5 py-2 text-sm font-semibold rounded-full transition-all border-2 bg-white/5 backdrop-blur-md hover:bg-white/10 text-gray-900 dark:text-gray-100 border-gray-300 dark:border-white/10"
+              className={isEditing ? styles.secondaryButton : styles.primaryButton}
             >
-              <Edit className="h-4 w-4 mr-2 inline" />
+              <Edit className="h-4 w-4" aria-hidden="true" />
               {isEditing ? "Cancelar" : "Editar"}
             </button>
           </div>
-        </div>
+        </header>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <Card className="bg-white dark:bg-white/5 backdrop-blur-md border-gray-200 dark:border-white/10">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-6 min-w-0">
+          <Card className={styles.card}>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-gray-900 dark:text-white">
-                <Target className="h-5 w-5 text-blue-400" />
+              <CardTitle className={`${styles.sectionTitle} flex items-center gap-3`}>
+                <span className={styles.iconTile}><Target className="h-5 w-5" aria-hidden="true" /></span>
                 Dados do Quiz
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-4 min-w-0">
                 <div>
-                  <Label className="text-gray-600 dark:text-gray-400 text-sm">Nome</Label>
-                  <p className="font-semibold text-gray-900 dark:text-white text-lg">
+                  <Label className="text-[var(--fg-muted)] text-sm">Nome</Label>
+                  <p className="font-semibold text-[var(--fg-text)] text-base break-words">
                     {quizData?.name || "Não informado"}
                   </p>
                 </div>
                 <div>
-                  <Label className="text-gray-600 dark:text-gray-400 text-sm">Gênero</Label>
-                  <p className="font-semibold text-gray-900 dark:text-white text-lg capitalize">
+                  <Label className="text-[var(--fg-muted)] text-sm">Gênero</Label>
+                  <p className="font-semibold text-[var(--fg-text)] text-base break-words capitalize">
                     {quizData?.gender || "Não informado"}
                   </p>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-4 min-w-0">
                 <div>
-                  <Label className="text-gray-600 dark:text-gray-400 text-sm">Peso Atual</Label>
-                  <p className="font-semibold text-gray-900 dark:text-white text-lg">
+                  <Label className="text-[var(--fg-muted)] text-sm">Peso Atual</Label>
+                  <p className="font-semibold text-[var(--fg-text)] text-base break-words">
                     {quizData?.currentWeight ? `${quizData.currentWeight} kg` : "Não informado"}
                   </p>
                 </div>
                 <div>
-                  <Label className="text-gray-600 dark:text-gray-400 text-sm">Peso Meta</Label>
-                  <p className="font-semibold text-gray-900 dark:text-white text-lg">
+                  <Label className="text-[var(--fg-muted)] text-sm">Peso Meta</Label>
+                  <p className="font-semibold text-[var(--fg-text)] text-base break-words">
                     {quizData?.targetWeight ? `${quizData.targetWeight} kg` : "Não informado"}
                   </p>
                 </div>
               </div>
 
               <div>
-                <Label className="text-gray-600 dark:text-gray-400 text-sm">Tipo Corporal</Label>
+                <Label className="text-[var(--fg-muted)] text-sm">Tipo Corporal</Label>
                 <div className="mt-1">
-                  <Badge className="bg-blue-500/20 text-blue-600 dark:text-blue-300 border-blue-500/30 capitalize">
+                  <Badge className={`${styles.badge} capitalize`}>
                     {quizData?.bodyType || "Não informado"}
                   </Badge>
                 </div>
               </div>
 
               <div>
-                <Label className="text-gray-600 dark:text-gray-400 text-sm">Objetivos</Label>
-                <p className="font-medium text-gray-900 dark:text-white">
+                <Label className="text-[var(--fg-muted)] text-sm">Objetivos</Label>
+                <p className="font-medium text-[var(--fg-text)]">
                   {(() => {
                     if (!quizData?.goal) return "Não definido"
                     if (Array.isArray(quizData.goal) && quizData.goal.length > 0) {
@@ -399,43 +395,43 @@ export default function DadosPage() {
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-4 min-w-0">
                 <div>
-                  <Label className="text-gray-600 dark:text-gray-400 text-sm">Experiência</Label>
+                  <Label className="text-[var(--fg-muted)] text-sm">Experiência</Label>
                   <div className="mt-1">
-                    <Badge className="bg-blue-500/20 text-blue-600 dark:text-blue-300 border-blue-500/30 capitalize">
+                    <Badge className={`${styles.badge} capitalize`}>
                       {quizData?.experience || "Não informado"}
                     </Badge>
                   </div>
                 </div>
                 <div>
-                  <Label className="text-gray-600 dark:text-gray-400 text-sm">Tempo de Treino</Label>
-                  <p className="font-semibold text-gray-900 dark:text-white text-lg">
+                  <Label className="text-[var(--fg-muted)] text-sm">Tempo de Treino</Label>
+                  <p className="font-semibold text-[var(--fg-text)] text-base break-words">
                     {quizData?.workoutTime || "Não definido"}
                   </p>
                 </div>
               </div>
 
               <div>
-                <Label className="text-gray-600 dark:text-gray-400 text-sm">Dias de Treino por Semana</Label>
-                <p className="font-semibold text-gray-900 dark:text-white text-lg">
+                <Label className="text-[var(--fg-muted)] text-sm">Dias de Treino por Semana</Label>
+                <p className="font-semibold text-[var(--fg-text)] text-base break-words">
                   {quizData?.trainingDaysPerWeek || "Não definido"}
                 </p>
               </div>
             </CardContent>
           </Card>
 
-          <Card className="bg-white dark:bg-white/5 backdrop-blur-md border-gray-200 dark:border-white/10">
+          <Card className={styles.card}>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-gray-900 dark:text-white">
-                <Target className="h-5 w-5 text-indigo-400" />
+              <CardTitle className={`${styles.sectionTitle} flex items-center gap-3`}>
+                <span className={styles.iconTile}><Target className="h-5 w-5" aria-hidden="true" /></span>
                 Mudar Objetivo
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
                 <div>
-                  <Label htmlFor="goal" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="goal" className="text-[var(--fg-muted)] text-sm">
                     Objetivo principal
                   </Label>
                   <select
@@ -447,7 +443,7 @@ export default function DadosPage() {
                       setEditedPhase(goal === "perder-peso" || goal === "cutting" ? "cutting" :
                         goal === "ganhar-massa" || goal === "bulking" ? "bulking" : "")
                     }}
-                    className="mt-1 w-full bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white rounded-xl px-3 py-2 focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   >
                     <option value="perder-peso">Perder peso</option>
                     <option value="ganhar-massa">Ganhar massa muscular</option>
@@ -459,7 +455,7 @@ export default function DadosPage() {
                   </select>
                 </div>
               <div>
-                <Label htmlFor="phase" className="text-gray-600 dark:text-gray-400 text-sm">
+                <Label htmlFor="phase" className="text-[var(--fg-muted)] text-sm">
                   Fase atual
                 </Label>
                 <select
@@ -471,7 +467,7 @@ export default function DadosPage() {
                     if (phase === "cutting") setEditedGoal("perder-peso")
                     if (phase === "bulking") setEditedGoal("ganhar-massa")
                   }}
-                  className="mt-1 w-full bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white rounded-xl px-3 py-2 focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                  className={`${styles.field} mt-1`}
                 >
                   <option value="">Selecione...</option>
                   <option value="cutting">Cutting — Definição / Perda de gordura</option>
@@ -480,7 +476,7 @@ export default function DadosPage() {
                 </select>
               </div>
               <div>
-                <Label htmlFor="currentBF" className="text-gray-600 dark:text-gray-400 text-sm">
+                <Label htmlFor="currentBF" className="text-[var(--fg-muted)] text-sm">
                   BF atual (% gordura corporal)
                 </Label>
                 <Input
@@ -488,11 +484,11 @@ export default function DadosPage() {
                   value={editedCurrentBF}
                   onChange={(e) => setEditedCurrentBF(e.target.value)}
                   placeholder="Ex: 18"
-                  className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                  className={`${styles.field} mt-1`}
                 />
               </div>
               <div>
-                <Label htmlFor="targetBF" className="text-gray-600 dark:text-gray-400 text-sm">
+                <Label htmlFor="targetBF" className="text-[var(--fg-muted)] text-sm">
                   BF meta (% gordura corporal)
                 </Label>
                 <Input
@@ -500,11 +496,11 @@ export default function DadosPage() {
                   value={editedTargetBF}
                   onChange={(e) => setEditedTargetBF(e.target.value)}
                   placeholder="Ex: 12"
-                  className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                  className={`${styles.field} mt-1`}
                 />
               </div>
                 <div>
-                  <Label htmlFor="currentWeight" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="currentWeight" className="text-[var(--fg-muted)] text-sm">
                     Peso atual (kg)
                   </Label>
                   <Input
@@ -512,11 +508,11 @@ export default function DadosPage() {
                     value={editedCurrentWeight}
                     onChange={(e) => setEditedCurrentWeight(e.target.value)}
                     placeholder="72"
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
                 <div>
-                  <Label htmlFor="targetWeight" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="targetWeight" className="text-[var(--fg-muted)] text-sm">
                     Peso meta (kg)
                   </Label>
                   <Input
@@ -524,11 +520,11 @@ export default function DadosPage() {
                     value={editedTargetWeight}
                     onChange={(e) => setEditedTargetWeight(e.target.value)}
                     placeholder="65"
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
                 <div>
-                  <Label htmlFor="timeToGoal" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="timeToGoal" className="text-[var(--fg-muted)] text-sm">
                     Prazo estimado (recalculado ao atualizar)
                   </Label>
                   <Input
@@ -536,11 +532,11 @@ export default function DadosPage() {
                     value={editedTimeToGoal}
                     readOnly
                     placeholder="3 meses"
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
                 <div>
-                  <Label htmlFor="trainingDays" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="trainingDays" className="text-[var(--fg-muted)] text-sm">
                     Dias de treino por semana
                   </Label>
                   <Input
@@ -548,11 +544,11 @@ export default function DadosPage() {
                     value={editedTrainingDays}
                     onChange={(e) => setEditedTrainingDays(e.target.value)}
                     placeholder="5"
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
                 <div>
-                  <Label htmlFor="workoutTime" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="workoutTime" className="text-[var(--fg-muted)] text-sm">
                     Tempo de treino
                   </Label>
                   <Input
@@ -560,18 +556,18 @@ export default function DadosPage() {
                     value={editedWorkoutTime}
                     onChange={(e) => setEditedWorkoutTime(e.target.value)}
                     placeholder="45min"
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
               </div>
 
               {regenerationMessage && (
-                <div className="rounded-xl bg-green-100 dark:bg-green-950/50 border border-green-200 dark:border-green-800 p-4 text-sm text-green-900 dark:text-green-200">
+                <div role="status" className="rounded-xl bg-[var(--fg-soft)] border border-[var(--fg-border)] p-4 text-sm text-[var(--fg-text)] break-words">
                   {regenerationMessage}
                 </div>
               )}
 
-              <div className="flex flex-col lg:flex-row gap-3 items-start">
+              <div className="flex flex-col gap-3 items-start">
                 <button
                   onClick={async () => {
                     const session = user
@@ -634,29 +630,29 @@ export default function DadosPage() {
                     }
                   }}
                   disabled={isRegenerating}
-                  className="rounded-2xl bg-blue-600 hover:bg-blue-700 text-white px-5 py-3 font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className={styles.primaryButton}
                 >
                   {isRegenerating ? "Regenerando..." : "Atualizar objetivo e gerar dieta"}
                 </button>
-                <p className="text-sm text-gray-600 dark:text-gray-400 max-w-2xl">
+                <p className="text-sm text-[var(--fg-muted)] max-w-2xl">
                   Os dados restantes do seu quiz serão mantidos. O prazo é recalculado pelo servidor. A atualização gera uma dieta validada e preserva o treino existente.
                 </p>
               </div>
             </CardContent>
           </Card>
 
-          <div className="space-y-6">
-            <Card className="bg-white dark:bg-white/5 backdrop-blur-md border-gray-200 dark:border-white/10">
+          <div className="space-y-4 lg:space-y-6 min-w-0">
+            <Card className={styles.card}>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-gray-900 dark:text-white">
-                  <User className="h-5 w-5 text-green-400" />
+                <CardTitle className={`${styles.sectionTitle} flex items-center gap-3`}>
+                  <span className={styles.iconTile}><User className="h-5 w-5" aria-hidden="true" /></span>
                   Dados Pessoais
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-4 min-w-0">
                   <div>
-                    <Label htmlFor="age" className="text-gray-600 dark:text-gray-400 text-sm">
+                    <Label htmlFor="age" className="text-[var(--fg-muted)] text-sm">
                       Idade
                     </Label>
                     <Input
@@ -665,11 +661,11 @@ export default function DadosPage() {
                       onChange={(e) => setPersonalData((prev) => ({ ...prev, age: e.target.value }))}
                       placeholder="25"
                       disabled={!isEditing}
-                      className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white placeholder:text-gray-500 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                      className={`${styles.field} mt-1`}
                     />
                   </div>
                   <div>
-                    <Label htmlFor="height" className="text-gray-600 dark:text-gray-400 text-sm">
+                    <Label htmlFor="height" className="text-[var(--fg-muted)] text-sm">
                       Altura (cm)
                     </Label>
                     <Input
@@ -678,13 +674,13 @@ export default function DadosPage() {
                       onChange={(e) => setPersonalData((prev) => ({ ...prev, height: e.target.value }))}
                       placeholder="178"
                       disabled={!isEditing}
-                      className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white placeholder:text-gray-500 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                      className={`${styles.field} mt-1`}
                     />
                   </div>
                 </div>
 
                 <div>
-                  <Label htmlFor="phone" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="phone" className="text-[var(--fg-muted)] text-sm">
                     Telefone
                   </Label>
                   <Input
@@ -693,12 +689,12 @@ export default function DadosPage() {
                     onChange={(e) => setPersonalData((prev) => ({ ...prev, phone: e.target.value }))}
                     placeholder="(11) 99999-9999"
                     disabled={!isEditing}
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white placeholder:text-gray-500 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
 
                 <div>
-                  <Label htmlFor="email" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="email" className="text-[var(--fg-muted)] text-sm">
                     E-mail
                   </Label>
                   <Input
@@ -708,12 +704,12 @@ export default function DadosPage() {
                     onChange={(e) => setPersonalData((prev) => ({ ...prev, email: e.target.value }))}
                     placeholder="Seuemail@gmail.com"
                     disabled={!isEditing}
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white placeholder:text-gray-500 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
 
                 <div>
-                  <Label htmlFor="address" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="address" className="text-[var(--fg-muted)] text-sm">
                     Endereço
                   </Label>
                   <Input
@@ -722,12 +718,12 @@ export default function DadosPage() {
                     onChange={(e) => setPersonalData((prev) => ({ ...prev, address: e.target.value }))}
                     placeholder="Rua, número, bairro, cidade"
                     disabled={!isEditing}
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white placeholder:text-gray-500 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
 
                 <div>
-                  <Label htmlFor="emergencyContact" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="emergencyContact" className="text-[var(--fg-muted)] text-sm">
                     Contato de Emergência
                   </Label>
                   <Input
@@ -736,22 +732,22 @@ export default function DadosPage() {
                     onChange={(e) => setPersonalData((prev) => ({ ...prev, emergencyContact: e.target.value }))}
                     placeholder="Nome e telefone"
                     disabled={!isEditing}
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white placeholder:text-gray-500 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
               </CardContent>
             </Card>
 
-            <Card className="bg-white dark:bg-white/5 backdrop-blur-md border-gray-200 dark:border-white/10">
+            <Card className={styles.card}>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-gray-900 dark:text-white">
-                  <Calendar className="h-5 w-5 text-red-400" />
+                <CardTitle className={`${styles.sectionTitle} flex items-center gap-3`}>
+                  <span className={styles.iconTile}><Calendar className="h-5 w-5" aria-hidden="true" /></span>
                   Informações Médicas
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div>
-                  <Label htmlFor="medicalConditions" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="medicalConditions" className="text-[var(--fg-muted)] text-sm">
                     Condições Médicas
                   </Label>
                   <Input
@@ -760,12 +756,12 @@ export default function DadosPage() {
                     onChange={(e) => setPersonalData((prev) => ({ ...prev, medicalConditions: e.target.value }))}
                     placeholder="Diabetes, hipertensão, etc."
                     disabled={!isEditing}
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white placeholder:text-gray-500 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
 
                 <div>
-                  <Label htmlFor="allergies" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="allergies" className="text-[var(--fg-muted)] text-sm">
                     Alergias
                   </Label>
                   <Input
@@ -774,13 +770,13 @@ export default function DadosPage() {
                     onChange={(e) => setPersonalData((prev) => ({ ...prev, allergies: e.target.value }))}
                     placeholder="Alimentos, medicamentos, etc."
                     disabled={!isEditing}
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white placeholder:text-gray-500 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
 
-                <div className="p-4 bg-amber-100/90 border border-amber-300 rounded-xl">
-                  <p className="text-sm text-amber-900 flex items-start gap-2">
-                    <AlertTriangle className="h-5 w-5 text-amber-700 flex-shrink-0 mt-0.5" />
+                <div className={styles.warning}>
+                  <p className="text-sm flex items-start gap-2">
+                    <AlertTriangle className="h-5 w-5 flex-shrink-0 mt-0.5" aria-hidden="true" />
                     <span>
                       <strong>Importante:</strong> Sempre consulte um médico antes de iniciar qualquer programa de
                       exercícios ou dieta.
@@ -790,16 +786,16 @@ export default function DadosPage() {
               </CardContent>
             </Card>
 
-            <Card className="bg-white dark:bg-white/5 backdrop-blur-md border-gray-200 dark:border-white/10">
+            <Card className={styles.card}>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-gray-900 dark:text-white">
-                  <Calendar className="h-5 w-5 text-red-400" />
+                <CardTitle className={`${styles.sectionTitle} flex items-center gap-3`}>
+                  <span className={styles.iconTile}><Calendar className="h-5 w-5" aria-hidden="true" /></span>
                   Medidas Corporais
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div>
-                  <Label htmlFor="weight" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="weight" className="text-[var(--fg-muted)] text-sm">
                     Peso (kg)
                   </Label>
                   <Input
@@ -808,12 +804,12 @@ export default function DadosPage() {
                     onChange={(e) => setMeasurements((prev) => ({ ...prev, weight: e.target.value }))}
                     placeholder="80"
                     disabled={!isEditing}
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white placeholder:text-gray-500 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
 
                 <div>
-                  <Label htmlFor="bodyHeight" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="bodyHeight" className="text-[var(--fg-muted)] text-sm">
                     Altura (cm)
                   </Label>
                   <Input
@@ -822,12 +818,12 @@ export default function DadosPage() {
                     onChange={(e) => setMeasurements((prev) => ({ ...prev, height: e.target.value }))}
                     placeholder="178"
                     disabled={!isEditing}
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white placeholder:text-gray-500 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
 
                 <div>
-                  <Label htmlFor="chest" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="chest" className="text-[var(--fg-muted)] text-sm">
                     Peitoral (cm)
                   </Label>
                   <Input
@@ -836,12 +832,12 @@ export default function DadosPage() {
                     onChange={(e) => setMeasurements((prev) => ({ ...prev, chest: e.target.value }))}
                     placeholder="105"
                     disabled={!isEditing}
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white placeholder:text-gray-500 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
 
                 <div>
-                  <Label htmlFor="waist" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="waist" className="text-[var(--fg-muted)] text-sm">
                     Cintura (cm)
                   </Label>
                   <Input
@@ -850,12 +846,12 @@ export default function DadosPage() {
                     onChange={(e) => setMeasurements((prev) => ({ ...prev, waist: e.target.value }))}
                     placeholder="85"
                     disabled={!isEditing}
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white placeholder:text-gray-500 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
 
                 <div>
-                  <Label htmlFor="thigh" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="thigh" className="text-[var(--fg-muted)] text-sm">
                     Quadril (cm)
                   </Label>
                   <Input
@@ -864,12 +860,12 @@ export default function DadosPage() {
                     onChange={(e) => setMeasurements((prev) => ({ ...prev, thigh: e.target.value }))}
                     placeholder="60"
                     disabled={!isEditing}
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white placeholder:text-gray-500 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
 
                 <div>
-                  <Label htmlFor="leftArm" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="leftArm" className="text-[var(--fg-muted)] text-sm">
                     Braço Esquerdo (cm)
                   </Label>
                   <Input
@@ -878,12 +874,12 @@ export default function DadosPage() {
                     onChange={(e) => setMeasurements((prev) => ({ ...prev, leftArm: e.target.value }))}
                     placeholder="38"
                     disabled={!isEditing}
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white placeholder:text-gray-500 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
 
                 <div>
-                  <Label htmlFor="rightArm" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="rightArm" className="text-[var(--fg-muted)] text-sm">
                     Braço Direito (cm)
                   </Label>
                   <Input
@@ -892,12 +888,12 @@ export default function DadosPage() {
                     onChange={(e) => setMeasurements((prev) => ({ ...prev, rightArm: e.target.value }))}
                     placeholder="38"
                     disabled={!isEditing}
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white placeholder:text-gray-500 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
 
                 <div>
-                  <Label htmlFor="leftLeg" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="leftLeg" className="text-[var(--fg-muted)] text-sm">
                     Coxa Esquerda (cm)
                   </Label>
                   <Input
@@ -906,12 +902,12 @@ export default function DadosPage() {
                     onChange={(e) => setMeasurements((prev) => ({ ...prev, leftLeg: e.target.value }))}
                     placeholder="60"
                     disabled={!isEditing}
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white placeholder:text-gray-500 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
 
                 <div>
-                  <Label htmlFor="rightLeg" className="text-gray-600 dark:text-gray-400 text-sm">
+                  <Label htmlFor="rightLeg" className="text-[var(--fg-muted)] text-sm">
                     Coxa Direita (cm)
                   </Label>
                   <Input
@@ -920,7 +916,7 @@ export default function DadosPage() {
                     onChange={(e) => setMeasurements((prev) => ({ ...prev, rightLeg: e.target.value }))}
                     placeholder="60"
                     disabled={!isEditing}
-                    className="bg-gray-100 dark:bg-white/5 backdrop-blur-md border-2 border-gray-300 dark:border-white/10 text-gray-900 dark:text-white placeholder:text-gray-500 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50"
+                    className={`${styles.field} mt-1`}
                   />
                 </div>
               </CardContent>
@@ -931,9 +927,9 @@ export default function DadosPage() {
         <button
           onClick={handleSave}
           disabled={isSyncing}
-          className="fixed bottom-8 right-8 bg-blue-600 hover:bg-blue-700 text-white px-8 py-4 rounded-full shadow-[0_0_20px_rgba(37,99,235,0.5)] hover:shadow-[0_0_30px_rgba(37,99,235,0.7)] transition-all duration-300 flex items-center gap-3 font-semibold text-lg disabled:opacity-50 disabled:cursor-not-allowed z-50"
+          className={`${styles.primaryButton} fixed bottom-4 right-4 sm:bottom-7 sm:right-7 z-50`}
         >
-          <Save className="h-6 w-6" />
+          <Save className="h-5 w-5" aria-hidden="true" />
           {isSyncing ? "Salvando..." : "Salvar Dados"}
         </button>
       </div>

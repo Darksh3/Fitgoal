@@ -3,14 +3,14 @@
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import { Progress } from "@/components/ui/progress"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { ArrowLeft, User, Target, Activity, Ruler, Save, TrendingUp } from "lucide-react"
+import { ArrowLeft, Target, Ruler, Save, TrendingUp, Scale, Camera, ArrowUpRight, CalendarDays } from "lucide-react"
 import { auth, db } from "@/lib/firebase"
 import { collection, addDoc, query, orderBy, limit, getDocs, doc, getDoc } from "firebase/firestore"
 import { useAuthState } from "react-firebase-hooks/auth"
+import styles from "../premium-pages.module.css"
+import { readUserCache } from "@/lib/client-plan-view"
 
 interface QuizData {
   gender: string
@@ -46,7 +46,7 @@ interface ProgressData {
 
 export default function ProgressoPage() {
   const router = useRouter()
-  const [user] = useAuthState(auth)
+  const [user, authLoading] = useAuthState(auth)
   const [quizData, setQuizData] = useState<QuizData | null>(null)
   const [measurements, setMeasurements] = useState<BodyMeasurements>({
     weight: "",
@@ -70,6 +70,10 @@ export default function ProgressoPage() {
   })
 
   useEffect(() => {
+    setQuizData(null)
+    setMeasurements({ weight: "", height: "", chest: "", waist: "", hips: "", leftArm: "", rightArm: "", leftThigh: "", rightThigh: "", neck: "", calf: "", date: new Date().toISOString().split("T")[0] })
+    setMeasurementHistory([])
+    setProgress({ currentWeight: "", targetWeight: "" })
     const loadUserData = async () => {
       if (!user) return
 
@@ -77,6 +81,7 @@ export default function ProgressoPage() {
         // Try Firebase first
         const userDocRef = doc(db, "users", user.uid)
         const userDoc = await getDoc(userDocRef)
+        if (auth.currentUser?.uid !== user.uid) return
 
         if (userDoc.exists()) {
           const userData = userDoc.data()
@@ -98,9 +103,8 @@ export default function ProgressoPage() {
           }
         } else {
           // Fallback to localStorage
-          const savedQuizData = localStorage.getItem("quizData")
-          if (savedQuizData) {
-            const parsedData = JSON.parse(savedQuizData)
+          const parsedData = readUserCache<QuizData>(localStorage, user.uid, "quizData")
+          if (parsedData && auth.currentUser?.uid === user.uid) {
             setQuizData(parsedData)
             setMeasurements((prev) => ({
               ...prev,
@@ -118,9 +122,8 @@ export default function ProgressoPage() {
       } catch (error) {
         console.error("Error loading user data:", error)
         // Fallback to localStorage on error
-        const savedQuizData = localStorage.getItem("quizData")
-        if (savedQuizData) {
-          const parsedData = JSON.parse(savedQuizData)
+        const parsedData = readUserCache<QuizData>(localStorage, user.uid, "quizData")
+        if (parsedData && auth.currentUser?.uid === user.uid) {
           setQuizData(parsedData)
           setMeasurements((prev) => ({
             ...prev,
@@ -151,6 +154,7 @@ export default function ProgressoPage() {
       const measurementsRef = collection(db, "users", user.uid, "measurements")
       const q = query(measurementsRef, orderBy("date", "desc"), limit(10))
       const querySnapshot = await getDocs(q)
+      if (auth.currentUser?.uid !== user.uid) return
 
       const history: BodyMeasurements[] = []
       querySnapshot.forEach((doc) => {
@@ -192,6 +196,7 @@ export default function ProgressoPage() {
         timestamp: new Date(),
       })
 
+      if (auth.currentUser?.uid !== user.uid) return
       console.log("[v0] Measurements saved successfully!")
 
       // Sincronizar o peso atual se foi preenchido
@@ -206,7 +211,7 @@ export default function ProgressoPage() {
       // Reload history
       await loadMeasurementHistory()
 
-      alert("Medidas salvas com sucesso!")
+      if (auth.currentUser?.uid === user.uid) alert("Medidas salvas com sucesso!")
     } catch (error: any) {
       console.error("[v0] Error saving measurements:", error)
       console.error("[v0] Error code:", error.code)
@@ -232,477 +237,138 @@ export default function ProgressoPage() {
     }
   }
 
-  // Helper para estilizar inputs: cinza para vazio (placeholder), branco para preenchido
-  const getInputClassName = (value: string) => {
-    const baseClass = "border border-white/10 backdrop-blur-md rounded-xl px-4 py-2 focus:border-blue-500/40 focus:ring-2 focus:ring-blue-500/30 transition-all"
-    const emptyClass = "bg-gray-400/20 dark:bg-gray-600/20 text-gray-500 dark:text-gray-400 placeholder:text-gray-500 dark:placeholder:text-gray-600"
-    const filledClass = "bg-white/5 dark:bg-white/5 text-white placeholder:text-gray-400"
-    return `${baseClass} ${value ? filledClass : emptyClass}`
+  // Presentation uses registered measurements only. The quiz body-type label is
+  // self-reported; no fixed metabolic or muscle-gain percentages are displayed.
+  const fieldGroups: Array<{ title: string; fields: Array<{ key: keyof BodyMeasurements; label: string; step?: string; placeholder?: string }> }> = [
+    { title: "Dados gerais", fields: [
+      { key: "weight", label: "Peso (kg)", step: "0.1", placeholder: "Ex: 79" },
+      { key: "height", label: "Altura (cm)", placeholder: "Ex: 175" },
+      { key: "date", label: "Data" },
+    ] },
+    { title: "Tronco", fields: [
+      { key: "chest", label: "Peitoral (cm)", step: "0.1", placeholder: "Ex: 95,5" },
+      { key: "waist", label: "Cintura (cm)", step: "0.1", placeholder: "Ex: 80" },
+      { key: "hips", label: "Quadril (cm)", step: "0.1", placeholder: "Ex: 95" },
+      { key: "neck", label: "Pescoço (cm)", placeholder: "Ex: 38" },
+    ] },
+    { title: "Braços e pernas", fields: [
+      { key: "leftArm", label: "Braço esquerdo (cm)", step: "0.1", placeholder: "Ex: 35,5" },
+      { key: "rightArm", label: "Braço direito (cm)", step: "0.1", placeholder: "Ex: 35,5" },
+      { key: "leftThigh", label: "Coxa esquerda (cm)", step: "0.1", placeholder: "Ex: 55" },
+      { key: "rightThigh", label: "Coxa direita (cm)", step: "0.1", placeholder: "Ex: 55" },
+      { key: "calf", label: "Panturrilha (cm)", step: "0.1", placeholder: "Ex: 38" },
+    ] },
+  ]
+  const biotypes: Record<string, string> = { ectomorfo: "Ectomorfo", mesomorfo: "Mesomorfo", endomorfo: "Endomorfo" }
+  const registeredBiotype = biotypes[quizData?.bodyType?.toLowerCase() || ""]
+  const registeredWeight = progress.currentWeight || ""
+  const targetWeight = progress.targetWeight || ""
+  const historyColumns: Array<{ key: keyof BodyMeasurements; label: string; unit: string }> = [
+    { key: "weight", label: "Peso", unit: "kg" }, { key: "waist", label: "Cintura", unit: "cm" },
+    { key: "chest", label: "Peitoral", unit: "cm" }, { key: "leftArm", label: "Braço E", unit: "cm" },
+    { key: "leftThigh", label: "Coxa E", unit: "cm" }, { key: "neck", label: "Pescoço", unit: "cm" },
+    { key: "calf", label: "Panturrilha", unit: "cm" },
+  ]
+
+  if (authLoading || !user) {
+    return (
+      <div className={styles.page}>
+        <main className={styles.container}>
+          <div className={styles.empty} role={authLoading ? "status" : undefined}>
+            {authLoading ? "Carregando seu progresso…" : <>Entre na sua conta para acompanhar suas medidas.<button type="button" className={styles.primaryButton} onClick={() => router.push("/auth")}>Entrar</button></>}
+          </div>
+        </main>
+      </div>
+    )
   }
-
-  const getBodyAnalysis = () => {
-    if (!quizData) return null
-
-    const isWoman = quizData.gender === "mulher"
-    const bodyType = quizData.bodyType
-    const goals = quizData.goal || []
-
-    return {
-      bodyType: {
-        name: bodyType === "ectomorfo" ? "Ectomorfo" : bodyType === "mesomorfo" ? "Mesomorfo" : "Endomorfo",
-        description:
-          bodyType === "ectomorfo"
-            ? "Corpo naturalmente magro, metabolismo acelerado, dificuldade para ganhar peso"
-            : bodyType === "mesomorfo"
-              ? "Corpo atlético natural, facilidade para ganhar músculo e perder gordura"
-              : "Tendência a acumular gordura, metabolismo mais lento, facilidade para ganhar peso",
-        characteristics:
-          bodyType === "ectomorfo"
-            ? ["Ombros estreitos", "Metabolismo rápido", "Pouca gordura corporal", "Músculos longos"]
-            : bodyType === "mesomorfo"
-              ? ["Ombros largos", "Cintura fina", "Músculos bem definidos", "Metabolismo eficiente"]
-              : ["Quadris largos", "Tendência ao acúmulo de gordura", "Músculos arredondados", "Metabolismo lento"],
-      },
-      recommendations: {
-        diet:
-          bodyType === "ectomorfo"
-            ? "Dieta hipercalórica com carboidratos complexos e proteínas de qualidade"
-            : bodyType === "mesomorfo"
-              ? "Dieta balanceada com controle de porções e timing nutricional"
-              : "Dieta hipocalórica com foco em proteínas e redução de carboidratos",
-        training:
-          bodyType === "ectomorfo"
-            ? "Treinos intensos e curtos, foco em exercícios compostos"
-            : bodyType === "mesomorfo"
-              ? "Combinação de treino de força e cardio moderado"
-              : "Cardio frequente combinado com treino de resistência",
-        supplements:
-          bodyType === "ectomorfo"
-            ? ["Whey Protein", "Creatina", "Hipercalórico", "BCAA"]
-            : bodyType === "mesomorfo"
-              ? ["Whey Protein", "Creatina", "Multivitamínico"]
-              : ["Whey Protein", "L-Carnitina", "Termogênico", "Ômega 3"],
-      },
-      metrics: {
-        metabolismRate: bodyType === "ectomorfo" ? 85 : bodyType === "mesomorfo" ? 70 : 45,
-        muscleGainPotential: bodyType === "ectomorfo" ? 60 : bodyType === "mesomorfo" ? 90 : 65,
-        fatLossPotential: bodyType === "ectomorfo" ? 90 : bodyType === "mesomorfo" ? 80 : 55,
-        recoveryRate: bodyType === "ectomorfo" ? 75 : bodyType === "mesomorfo" ? 85 : 60,
-      },
-    }
-  }
-
-  const analysis = getBodyAnalysis()
-
-  const biotypeImage: Record<string, string> = {
-    ectomorfo: "/biotypes/ectomorfo1.png",
-    mesomorfo: "/biotypes/mesomorfo1.png",
-    endomorfo: "/biotypes/endomorfo1.png",
-  }
-
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 p-6">
-      <div className="max-w-4xl mx-auto">
-        <div className="mb-6">
-          <button
-            onClick={() => router.back()}
-            className="px-5 py-1.5 text-sm font-semibold rounded-full transition-all border-2 bg-gray-900/80 hover:bg-gray-800 text-gray-100 border-gray-600/50 flex items-center gap-2"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Voltar
-          </button>
+    <div className={styles.page}>
+      <main className={styles.container}>
+        <button type="button" onClick={() => router.back()} className={styles.backButton}>
+          <ArrowLeft size={17} aria-hidden="true" /> Voltar
+        </button>
+        <header className={styles.header}>
+          <div className={styles.headerTitle}>
+            <h1>Seu progresso</h1>
+            <p>Acompanhe as medidas registradas e sua evolução ao longo do tempo.</p>
+          </div>
+          <div className={styles.headerActions}>
+            <button type="button" className={styles.secondaryButton} onClick={() => router.push("/dashboard/analise-corporal")}>
+              <Camera size={18} aria-hidden="true" /> Análise corporal
+            </button>
+          </div>
+        </header>
+        <div className={`${styles.grid} mb-6`}>
+          <section className={`${styles.card} p-5 sm:p-6`}>
+            <div className={styles.row}><span className={styles.iconTile}><Scale size={19} aria-hidden="true" /></span><span className={styles.muted}>Peso atual informado</span></div>
+            <p className={`${styles.metric} mt-4`}>{registeredWeight || "—"} {registeredWeight && <small className={`${styles.muted} text-base font-medium`}>kg</small>}</p>
+          </section>
+          <section className={`${styles.card} p-5 sm:p-6`}>
+            <div className={styles.row}><span className={styles.iconTile}><Target size={19} aria-hidden="true" /></span><span className={styles.muted}>Peso da meta</span></div>
+            <p className={`${styles.metric} mt-4`}>{targetWeight || "—"} {targetWeight && <small className={`${styles.muted} text-base font-medium`}>kg</small>}</p>
+          </section>
+          <section className={`${styles.card} p-5 sm:p-6`}>
+            <div className={styles.row}><span className={styles.iconTile}><CalendarDays size={19} aria-hidden="true" /></span><span className={styles.muted}>Último registro</span></div>
+            <p className="mt-4 text-2xl font-semibold tracking-tight">{measurementHistory[0]?.date ? new Date(measurementHistory[0].date).toLocaleDateString("pt-BR") : "—"}</p>
+            <p className={`${styles.muted} text-xs mt-1`}>{measurementHistory.length ? "Medidas salvas" : "Nenhuma medida registrada"}</p>
+          </section>
         </div>
-
-        <div className="mb-6">
-          <h1 className="text-3xl font-bold text-gray-800 dark:text-white">Análise Corporal Completa</h1>
-          <p className="text-gray-600 dark:text-gray-400">Entenda seu biotipo e acompanhe suas medidas</p>
-        </div>
-
-        {/* Body Measurements Section */}
-        <Card className="mb-8">
-          <CardHeader>
-            <CardTitle className="flex items-center space-x-2">
-              <Ruler className="h-5 w-5 text-purple-500" />
-              <span>Medidas Corporais</span>
-            </CardTitle>
+        <Card className={`${styles.card} mb-6 py-0 gap-0`}>
+          <CardHeader className="p-5 sm:p-6 border-b border-[var(--fg-border)]">
+            <CardTitle className={styles.row}><span className={styles.iconTile}><Ruler size={20} aria-hidden="true" /></span><h2 className={styles.sectionTitle}>Registrar medidas</h2></CardTitle>
+            <p className={`${styles.muted} text-sm mt-2`}>Atualize apenas os campos que você mediu.</p>
           </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              <div>
-                <Label htmlFor="weight">Peso (kg)</Label>
-                <Input
-                  id="weight"
-                  type="number"
-                  step="0.1"
-                  value={measurements.weight}
-                  onChange={(e) => handleMeasurementChange("weight", e.target.value)}
-                  placeholder="Ex: 79"
-                  className={getInputClassName(measurements.weight)}
-                />
-              </div>
-
-              <div>
-                <Label htmlFor="height">Altura (cm)</Label>
-                <Input
-                  id="height"
-                  type="number"
-                  value={measurements.height}
-                  onChange={(e) => handleMeasurementChange("height", e.target.value)}
-                  placeholder="Ex: 175"
-                  className={getInputClassName(measurements.height)}
-                />
-              </div>
-
-              <div>
-                <Label htmlFor="chest">Peitoral (cm)</Label>
-                <Input
-                  id="chest"
-                  type="number"
-                  step="0.1"
-                  value={measurements.chest}
-                  onChange={(e) => handleMeasurementChange("chest", e.target.value)}
-                  placeholder="Ex: 95.5"
-                  className={getInputClassName(measurements.chest)}
-                />
-              </div>
-
-              <div>
-                <Label htmlFor="waist">Cintura (cm)</Label>
-                <Input
-                  id="waist"
-                  type="number"
-                  step="0.1"
-                  value={measurements.waist}
-                  onChange={(e) => handleMeasurementChange("waist", e.target.value)}
-                  placeholder="Ex: 80.0"
-                  className={getInputClassName(measurements.waist)}
-                />
-              </div>
-
-              <div>
-                <Label htmlFor="hips">Quadril (cm)</Label>
-                <Input
-                  id="hips"
-                  type="number"
-                  step="0.1"
-                  value={measurements.hips}
-                  onChange={(e) => handleMeasurementChange("hips", e.target.value)}
-                  placeholder="Ex: 95.0"
-                  className={getInputClassName(measurements.hips)}
-                />
-              </div>
-
-              <div>
-                <Label htmlFor="leftArm">Braço Esquerdo (cm)</Label>
-                <Input
-                  id="leftArm"
-                  type="number"
-                  step="0.1"
-                  value={measurements.leftArm}
-                  onChange={(e) => handleMeasurementChange("leftArm", e.target.value)}
-                  placeholder="Ex: 35.5"
-                  className={getInputClassName(measurements.leftArm)}
-                />
-              </div>
-
-              <div>
-                <Label htmlFor="rightArm">Braço Direito (cm)</Label>
-                <Input
-                  id="rightArm"
-                  type="number"
-                  step="0.1"
-                  value={measurements.rightArm}
-                  onChange={(e) => handleMeasurementChange("rightArm", e.target.value)}
-                  placeholder="Ex: 35.5"
-                  className={getInputClassName(measurements.rightArm)}
-                />
-              </div>
-
-              <div>
-                <Label htmlFor="leftThigh">Coxa Esquerda (cm)</Label>
-                <Input
-                  id="leftThigh"
-                  type="number"
-                  step="0.1"
-                  value={measurements.leftThigh}
-                  onChange={(e) => handleMeasurementChange("leftThigh", e.target.value)}
-                  placeholder="Ex: 55.0"
-                  className={getInputClassName(measurements.leftThigh)}
-                />
-              </div>
-
-              <div>
-                <Label htmlFor="rightThigh">Coxa Direita (cm)</Label>
-                <Input
-                  id="rightThigh"
-                  type="number"
-                  step="0.1"
-                  value={measurements.rightThigh}
-                  onChange={(e) => handleMeasurementChange("rightThigh", e.target.value)}
-                  placeholder="Ex: 55.0"
-                  className={getInputClassName(measurements.rightThigh)}
-                />
-              </div>
-
-              <div>
-                <Label htmlFor="neck">Pescoço (cm)</Label>
-                <Input
-                  id="neck"
-                  type="number"
-                  value={measurements.neck}
-                  onChange={(e) => handleMeasurementChange("neck", e.target.value)}
-                  placeholder="Ex: 38.0"
-                  className={getInputClassName(measurements.neck)}
-                />
-              </div>
-
-              <div>
-                <Label htmlFor="calf">Panturrilha (cm)</Label>
-                <Input
-                  id="calf"
-                  type="number"
-                  step="0.1"
-                  value={measurements.calf}
-                  onChange={(e) => handleMeasurementChange("calf", e.target.value)}
-                  placeholder="Ex: 38.0"
-                  className={getInputClassName(measurements.calf)}
-                />
-              </div>
-
-              <div>
-                <Label htmlFor="date">Data</Label>
-                <Input
-                  id="date"
-                  type="date"
-                  value={measurements.date}
-                  onChange={(e) => handleMeasurementChange("date", e.target.value)}
-                  className="bg-white/5 dark:bg-white/5 border border-white/10 backdrop-blur-md rounded-xl px-4 py-2 text-white focus:border-blue-500/40 focus:ring-2 focus:ring-blue-500/30 transition-all"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-center mt-6">
-              <button
-                onClick={saveMeasurements}
-                disabled={isSaving}
-                className="px-8 py-2.5 text-base font-semibold rounded-full transition-all border-2 bg-blue-600 hover:bg-blue-700 text-white border-blue-500 shadow-lg shadow-blue-500/30 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-              >
-                <Save className="h-4 w-4" />
-                {isSaving ? "Salvando..." : "Salvar Medidas"}
+          <CardContent className="p-5 sm:p-6 space-y-6">
+            {fieldGroups.map(group => (
+              <section key={group.title}>
+                <h3 className={`${styles.subheading} mb-3`}>{group.title}</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {group.fields.map(field => (
+                    <div key={field.key} className="min-w-0 space-y-2">
+                      <Label htmlFor={field.key} className="text-sm font-medium text-[var(--fg-muted)]">{field.label}</Label>
+                      <Input id={field.key} type={field.key === "date" ? "date" : "number"} step={field.step} value={measurements[field.key]} onChange={(event) => handleMeasurementChange(field.key, event.target.value)} placeholder={field.placeholder} className={styles.field} />
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
+            <div className="flex justify-end border-t border-[var(--fg-border)] pt-5">
+              <button type="button" onClick={saveMeasurements} disabled={isSaving} className={`${styles.primaryButton} w-full sm:w-auto`}>
+                <Save size={18} aria-hidden="true" /> {isSaving ? "Salvando…" : "Salvar medidas"}
               </button>
             </div>
           </CardContent>
         </Card>
 
-        {/* Measurement History Section */}
-        {measurementHistory.length > 0 && (
-          <Card className="mb-8">
-            <CardHeader>
-              <CardTitle className="flex items-center space-x-2">
-                <TrendingUp className="h-5 w-5 text-green-500" />
-                <span>Histórico de Medidas</span>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b">
-                      <th className="text-left p-2">Data</th>
-                      <th className="text-left p-2">Peso</th>
-                      <th className="text-left p-2">Cintura</th>
-                      <th className="text-left p-2">Peitoral</th>
-                      <th className="text-left p-2">Braço E</th>
-                      <th className="text-left p-2">Coxa E</th>
-                      <th className="text-left p-2">Pescoço</th>
-                      <th className="text-left p-2">Panturrilha</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {measurementHistory.slice(0, 5).map((measurement, index) => (
-                      <tr key={index} className="border-b">
-                        <td className="p-2">{new Date(measurement.date).toLocaleDateString("pt-BR")}</td>
-                        <td className="p-2">{measurement.weight || "-"} kg</td>
-                        <td className="p-2">{measurement.waist || "-"} cm</td>
-                        <td className="p-2">{measurement.chest || "-"} cm</td>
-                        <td className="p-2">{measurement.leftArm || "-"} cm</td>
-                        <td className="p-2">{measurement.leftThigh || "-"} cm</td>
-                        <td className="p-2">{measurement.neck || "-"} cm</td>
-                        <td className="p-2">{measurement.calf || "-"} cm</td>
-                      </tr>
-                    ))}
-                  </tbody>
+        <Card className={`${styles.card} mb-6 py-0 gap-0`}>
+          <CardHeader className="p-5 sm:p-6 border-b border-[var(--fg-border)]">
+            <CardTitle className={styles.row}><span className={styles.iconTile}><TrendingUp size={20} aria-hidden="true" /></span><h2 className={styles.sectionTitle}>Histórico de medidas</h2></CardTitle>
+          </CardHeader>
+          <CardContent className="p-5 sm:p-6">
+            {measurementHistory.length > 0 ? (
+              <div className={styles.tableScroll} tabIndex={0} role="region" aria-label="Histórico de medidas">
+                <table>
+                  <thead><tr><th scope="col">Data</th>{historyColumns.map(col => <th scope="col" key={col.key}>{col.label}</th>)}</tr></thead>
+                  <tbody>{measurementHistory.map((measurement, index) => (
+                    <tr key={index}><td>{new Date(measurement.date).toLocaleDateString("pt-BR")}</td>{historyColumns.map(col => <td key={col.key}>{measurement[col.key] ? `${measurement[col.key]} ${col.unit}` : "—"}</td>)}</tr>
+                  ))}</tbody>
                 </table>
               </div>
-            </CardContent>
-          </Card>
-        )}
+            ) : <p className={styles.empty}>Suas medidas aparecerão aqui depois do primeiro registro.</p>}
+          </CardContent>
+        </Card>
 
-        {analysis && (
-          <div className="space-y-8">
-            <Card className="bg-white dark:bg-gray-900/40 backdrop-blur-xl border border-gray-200 dark:border-gray-700/40 rounded-2xl">
-              <CardContent className="p-8 space-y-8">
-                {/* Biotipo Section */}
-                <div className="flex items-center gap-8">
-                  <img
-                    src={biotypeImage[quizData?.bodyType?.toLowerCase() || "ectomorfo"]}
-                    alt={`Biotipo ${analysis.bodyType.name}`}
-                    className="w-32 h-32 md:w-40 md:h-40 object-contain drop-shadow-2xl flex-shrink-0"
-                  />
-
-                  <div className="flex-1 space-y-4">
-                    <div>
-                      <div className="flex items-center gap-2 mb-2">
-                        <User className="h-5 w-5 text-blue-500" />
-                        <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
-                          Seu <span className="text-blue-600 dark:text-blue-400">Biotipo:</span>{" "}
-                          <span className="text-blue-600 dark:text-blue-400">{analysis.bodyType.name}</span>
-                        </h2>
-                      </div>
-                      <p className="text-gray-600 dark:text-gray-400">{analysis.bodyType.description}</p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Divider */}
-                <hr className="border-gray-300 dark:border-gray-700/50" />
-
-                {/* Características Principais */}
-                <div>
-                  <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-4">Características Principais</h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {analysis.bodyType.characteristics.map((char, index) => (
-                      <div
-                        key={index}
-                        className="px-4 py-3 bg-gray-100 dark:bg-gray-800/50 backdrop-blur-sm border border-gray-300 dark:border-gray-700 rounded-full text-gray-700 dark:text-gray-200 text-sm flex items-center gap-3"
-                      >
-                        <div className="w-2 h-2 bg-blue-500 rounded-full" />
-                        {char}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Divider */}
-                <hr className="border-gray-300 dark:border-gray-700/50" />
-
-                {/* Métricas Corporais */}
-                <div>
-                  <div className="flex items-center gap-2 mb-6">
-                    <Activity className="h-5 w-5 text-green-500" />
-                    <h3 className="text-xl font-bold text-gray-900 dark:text-white">Métricas Corporais</h3>
-                  </div>
-                  <div className="space-y-6">
-                    <div>
-                      <div className="flex justify-between mb-2">
-                        <span className="text-base font-medium text-gray-900 dark:text-white">Taxa Metabólica</span>
-                        <span className="text-base text-gray-600 dark:text-gray-400">
-                          {analysis.metrics.metabolismRate}%
-                        </span>
-                      </div>
-                      <Progress value={analysis.metrics.metabolismRate} className="h-3" />
-                    </div>
-
-                    <div>
-                      <div className="flex justify-between mb-2">
-                        <span className="text-base font-medium text-gray-900 dark:text-white">
-                          Potencial de Ganho Muscular
-                        </span>
-                        <span className="text-base text-gray-600 dark:text-gray-400">
-                          {analysis.metrics.muscleGainPotential}%
-                        </span>
-                      </div>
-                      <Progress value={analysis.metrics.muscleGainPotential} className="h-3" />
-                    </div>
-
-                    <div>
-                      <div className="flex justify-between mb-2">
-                        <span className="text-base font-medium text-gray-900 dark:text-white">
-                          Potencial de Perda de Gordura
-                        </span>
-                        <span className="text-base text-gray-600 dark:text-gray-400">
-                          {analysis.metrics.fatLossPotential}%
-                        </span>
-                      </div>
-                      <Progress value={analysis.metrics.fatLossPotential} className="h-3" />
-                    </div>
-
-                    <div>
-                      <div className="flex justify-between mb-2">
-                        <span className="text-base font-medium text-gray-900 dark:text-white">Taxa de Recuperação</span>
-                        <span className="text-base text-gray-600 dark:text-gray-400">
-                          {analysis.metrics.recoveryRate}%
-                        </span>
-                      </div>
-                      <Progress value={analysis.metrics.recoveryRate} className="h-3" />
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-lg">🍽️ Dieta Recomendada</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-gray-700 dark:text-gray-400">{analysis.recommendations.diet}</p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-lg">💪 Treino Ideal</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-gray-700 dark:text-gray-400">{analysis.recommendations.training}</p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-lg">💊 Suplementos</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-2">
-                    {analysis.recommendations.supplements.map((supplement, index) => (
-                      <Badge key={index} variant="secondary" className="block text-center">
-                        {supplement}
-                      </Badge>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-
-            {/* Action Plan */}
-            <Card className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-gray-800 dark:to-gray-700 border-blue-200 dark:border-gray-600">
-              <CardHeader>
-                <CardTitle className="flex items-center space-x-2 text-gray-900 dark:text-white">
-                  <Target className="h-5 w-5 text-blue-600" />
-                  <span>Plano de Ação Personalizado</span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="p-4 bg-white dark:bg-gray-800 rounded-lg">
-                      <p className="text-sm text-gray-600 dark:text-gray-400">Peso Atual</p>
-                      <p className="text-2xl font-bold text-gray-900 dark:text-white">{progress.currentWeight} kg</p>
-                    </div>
-
-                    <div className="p-4 bg-white dark:bg-gray-800 rounded-lg">
-                      <p className="text-sm text-gray-600 dark:text-gray-400">Meta</p>
-                      <p className="text-2xl font-bold text-gray-900 dark:text-white">{progress.targetWeight} kg</p>
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+        <section className={`${styles.card} p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
+          <div className="min-w-0">
+            <h2 className={styles.sectionTitle}>Acompanhe também pelas fotos</h2>
+            <p className={`${styles.muted} text-sm mt-2`}>Compare suas análises corporais e consulte o feedback personalizado.</p>
+            {registeredBiotype && <p className={`${styles.muted} text-xs mt-2`}>Biotipo informado no quiz: {registeredBiotype}</p>}
           </div>
-        )}
-      </div>
+          <button type="button" className={styles.secondaryButton} onClick={() => router.push("/dashboard/analise-corporal")}>
+            Ver análise corporal <ArrowUpRight size={17} aria-hidden="true" />
+          </button>
+        </section>
+      </main>
     </div>
   )
 }

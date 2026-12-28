@@ -23,3 +23,20 @@ O tema existente continua sendo respeitado; nenhuma regra de negócio é alterad
 Após aprovação do dashboard, reutilizar a mesma identidade nas páginas de treino,
 dieta, evolução e análise corporal. Publicar em prévia e validar cada fluxo;
 não combinar migração visual com alterações de regras de treino e nutrição.
+
+## Fase 2 — Área autenticada
+
+O tema aprovado foi estendido às páginas treino, dieta, análise corporal,
+progresso, dados, assinatura (estrutura externa), complementos, recomendações
+e resumo. Tokens semânticos, cabeçalho, botões, cartões, inputs, avisos,
+tabelas e responsividade estão em `app/dashboard/premium-pages.module.css`.
+O componente de pagamento e seus fluxos internos permanecem intactos.
+
+As rotas, APIs, ações de treino e nutrição, créditos, prévia e confirmação de
+feedback e persistência de medidas são preservadas. Em progresso e resumo,
+foram eliminadas métricas fixas/sintéticas de apresentação e os caches locais
+passam a ser associados ao UID autenticado; não importar dados antigos de dono
+desconhecido. Os dados ausentes não são tratados como medições reais.
+
+Validação: regressão automatizada dos fluxos existentes; build de preview e
+revisão visual autenticada antes de promover a branch para produção.
