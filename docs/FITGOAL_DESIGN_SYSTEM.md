@@ -40,3 +40,12 @@ desconhecido. Os dados ausentes não são tratados como medições reais.
 
 Validação: regressão automatizada dos fluxos existentes; build de preview e
 revisão visual autenticada antes de promover a branch para produção.
+
+## Fase 3 — Aquisição e onboarding premium
+
+Quiz, resultados, teste gratuito, checkout e confirmação de acesso passam a
+usar a mesma identidade do dashboard. Os dados do quiz e as respostas que
+alimentam geração de treino/dieta, avaliação e feedback são preservados,
+inclusive os desenhos de referência de gordura corporal. As telas agrupadas
+mantêm os IDs canônicos das perguntas para permitir uma migração sem alterar o
+contrato da geração dos planos. A prévia deve ser aprovada antes da main.

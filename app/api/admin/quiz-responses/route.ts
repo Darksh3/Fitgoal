@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebaseAdmin"
 import { isAdminRequest } from "@/lib/adminServerVerify"
+import { PREMIUM_FLOW_VERSION } from "@/lib/onboarding-analytics"
 
 // Labels for quiz steps (order corrected to match current quiz flow)
 const STEP_LABELS: Record<number, string> = {
@@ -41,7 +42,8 @@ export async function GET(request: NextRequest) {
           }
 
       const { searchParams } = new URL(request.url)
-          const daysAgo = parseInt(searchParams.get("daysAgo") || "30")
+          const daysAgo = Math.min(365, Math.max(1, parseInt(searchParams.get("daysAgo") || "30", 10) || 30))
+      const legacy = searchParams.get("flow") === "legacy"
 
       // Date filter
       const dateFilter = new Date()
@@ -54,18 +56,18 @@ export async function GET(request: NextRequest) {
             .where("createdAt", ">=", dateFilterISO)
             .get()
 
-      const sessions = snapshot.docs.map((doc) => doc.data())
+      const sessions = snapshot.docs.map((doc) => doc.data()).filter(s => legacy ? !s.flowVersion || s.flowVersion === "legacy" : s.flowVersion === PREMIUM_FLOW_VERSION)
           const totalSessions = sessions.length
 
       // Aggregate answers by step
       const stepAnswers: Record<number, Record<string, number>> = {}
 
-            for (const session of sessions) {
+            for (const session of (legacy ? [] : sessions)) {
                     const answers = session.answers || session.responses || {}
                             if (typeof answers === "object" && answers !== null) {
                                       for (const [key, value] of Object.entries(answers)) {
                                                   const stepNum = parseInt(key)
-                                                  if (!isNaN(stepNum) && value !== undefined && value !== null) {
+                                                  if ([1,2,3,11,15,22,23].includes(stepNum) && value !== undefined && value !== null) {
                                                                 if (!stepAnswers[stepNum]) {
                                                                                 stepAnswers[stepNum] = {}
                                                                 }
@@ -78,29 +80,9 @@ export async function GET(request: NextRequest) {
                             }
             }
 
-      // Also check quiz-runs collection for richer response data
-      const runsSnapshot = await adminDb
-            .collection("quiz-runs")
-            .where("startedAt", ">=", dateFilterISO)
-            .get()
-
-      const runs = runsSnapshot.docs.map((doc) => doc.data())
-
-      // Merge answers from quiz-runs (responses field is keyed by nodeId)
+      // Builder runs use another schema. Do not mix them or show legacy misaligned/free-text answers.
+      const runs: unknown[] = []
       const nodeAnswers: Record<string, Record<string, number>> = {}
-            for (const run of runs) {
-                    const responses = run.responses || {}
-                            for (const [nodeId, response] of Object.entries(responses)) {
-                                      if (!nodeAnswers[nodeId]) nodeAnswers[nodeId] = {}
-                                                const val = (response as any)?.value ?? (response as any)?.answer ?? String(response)
-                                      if (val) {
-                                                  const valStr = String(val).trim()
-                                                  if (valStr) {
-                                                                nodeAnswers[nodeId][valStr] = (nodeAnswers[nodeId][valStr] || 0) + 1
-                                                  }
-                                      }
-                            }
-            }
 
       // Build the result - per step breakdown with top answers
       const stepBreakdowns = Object.entries(stepAnswers)
@@ -117,7 +99,7 @@ export async function GET(request: NextRequest) {
                         }))
                       return {
                                   step,
-                                  label: STEP_LABELS[step] || `Pergunta ${step}`,
+                                  label: step === 11 ? "Faixa etária" : STEP_LABELS[step] || `Pergunta ${step}`,
                                   totalResponses: total,
                                   answers: sortedAnswers,
                       }

@@ -2,28 +2,22 @@
 
 import React, { useState, useEffect } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
-import { Card, CardContent } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
   CreditCard,
   Check,
-  ShoppingCart,
-  User,
+  Gift,
+  Copy,
   Lock,
   QrCode,
   FileText,
-  Smartphone,
   ArrowLeft,
   AlertCircle,
   CheckCircle2,
   Loader2,
   Shield,
-  Zap,
   Clock,
 } from "lucide-react"
-import { formatCurrency } from "@/utils/currency"
-import { motion } from "framer-motion"
 import { doc, onSnapshot, getDoc } from "firebase/firestore"
 import { onAuthStateChanged } from "firebase/auth"
 import { db, auth } from "@/lib/firebaseClient"
@@ -31,6 +25,7 @@ import Link from "next/link"
 import Image from "next/image"
 import { usePixel } from "@/components/pixel-tracker"
 import { StripeEmbeddedCheckout } from "./stripe-embedded-checkout"
+import styles from "../premium-activation.module.css"
 
 interface PaymentFormData {
   email: string
@@ -52,6 +47,7 @@ export default function CheckoutPage() {
   const { trackInitiateCheckout } = usePixel()
 
   const [user, setUser] = useState<any>(null)
+  const [checkoutAuthResolved, setCheckoutAuthResolved] = useState(false)
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null)
   const [processing, setProcessing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -59,7 +55,13 @@ export default function CheckoutPage() {
   const [redirectCountdown, setRedirectCountdown] = useState(90)
   const [selectedPlan, setSelectedPlan] = useState<"mensal" | "trimestral" | "semestral">("semestral")
   const [prefillLoading, setPrefillLoading] = useState(false)
-  const [spinDiscount, setSpinDiscount] = useState<number | null>(null)
+  const [cardRequest, setCardRequest] = useState<{
+    amount: number; planType: string; clientUid: string; customerEmail: string; customerName: string;
+    orderBumps: { ebook: boolean; protocolo: boolean }
+  } | null>(null)
+  const cardPrepared = cardRequest !== null
+  const [cardProcessing, setCardProcessing] = useState(false)
+  const [copiedPix, setCopiedPix] = useState(false)
   const [isComplementosOnly, setIsComplementosOnly] = useState(false)
 
   // ========== TRIAL STATE ==========
@@ -79,11 +81,12 @@ export default function CheckoutPage() {
 
     const planMap: { [key: string]: { name: string; price: number } } = {
       mensal: { name: 'Plano Mensal', price: 59.90 },
-      trimestral: { name: 'Plano Trimestral', price: 194.70 },
-      semestral: { name: 'Plano Semestral', price: 299.40 },
+      trimestral: { name: 'Plano Trimestral', price: 179.90 },
+      semestral: { name: 'Plano Semestral', price: 239.90 },
     }
 
-    const plan = planMap[selectedPlan] || planMap.semestral
+    const requestedPlan = searchParams.get("planKey") || selectedPlan
+    const plan = planMap[requestedPlan] || planMap.semestral
     trackInitiateCheckout({
       value: plan.price,
       currency: 'BRL',
@@ -177,8 +180,8 @@ export default function CheckoutPage() {
   const totalPrice = getTotalPrice()
 
   useEffect(() => {
-    const initialPlan = searchParams.get("planKey") as "mensal" | "trimestral" | "semestral" | null
-    if (initialPlan) {
+    const initialPlan = searchParams.get("planKey")
+    if (initialPlan === "mensal" || initialPlan === "trimestral" || initialPlan === "semestral") {
       setSelectedPlan(initialPlan)
     }
 
@@ -211,26 +214,52 @@ export default function CheckoutPage() {
   }, [searchParams, router])
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth!, async (currentUser) => {
+    if (!auth || !db) { setCheckoutAuthResolved(true); setError("Não foi possível conectar sua sessão. Atualize a página."); return }
+    let loadedUid: string | null | undefined
+    let disposed = false
+    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+      if (disposed) return
+      const uid = currentUser?.uid ?? null
+      const accountChanged = loadedUid !== uid
+      const hadAccount = loadedUid !== undefined
+      loadedUid = uid
       setUser(currentUser)
+      setCheckoutAuthResolved(true)
+      if (accountChanged) {
+        setFormData({ email: currentUser?.email || "", name: "", cpf: "", phone: "" })
+        setOrderBumpsStatus(null)
+        setCardRequest(null)
+        setCardProcessing(false)
+        if (hadAccount) {
+          setPixData(null)
+          setBoletoData(null)
+          setSuccess(false)
+          setPaymentMethod(null)
+          setError(null)
+          setSelectedOrderBumps({ ebook: false, protocolo: false })
+          setAddressData({ postalCode: "", addressNumber: "" })
+          setProcessing(false)
+        }
+      }
+      if (!currentUser) return
 
       // Buscar dados do usuário e pré-preencher formulário
       if (currentUser) {
         try {
           const userDocRef = doc(db!, "users", currentUser.uid)
           const userDocSnap = await getDoc(userDocRef)
+          if (disposed || auth?.currentUser?.uid !== currentUser.uid) return
 
           if (userDocSnap.exists()) {
             const userData = userDocSnap.data()
-            console.log("[v0] CHECKOUT - Dados do usuário:", userData)
 
             // Pré-preencher formulário com dados salvos
             setFormData((prev) => ({
               ...prev,
-              email: userData.email || currentUser.email || "",
-              name: userData.name || "",
-              phone: userData.phone || userData.personalData?.phone || "",
-              cpf: userData.cpf || "",
+              email: prev.email || currentUser.email || userData.email || userData.quizData?.email || "",
+              name: prev.name || userData.name || userData.quizData?.name || "",
+              phone: prev.phone || userData.phone || userData.personalData?.phone || userData.quizData?.phone || "",
+              cpf: prev.cpf || userData.cpf || "",
             }))
           } else {
             // Se não existe documento, preencher com dados do Firebase Auth
@@ -254,6 +283,7 @@ export default function CheckoutPage() {
 
             if (response.ok) {
               const data = await response.json()
+              if (disposed || auth?.currentUser?.uid !== currentUser.uid) return
               setOrderBumpsStatus({
                 ebook: data.ebook === true,
                 protocolo: data.protocolo === true,
@@ -267,27 +297,7 @@ export default function CheckoutPage() {
         checkOrderBumps()
       }
     })
-    return () => unsubscribe()
-  }, [])
-
-  // Check for spin discount from wheel
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const spinData = localStorage.getItem('spinDiscount')
-      if (spinData) {
-        try {
-          const { discount } = JSON.parse(spinData)
-          setSpinDiscount(discount)
-        } catch (e) {
-          console.log('[v0] Erro ao ler spinDiscount:', e)
-        }
-      }
-    }
-  }, [])
-
-  // Prefill form data from quiz or profile on page load
-  useEffect(() => {
-    prefillFromProfile()
+    return () => { disposed = true; unsubscribe() }
   }, [])
 
 
@@ -363,9 +373,10 @@ export default function CheckoutPage() {
 
   const validateForm = () => {
     if (!formData.name.trim()) return "name"
-    if (!formData.email.trim()) return "email"
-    if (!formData.cpf.replace(/\D/g, "")) return "cpf"
-    if (!formData.phone.replace(/\D/g, "")) return "phone"
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) return "email"
+    if (paymentMethod === "card") return null
+    if (formData.cpf.replace(/\D/g, "").length !== 11) return "cpf"
+    if (![10,11].includes(formData.phone.replace(/\D/g, "").length)) return "phone"
 
     if (paymentMethod === "boleto") {
       if (!addressData.postalCode) return "postalCode"
@@ -380,9 +391,9 @@ export default function CheckoutPage() {
   const getErrorMessage = () => {
     const errorMessages: Record<string, string> = {
       name: "Nome é obrigatório",
-      email: "Email é obrigatório",
-      cpf: "CPF é obrigatório",
-      phone: "Telefone é obrigatório",
+      email: "Informe um e-mail válido",
+      cpf: "Informe os 11 dígitos do CPF",
+      phone: "Informe um telefone com DDD e 10 ou 11 dígitos",
       cardNumber: "Número do cartão é obrigatório",
       cardExpiry: "Validade é obrigatória",
       cardCcv: "CVV é obrigatório",
@@ -400,6 +411,7 @@ export default function CheckoutPage() {
       if (quizDataStr) {
         try {
           const quizData = JSON.parse(quizDataStr)
+          if (quizData.uid && quizData.uid === auth?.currentUser?.uid) {
           setFormData((prev) => ({
             ...prev,
             email: prev.email || quizData.email || "",
@@ -407,7 +419,8 @@ export default function CheckoutPage() {
             cpf: prev.cpf || quizData.cpf || "",
             phone: prev.phone || quizData.phone || "",
           }))
-          return // If quiz data exists, return early - no need to query Firestore
+          return // Only use a draft proven to belong to the current account.
+          }
         } catch (e) {
           console.log("[v0] Erro ao ler quizData:", e)
         }
@@ -422,6 +435,7 @@ export default function CheckoutPage() {
       const ref = doc(db!, "users", user.uid)
       const snap = await getDoc(ref)
 
+      if (auth?.currentUser?.uid !== user.uid) return
       if (snap.exists()) {
         const data = snap.data() as any
 
@@ -448,6 +462,7 @@ export default function CheckoutPage() {
   }
 
   const handlePayment = async () => {
+    if (!checkoutAuthResolved || processing || !paymentMethod || pixData || boletoData || cardPrepared) return
     const validationError = validateForm()
     if (validationError) {
       setError(validationError)
@@ -462,24 +477,30 @@ export default function CheckoutPage() {
       const missingFields = []
       if (!formData.email?.trim()) missingFields.push("Email")
       if (!formData.name?.trim()) missingFields.push("Nome Completo")
-      if (!formData.cpf?.trim()) missingFields.push("CPF")
-      if (!formData.phone?.trim()) missingFields.push("Telefone")
+      if (paymentMethod !== "card" && !formData.cpf?.trim()) missingFields.push("CPF")
+      if (paymentMethod !== "card" && !formData.phone?.trim()) missingFields.push("Telefone")
 
       if (missingFields.length > 0) {
         throw new Error(`Campos obrigatórios faltando: ${missingFields.join(", ")}`)
       }
 
-      // Card payments are handled by StripeEmbeddedCheckout, so skip card processing here
+      // Freeze the reviewed order before mounting the secure Stripe form.
       if (paymentMethod === "card") {
+        setCardRequest({
+          amount: parseFloat(totalPrice),
+          planType: selectedPlan,
+          clientUid: auth?.currentUser?.uid || "",
+          customerEmail: formData.email,
+          customerName: formData.name,
+          orderBumps: { ...selectedOrderBumps },
+        })
         setProcessing(false)
         return
       }
 
       // Step 1: Criar pagamento com /api/create-asaas-payment (igual ao modal)
-      // Get uid from localStorage quizData first, then fallback to Firebase Auth
-      const stored = localStorage.getItem("quizData")
-      const storedUid = stored ? JSON.parse(stored).uid : null
-      const finalClientUid = storedUid || user?.uid
+      // Associate the payment only with the current signed-in account.
+      const finalClientUid = auth?.currentUser?.uid
 
       const paymentPayload: Record<string, any> = {
         email: formData.email,
@@ -517,7 +538,6 @@ export default function CheckoutPage() {
         }
       }
 
-      console.log("[v0] Enviando para /api/create-asaas-payment:", paymentPayload)
       const paymentResponse = await fetch("/api/create-asaas-payment", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -531,7 +551,6 @@ export default function CheckoutPage() {
       }
 
       const paymentResult = await paymentResponse.json()
-      console.log("[v0] Pagamento criado:", paymentResult)
 
       if (paymentMethod === "pix") {
         localStorage.setItem("lastPaymentId", paymentResult.paymentId)
@@ -586,9 +605,7 @@ export default function CheckoutPage() {
     if (success) {
       // Get the payment ID and user ID based on payment method
       const currentPaymentId = pixData?.paymentId
-      const stored = localStorage.getItem("quizData")
-      const storedUid = stored ? JSON.parse(stored).uid : null
-      const userId = storedUid || user?.uid || ""
+      const userId = auth?.currentUser?.uid || ""
 
       console.log("[v0] SUCCESS REDIRECT - paymentId:", currentPaymentId, "userId:", userId)
 
@@ -607,656 +624,224 @@ export default function CheckoutPage() {
 
 
 
-  // Boleto screen
+  const money = (amount: number | string) => Number(amount).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+  const hasPendingPayment = Boolean(pixData || boletoData)
+  const canEdit = checkoutAuthResolved && !processing && !cardPrepared && !hasPendingPayment
+  const planMonths = selectedPlan === "mensal" ? 1 : selectedPlan === "trimestral" ? 3 : 6
+  const addonsValue = (selectedOrderBumps.ebook ? 14.9 : 0) + (selectedOrderBumps.protocolo ? 14.9 : 0)
+  const copyPix = async () => {
+    if (!pixData?.copyPaste) return
+    try {
+      await navigator.clipboard.writeText(pixData.copyPaste)
+      setCopiedPix(true)
+    } catch {
+      setError("Não foi possível copiar automaticamente. Use o código exibido abaixo.")
+    }
+  }
+  const CheckoutHeader = () => (
+    <header className={styles.header}>
+      {!hasPendingPayment && !cardPrepared && !processing ? <button type="button" onClick={() => router.back()} className={styles.back}><ArrowLeft size={16} aria-hidden="true" /> Voltar</button> : <span />}
+      <div className={styles.logo}><Image src="/fitgoal-logo.webp" alt="FitGoal" width={126} height={48} priority /></div>
+      <div className={styles.headerInfo}><Lock size={15} aria-hidden="true" /><span>Pagamento seguro</span></div>
+    </header>
+  )
+
   if (boletoData) {
     return (
-      <div className="min-h-screen bg-gradient-to-b from-slate-950 to-slate-900 flex items-center justify-center p-4">
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="max-w-md w-full">
-          <Card className="bg-slate-800/40 backdrop-blur border-slate-700/50">
-            <CardContent className="p-8 space-y-6">
-              <div className="text-center">
-                <FileText className="w-12 h-12 text-lime-500 mx-auto mb-4" />
-                <h2 className="text-2xl font-bold text-white mb-2">Pagar com Boleto</h2>
-              </div>
-
-              <div className="bg-slate-700/30 p-4 rounded-lg">
-                <p className="text-xs text-gray-400 mb-2">Código de barras:</p>
-                <code className="text-white font-mono text-sm break-all">{boletoData.barCode}</code>
-              </div>
-
-              <Button asChild className="w-full bg-lime-500 hover:bg-lime-600 text-black font-bold">
-                <a href={boletoData.url} target="_blank" rel="noopener noreferrer">
-                  Acessar Boleto
-                </a>
-              </Button>
-
-              <p className="text-xs text-gray-400 text-center">Você será redirecionado para visualizar e pagar o boleto</p>
-            </CardContent>
-          </Card>
-        </motion.div>
-      </div>
+      <main className={styles.shell}>
+        <div className={styles.frame}>
+          <CheckoutHeader />
+          <section className={styles.centerPanel}>
+            <div className={styles.iconTile}><FileText size={34} aria-hidden="true" /></div>
+            <div><h1 className={styles.title}>Boleto gerado</h1><p className={styles.subtitle}>Seu acesso será liberado após a confirmação do pagamento.</p></div>
+            <div className={styles.inset}>
+              <div className={styles.price}><span className={styles.muted}>Total do pedido</span><strong>{money(totalPrice)}</strong></div>
+              <hr className={styles.divider} />
+              <p className={styles.detailsTitle}>Linha digitável</p><code className={styles.code}>{boletoData.barCode}</code>
+            </div>
+            <a href={boletoData.url} target="_blank" rel="noopener noreferrer" className={styles.primary}>Acessar boleto <FileText size={17} aria-hidden="true" /></a>
+            <p className={styles.finePrint}>Após o pagamento, aguarde a compensação. Não é necessário fazer uma nova compra.</p>
+            <Link href="/auth" className={styles.secondary}>Acessar minha conta</Link>
+            <p className={styles.finePrint}>Dúvidas? <a href="mailto:suporte@fitgoal.com.br">Fale conosco</a></p>
+          </section>
+        </div>
+      </main>
     )
   }
 
-  // Main checkout screen - Two Column Layout
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-950 to-slate-900 py-4 px-4 flex flex-col items-center justify-center">
-      <div className="w-full max-w-6xl space-y-5">
-        {/* Logo */}
-        <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }} className="text-center mb-2">
-          <Image src="/fitgoal-logo.webp" alt="FitGoal Logo" width={120} height={48} className="mx-auto" priority />
-        </motion.div>
+    <main className={styles.shell}>
+      <div className={styles.frame}>
+        <CheckoutHeader />
+        <div className={styles.hero}>
+          <h1 className={styles.title}>{isComplementosOnly ? "Finalize seus complementos" : "Finalize seu plano"}</h1>
+          <p className={styles.subtitle}>Confira os detalhes do pedido e escolha como prefere pagar.</p>
+        </div>
 
-        {/* Header */}
-        <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }} className="text-center">
-          <h1 className="text-3xl font-bold text-white mb-2 -mt-5">Finalizar seu plano</h1>
-        </motion.div>
-
-        {/* Discount Banner - Shows only if user spun the wheel */}
-        {spinDiscount && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4 }}
-            className="bg-gradient-to-r from-lime-600/20 to-lime-500/20 border-2 border-lime-500/60 rounded-lg p-4 text-center"
-          >
-            <p className="text-white text-lg font-semibold">
-              Desconto de <span className="text-lime-400">{spinDiscount}%</span> aplicado ao seu pedido!
-            </p>
-          </motion.div>
-        )}
-
-        {/* Two Column Layout */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Left Column - Order Summary */}
-          <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.4, delay: 0.1 }}>
-            <div className="space-y-6">
-              <div>
-                <h3 className="font-semibold text-white mb-4">Resumo do Pedido</h3>
-
-                {/* Plan Details - Hidden if complementos only */}
-                {!isComplementosOnly && (
-                  <div className="space-y-2 mb-4">
-                    <div className="flex items-center gap-2 text-gray-200">
-                      <Check className="w-4 h-4 text-lime-500" />
-                      <span className="font-semibold">{planName}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-sm text-gray-400">
-                      <Check className="w-4 h-4 text-lime-500" />
-                      <span>{selectedPlan === "mensal" ? "1 mês" : selectedPlan === "trimestral" ? "3 meses" : "6 meses"} de treino e dieta personalizada baseados no seu objetivo</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-sm text-gray-400">
-                      <Check className="w-4 h-4 text-lime-500" />
-                      <span>Exercícios com séries, repetições e descanso definidos</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-sm text-gray-400">
-                      <Check className="w-4 h-4 text-lime-500" />
-                      <span>Ajustes automáticos conforme sua evolução</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-sm text-gray-400">
-                      <Check className="w-4 h-4 text-lime-500" />
-                      <span>Acesso Completo ao App + Acompanhamento Contínuo durante todo o plano</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Complementos - Show only if complementos only */}
-                {isComplementosOnly && (
-                  <div className="space-y-2 mb-4">
-                    {selectedOrderBumps.ebook && (
-                      <div className="flex items-center gap-2 text-gray-200">
-                        <Check className="w-4 h-4 text-lime-500" />
-                        <span className="font-semibold">Protocolo Anti-Plateau</span>
-                      </div>
-                    )}
-                    {selectedOrderBumps.protocolo && (
-                      <div className="flex items-center gap-2 text-gray-200">
-                        <Check className="w-4 h-4 text-lime-500" />
-                        <span className="font-semibold">Protocolo S.O.S FitGoal</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div className="border-t border-slate-600 pt-4 flex justify-between items-center">
-                  <span className="text-gray-300">Total</span>
-                  <span className="text-3xl font-bold text-lime-500">R$ {parseFloat(totalPrice).toFixed(2).replace(".", ",")}</span>
-                </div>
-                {!isComplementosOnly && (
-                  <div className="text-sm text-gray-400 mt-2">
-                    {selectedPlan === "mensal" && "R$ 59,90 por mês"}
-                    {selectedPlan === "trimestral" && "R$ 59,97 por mês"}
-                    {selectedPlan === "semestral" && "Menos de R$40 por mês!"}
-                  </div>
-                )}
-              </div>
-
-              {/* Guarantee */}
-              <div className="bg-lime-500/10 p-4 rounded-lg border border-lime-500/30 flex gap-3">
-                <Shield className="w-6 h-6 text-lime-400 flex-shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-semibold text-lime-300">Garantia 30 Dias</p>
-                  <p className="text-sm text-lime-200">Satisfação 100% ou seu dinheiro de volta.</p>
-                </div>
-              </div>
+        <div className={styles.grid}>
+          <aside className={`${styles.side} ${styles.sticky}`} aria-label="Resumo do pedido">
+            <div>
+              <p className={styles.muted}>Resumo do pedido</p>
+              <h2 className={styles.summaryTitle}>{isComplementosOnly ? "Complementos FitGoal" : planName}</h2>
+              {!isComplementosOnly && <p className={styles.muted}>{planMonths} {planMonths === 1 ? "mês" : "meses"} de acesso ao FitGoal.</p>}
             </div>
-          </motion.div>
-
-          {/* Right Column - Payment Form */}
-          <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.4, delay: 0.1 }}>
-            <div className="space-y-4">
-              {/* Payment Methods */}
-              <div>
-                <h3 className="font-semibold text-white mb-4">Escolha a forma de pagamento</h3>
-
-                <div className="grid grid-cols-2 gap-3 mb-4">
-                  <button
-                    onClick={async () => {
-                      setPaymentMethod("pix")
-                      setError(null)
-                      await prefillFromProfile()
-                    }}
-                    className={`p-3 rounded-lg border-2 transition-all flex flex-col items-center justify-center gap-1 ${paymentMethod === "pix" ? "border-lime-500 bg-lime-500/10" : "border-slate-600 hover:border-slate-500 bg-slate-700/20"
-                      }`}
-                  >
-                    <QrCode className={`w-5 h-5 ${paymentMethod === "pix" ? "text-lime-400" : "text-gray-400"}`} />
-                    <span className={`text-sm font-semibold ${paymentMethod === "pix" ? "text-lime-400" : "text-gray-300"}`}>Pagar com Pix</span>
-                  </button>
-
-                  <button
-                    onClick={async () => {
-                      setPaymentMethod("boleto")
-                      setError(null)
-                      await prefillFromProfile()
-                    }}
-                    className={`p-3 rounded-lg border-2 transition-all flex flex-col items-center justify-center gap-1 ${paymentMethod === "boleto" ? "border-lime-500 bg-lime-500/10" : "border-slate-600 hover:border-slate-500 bg-slate-700/20"
-                      }`}
-                  >
-                    <FileText className={`w-5 h-5 ${paymentMethod === "boleto" ? "text-lime-400" : "text-gray-400"}`} />
-                    <span className={`text-sm font-semibold ${paymentMethod === "boleto" ? "text-lime-400" : "text-gray-300"}`}>Boleto</span>
-                  </button>
-                </div>
-
-                {/* Or card payment */}
-                <div className="flex items-center gap-3 my-3">
-                  <div className="flex-1 border-t border-slate-600"></div>
-                  <span className="text-xs text-gray-400">Ou pague com cartão</span>
-                  <div className="flex-1 border-t border-slate-600"></div>
-                </div>
-
-                <button
-                  onClick={async () => {
-                    setPaymentMethod("card")
-                    setError(null)
-                    await prefillFromProfile()
-                  }}
-                  className={`w-full p-3 rounded-lg border-2 transition-all flex items-center justify-center gap-3 mb-3 ${paymentMethod === "card" ? "border-lime-500 bg-lime-500/10" : "border-slate-600 hover:border-slate-500 bg-slate-700/20"
-                    }`}
-                >
-                  <CreditCard className={`w-5 h-5 ${paymentMethod === "card" ? "text-lime-400" : "text-gray-400"}`} />
-                  <span className={`font-semibold ${paymentMethod === "card" ? "text-lime-400" : "text-gray-300"}`}>Cartão de Crédito</span>
-                </button>
-
-            {/* Trial option */}
-            <div className="flex items-center gap-3 my-3">
-              <div className="flex-1 border-t border-slate-600"></div>
-              <span className="text-xs text-gray-400">ou comece sem pagar</span>
-              <div className="flex-1 border-t border-slate-600"></div>
+            {!isComplementosOnly && (
+              <ul className={styles.checklist}>
+                <li><Check size={17} aria-hidden="true" /><p className={styles.muted}>Treino e alimentação personalizados aos seus objetivos.</p></li>
+                <li><Check size={17} aria-hidden="true" /><p className={styles.muted}>Exercícios com séries, repetições e descanso definidos.</p></li>
+                <li><Check size={17} aria-hidden="true" /><p className={styles.muted}>Acompanhamento e ajustes conforme sua evolução.</p></li>
+              </ul>
+            )}
+            <div className={styles.inset}>
+              {!isComplementosOnly && <div className="flex justify-between gap-2 text-sm"><span className={styles.muted}>{planName}</span><span>{money(planPrice)}</span></div>}
+              {selectedOrderBumps.ebook && <div className="flex justify-between gap-2 text-sm"><span className={styles.muted}>Protocolo Anti-Plateau</span><span>{money(14.9)}</span></div>}
+              {selectedOrderBumps.protocolo && <div className="flex justify-between gap-2 text-sm"><span className={styles.muted}>Protocolo S.O.S</span><span>{money(14.9)}</span></div>}
+              <hr className={styles.divider} />
+              <div className={styles.price} aria-live="polite"><span className={styles.detailsTitle}>Total a pagar</span><strong>{money(totalPrice)}</strong></div>
+              {!isComplementosOnly && planMonths > 1 && <p className={styles.finePrint}>Equivalente a {money(Number(planPrice) / planMonths)} por mês, sem complementos.</p>}
             </div>
-            <button
-              onClick={() => { router.push("/trial") }}
-              className={`w-full p-3 rounded-lg border-2 transition-all flex items-center justify-center gap-3 border-slate-600 hover:border-slate-500 bg-slate-700/20`}
-            >
-              <span className="text-lg">🎁</span>
-              <span className={`font-semibold text-gray-300`}>Experimentar grátis por 7 dias</span>
-            </button>
-              </div>
+            <div className={styles.row}>
+              <Shield size={20} aria-hidden="true" /><div><p className={styles.detailsTitle}>Compra e cancelamento</p><p className={styles.finePrint}>Confira as condições na <Link href="/politica-reembolso">Política de Reembolso</Link> e nos <Link href="/termos-condicoes">Termos de Serviço</Link>.</p></div>
+            </div>
+          </aside>
 
-              {/* Personal Info Fields - Show only after payment method selected */}
-              {paymentMethod && (paymentMethod as any) !== "trial" && (
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.25 }}
-                  className="space-y-3"
-                >
-                  {/* Dynamic instruction text */}
-                  <p className="text-sm text-gray-300 mb-2 text-center">
-                    {paymentMethod === "pix" && "🎯 Falta pouco para liberar seu plano personalizado!"}
-                    {paymentMethod === "boleto" && "🎯 Falta pouco para liberar seu plano personalizado!"}
-                    {paymentMethod === "card" && "🎯 Falta pouco para liberar seu plano personalizado!"}
-                  </p>
-
-                  <Input
-                    placeholder="Nome Completo"
-                    value={formData.name}
-                    onChange={(e) => handleInputChange(e, "name")}
-                    className={`bg-slate-700/40 text-white placeholder:text-slate-400 placeholder:opacity-100 ${getFieldError("name") ? "border-red-500/80 border-2" : "border-slate-600"
-                      }`}
-                  />
-                  <Input
-                    type="email"
-                    placeholder="Email"
-                    value={formData.email}
-                    onChange={(e) => handleInputChange(e, "email")}
-                    className={`bg-slate-700/40 text-white placeholder:text-slate-400 placeholder:opacity-100 ${getFieldError("email") ? "border-red-500/80 border-2" : "border-slate-600"
-                      }`}
-                  />
-                  <div className="grid grid-cols-2 gap-3">
-                    <Input
-                      placeholder="CPF"
-                      value={formData.cpf}
-                      onChange={(e) => {
-                        let value = e.target.value.replace(/\D/g, "")
-                        // Format apenas se houver dígitos, permitindo backspace livre
-                        if (value.length > 0) {
-                          if (value.length <= 3) {
-                            // Sem formatação para 1-3 dígitos
-                          } else if (value.length <= 6) {
-                            value = value.slice(0, 3) + "." + value.slice(3)
-                          } else if (value.length <= 9) {
-                            value = value.slice(0, 3) + "." + value.slice(3, 6) + "." + value.slice(6)
-                          } else {
-                            value = value.slice(0, 3) + "." + value.slice(3, 6) + "." + value.slice(6, 9) + "-" + value.slice(9, 11)
-                          }
-                        }
-                        handleInputChange({ target: { value } } as any, "cpf")
-                      }}
-                      className={`bg-slate-700/40 text-white placeholder:text-slate-400 placeholder:opacity-100 ${getFieldError("cpf") ? "border-red-500/80 border-2" : "border-slate-600"
-                        }`}
-                    />
-                    <Input
-                      placeholder="Telefone"
-                      value={formData.phone}
-                      onChange={(e) => {
-                        let value = e.target.value.replace(/\D/g, "")
-                        // Format apenas se houver dígitos, permitindo backspace livre
-                        if (value.length > 0) {
-                          if (value.length <= 2) {
-                            // Sem formatação para 1-2 dígitos
-                          } else if (value.length <= 7) {
-                            value = "(" + value.slice(0, 2) + ") " + value.slice(2)
-                          } else {
-                            value = "(" + value.slice(0, 2) + ") " + value.slice(2, 7) + "-" + value.slice(7, 11)
-                          }
-                        }
-                        handleInputChange({ target: { value } } as any, "phone")
-                      }}
-                      className={`bg-slate-700/40 text-white placeholder:text-slate-400 placeholder:opacity-100 ${getFieldError("phone") ? "border-red-500/80 border-2" : "border-slate-600"
-                        }`}
-                    />
-                  </div>
-                </motion.div>
-              )}
-
-              {/* Boleto Fields - CEP and Address Number */}
-              {paymentMethod === "boleto" && (
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.25 }}
-                  className="space-y-3"
-                >
-                  <div className="grid grid-cols-2 gap-3">
-                    <Input
-                      placeholder="CEP"
-                      value={addressData.postalCode}
-                      onChange={(e) => {
-                        let value = e.target.value.replace(/\D/g, "")
-                        if (value.length > 5) {
-                          value = value.slice(0, 5) + "-" + value.slice(5, 8)
-                        }
-                        handleAddressChange({ target: { value } } as any, "postalCode")
-                      }}
-                      maxLength={9}
-                      className={`bg-slate-700/40 text-white placeholder:text-slate-400 placeholder:opacity-100 ${getFieldError("postalCode") ? "border-red-500/80 border-2" : "border-slate-600"
-                        }`}
-                    />
-                    <Input
-                      placeholder="Número da Residência"
-                      value={addressData.addressNumber}
-                      onChange={(e) => handleAddressChange(e, "addressNumber")}
-                      className={`bg-slate-700/40 text-white placeholder:text-slate-400 placeholder:opacity-100 ${getFieldError("addressNumber") ? "border-red-500/80 border-2" : "border-slate-600"
-                        }`}
-                    />
-                  </div>
-                </motion.div>
-              )}
-
-              {/* Card Payment via Stripe */}
-              {paymentMethod === "card" && (
-                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
-                  <StripeEmbeddedCheckout
-                    amount={parseFloat(totalPrice)}
-                    planType={selectedPlan}
-                    clientUid={user?.uid || ""}
-                    customerEmail={formData.email}
-                    customerName={formData.name}
-                    orderBumps={selectedOrderBumps}
-                  />
-                </motion.div>
-              )}
-
-              {/* Error Message - Mais orientador */}
-              {error && (
-                <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
-                  <div className="bg-red-900/20 border border-red-600/50 rounded-lg p-4 flex gap-3">
-                    <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
-                    <div className="flex-1">
-                      <p className="text-red-300 text-sm font-semibold">⚠️ Precisamos de algumas informações</p>
-                      <p className="text-red-300/80 text-xs mt-1">{getErrorMessage()}</p>
-                    </div>
-                    <button
-                      onClick={() => setError(null)}
-                      className="text-red-400 hover:text-red-300 text-sm"
-                    >
-                      ✕
+          <section className={styles.panel} aria-label="Pagamento">
+            {!hasPendingPayment && (
+              <>
+                <div className={styles.form}>
+                  <h2 className={styles.sectionTitle}>Forma de pagamento</h2>
+                  <div className={styles.methodGrid} role="group" aria-label="Forma de pagamento">
+                    <button type="button" disabled={!canEdit} onClick={async () => { setPaymentMethod("pix"); setError(null); await prefillFromProfile() }} aria-pressed={paymentMethod === "pix"} className={styles.method}>
+                      <QrCode size={23} aria-hidden="true" /> Pix
+                    </button>
+                    <button type="button" disabled={!canEdit} onClick={async () => { setPaymentMethod("card"); setError(null); await prefillFromProfile() }} aria-pressed={paymentMethod === "card"} className={styles.method}>
+                      <CreditCard size={23} aria-hidden="true" /> Cartão de crédito
+                    </button>
+                    <button type="button" disabled={!canEdit} onClick={async () => { setPaymentMethod("boleto"); setError(null); await prefillFromProfile() }} aria-pressed={paymentMethod === "boleto"} className={styles.method}>
+                      <FileText size={23} aria-hidden="true" /> Boleto
                     </button>
                   </div>
-                </motion.div>
-              )}
-
-              {/* Espaço extra antes do botão em mobile */}
-              <div className="h-4 md:h-0" />
-
-              {/* ORDER BUMP SECTION - Show only if payment method is selected */}
-              {paymentMethod && (
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.3 }}
-                  className="bg-amber-50 border-2 border-dashed border-rose-400 rounded-xl overflow-hidden space-y-0"
-                >
-                  {/* Header Banner - Rose/Pink */}
-                  <div className="bg-gradient-to-r from-rose-500 to-pink-500 px-6 py-4">
-                    <h3 className="text-lg font-bold text-white flex items-center justify-center gap-2">
-                      🎁 Você tem 2 ofertas especiais!
-                    </h3>
-                  </div>
-
-                  {/* Content Area */}
-                  <div className="p-6 space-y-4">
-                    <p className="text-xs text-slate-700 text-center">Uma oportunidade única de adquirir produtos incríveis com super desconto</p>
-
-                    {/* Order Bump Products - Vertical Stack */}
-                    <div className="space-y-3">
-                      {/* Ebook Anti-Plateau */}
-                      <motion.div
-                        whileHover={{ scale: orderBumpsStatus?.ebook ? 1 : 1.01 }}
-                        onClick={() => {
-                          if (!orderBumpsStatus?.ebook) {
-                            setSelectedOrderBumps(prev => ({ ...prev, ebook: !prev.ebook }))
-                          }
-                        }}
-                        className={`flex items-center gap-3 p-3 rounded-lg border-2 transition-all relative ${orderBumpsStatus?.ebook
-                          ? "bg-gray-200 border-gray-400 cursor-not-allowed opacity-60"
-                          : selectedOrderBumps.ebook
-                            ? "bg-lime-500/15 border-lime-500/50 cursor-pointer"
-                            : "bg-white/40 border-gray-300 hover:border-gray-400 cursor-pointer"
-                          }`}
-                      >
-                        {/* Status Badge */}
-                        {orderBumpsStatus?.ebook && (
-                          <div className="absolute top-2 left-2 bg-blue-500 text-white text-xs font-bold px-2 py-1 rounded">
-                            Já comprado
-                          </div>
-                        )}
-
-                        {/* Checkbox - Top Right */}
-                        <div className={`absolute top-2 right-2 w-5 h-5 rounded border-2 flex items-center justify-center flex-shrink-0 ${orderBumpsStatus?.ebook
-                          ? "bg-blue-500 border-blue-500"
-                          : selectedOrderBumps.ebook
-                            ? "bg-lime-500 border-lime-500"
-                            : "border-gray-500"
-                          }`}>
-                          {(orderBumpsStatus?.ebook || selectedOrderBumps.ebook) && <Check className="w-3 h-3 text-white" />}
+                  {!isComplementosOnly && !cardPrepared && (
+                    <button type="button" disabled={processing} onClick={() => router.push("/trial")} className={styles.secondary}><Gift size={19} aria-hidden="true" /> Experimentar grátis por 7 dias</button>
+                  )}
+                </div>
+                {paymentMethod && paymentMethod !== "trial" && (
+                  <>
+                    <hr className={styles.divider} />
+                    <fieldset className={styles.form} disabled={!canEdit}>
+                      <legend className={styles.sectionTitle}>Dados do titular</legend>
+                      {prefillLoading && <p className={styles.finePrint} role="status">Buscando os dados da sua conta...</p>}
+                      <div className={styles.field}>
+                        <label htmlFor="checkout-name">Nome completo</label>
+                        <Input id="checkout-name" autoComplete="name" placeholder="Seu nome" value={formData.name} onChange={(e) => handleInputChange(e, "name")} className={styles.input} aria-invalid={getFieldError("name")} />
+                      </div>
+                      <div className={styles.field}>
+                        <label htmlFor="checkout-email">E-mail</label>
+                        <Input id="checkout-email" type="email" autoComplete="email" placeholder="voce@email.com" value={formData.email} onChange={(e) => handleInputChange(e, "email")} className={styles.input} aria-invalid={getFieldError("email")} />
+                      </div>
+                      {paymentMethod !== "card" && <div className={styles.inputGrid}>
+                        <div className={styles.field}>
+                          <label htmlFor="checkout-cpf">CPF</label>
+                          <Input id="checkout-cpf" inputMode="numeric" placeholder="000.000.000-00" value={formData.cpf} onChange={(e) => {
+                            let value = e.target.value.replace(/\D/g, "")
+                            if (value.length > 3 && value.length <= 6) value = value.slice(0, 3) + "." + value.slice(3)
+                            else if (value.length > 6 && value.length <= 9) value = value.slice(0, 3) + "." + value.slice(3, 6) + "." + value.slice(6)
+                            else if (value.length > 9) value = value.slice(0, 3) + "." + value.slice(3, 6) + "." + value.slice(6, 9) + "-" + value.slice(9, 11)
+                            handleInputChange({ target: { value } } as any, "cpf")
+                          }} className={styles.input} aria-invalid={getFieldError("cpf")} />
                         </div>
-
-                        {/* Product Image - Small */}
-                        <img
-                          src="/order-bump-protocol-metabolico.jpg"
-                          alt="Ebook Anti-Plateau"
-                          className="w-20 h-28 object-cover rounded flex-shrink-0"
-                        />
-
-                        {/* Text Content */}
-                        <div className="flex-1 min-w-0">
-                          <p className="font-semibold text-black text-sm">Protocolo Anti-Plateau</p>
-                          <p className="text-xs text-gray-600 line-clamp-2">Reverta a estagnação de peso em 7 dias com protocolos comprovados</p>
-                          <div className="flex items-center gap-2 mt-2">
-                            <span className="font-bold text-lime-500 text-sm">R$ 14,90</span>
-                            <span className="text-xs text-gray-500 line-through">R$ 39,90</span>
-                          </div>
+                        <div className={styles.field}>
+                          <label htmlFor="checkout-phone">Telefone</label>
+                          <Input id="checkout-phone" type="tel" inputMode="tel" autoComplete="tel-national" placeholder="(11) 99999-9999" value={formData.phone} onChange={(e) => {
+                            let value = e.target.value.replace(/\D/g, "")
+                            if (value.length > 2 && value.length <= 7) value = "(" + value.slice(0, 2) + ") " + value.slice(2)
+                            else if (value.length > 7) value = "(" + value.slice(0, 2) + ") " + value.slice(2, 7) + "-" + value.slice(7, 11)
+                            handleInputChange({ target: { value } } as any, "phone")
+                          }} className={styles.input} aria-invalid={getFieldError("phone")} />
                         </div>
-                      </motion.div>
-
-                      {/* Protocolo SOS */}
-                      <motion.div
-                        whileHover={{ scale: orderBumpsStatus?.protocolo ? 1 : 1.01 }}
-                        onClick={() => {
-                          if (!orderBumpsStatus?.protocolo) {
-                            setSelectedOrderBumps(prev => ({ ...prev, protocolo: !prev.protocolo }))
-                          }
-                        }}
-                        className={`flex items-center gap-3 p-3 rounded-lg border-2 transition-all relative ${orderBumpsStatus?.protocolo
-                          ? "bg-gray-200 border-gray-400 cursor-not-allowed opacity-60"
-                          : selectedOrderBumps.protocolo
-                            ? "bg-lime-500/15 border-lime-500/50 cursor-pointer"
-                            : "bg-white/40 border-gray-300 hover:border-gray-400 cursor-pointer"
-                          }`}
-                      >
-                        {/* Status Badge */}
-                        {orderBumpsStatus?.protocolo && (
-                          <div className="absolute top-2 left-2 bg-blue-500 text-white text-xs font-bold px-2 py-1 rounded">
-                            Já comprado
-                          </div>
-                        )}
-
-                        {/* Checkbox - Top Right */}
-                        <div className={`absolute top-2 right-2 w-5 h-5 rounded border-2 flex items-center justify-center flex-shrink-0 ${orderBumpsStatus?.protocolo
-                          ? "bg-blue-500 border-blue-500"
-                          : selectedOrderBumps.protocolo
-                            ? "bg-lime-500 border-lime-500"
-                            : "border-gray-500"
-                          }`}>
-                          {(orderBumpsStatus?.protocolo || selectedOrderBumps.protocolo) && <Check className="w-3 h-3 text-white" />}
+                      </div>}
+                      {paymentMethod === "boleto" && (
+                        <div className={styles.inputGrid}>
+                          <div className={styles.field}><label htmlFor="checkout-cep">CEP</label><Input id="checkout-cep" inputMode="numeric" autoComplete="postal-code" placeholder="00000-000" value={addressData.postalCode} maxLength={9} onChange={(e) => {
+                            let value = e.target.value.replace(/\D/g, "")
+                            if (value.length > 5) value = value.slice(0, 5) + "-" + value.slice(5, 8)
+                            handleAddressChange({ target: { value } } as any, "postalCode")
+                          }} className={styles.input} aria-invalid={getFieldError("postalCode")} /></div>
+                          <div className={styles.field}><label htmlFor="checkout-number">Número da residência</label><Input id="checkout-number" placeholder="Número" value={addressData.addressNumber} onChange={(e) => handleAddressChange(e, "addressNumber")} className={styles.input} aria-invalid={getFieldError("addressNumber")} /></div>
                         </div>
-
-                        {/* Product Image - Small */}
-                        <img
-                          src="/order-bump-protocolo-sos.jpg"
-                          alt="Protocolo SOS FitGoal"
-                          className={`w-20 h-28 object-cover rounded flex-shrink-0 ${orderBumpsStatus?.protocolo ? "grayscale" : ""}`}
-                        />
-
-                        {/* Text Content */}
-                        <div className="flex-1 min-w-0">
-                          <p className="font-semibold text-black text-sm">Protocolo S.O.S FitGoal</p>
-                          <p className="text-xs text-gray-600 line-clamp-2">Protocolo de emergência para caso deslize na dieta</p>
-                          <div className="flex items-center gap-2 mt-2">
-                            <span className="font-bold text-lime-500 text-sm">R$ 14,90</span>
-                            <span className="text-xs text-gray-500 line-through">R$ 39,90</span>
-                          </div>
-                        </div>
-                      </motion.div>
+                      )}
+                    </fieldset>
+                    {error && <div className={`${styles.notice} ${styles.error}`} role="alert"><div className={styles.row}><AlertCircle size={19} aria-hidden="true" /><p>{getErrorMessage()}</p></div><button type="button" onClick={() => setError(null)} className={styles.inlineLink}>Dispensar aviso</button></div>}
+                    <hr className={styles.divider} />
+                    <div className={styles.form}>
+                      <div><h2 className={styles.sectionTitle}>{isComplementosOnly ? "Seus complementos" : "Complementos opcionais"}</h2><p className={styles.muted}>Escolha apenas os que você deseja incluir.</p></div>
+                      {([
+                        { key: "ebook" as const, title: "Protocolo Anti-Plateau", description: "Material de apoio para períodos de estagnação.", image: "/order-bump-protocol-metabolico.jpg" },
+                        { key: "protocolo" as const, title: "Protocolo S.O.S FitGoal", description: "Material de apoio à organização da rotina alimentar.", image: "/order-bump-protocolo-sos.jpg" },
+                      ]).map((addon) => {
+                        const purchased = Boolean(orderBumpsStatus?.[addon.key])
+                        const selected = selectedOrderBumps[addon.key]
+                        return (
+                          <button type="button" key={addon.key} disabled={!canEdit || purchased} className={styles.addon} aria-pressed={selected || purchased}
+                            onClick={() => { if (!purchased) setSelectedOrderBumps(prev => ({ ...prev, [addon.key]: !prev[addon.key] })) }}>
+                            <img src={addon.image} alt="" width={56} height={75} />
+                            <span className={styles.addonText}><span className={styles.detailsTitle}>{addon.title}</span><span className={styles.muted}>{purchased ? "Já comprado" : addon.description}</span><span className={styles.addonPrice}>{money(14.9)}</span></span>
+                            <span className={styles.selection} aria-hidden="true">{(purchased || selected) && <Check size={15} />}</span>
+                          </button>
+                        )
+                      })}
                     </div>
 
-                    {/* Order Bump Summary */}
-                    {(selectedOrderBumps.ebook || selectedOrderBumps.protocolo) && (
-                      <div className="bg-white/50 rounded-lg p-3 space-y-2 border border-amber-200">
-                        {/* Valor do Plano - Hidden if complementos only */}
-                        {!isComplementosOnly && (
-                          <div className="flex justify-between text-sm">
-                            <span className="text-slate-700">Valor do Plano</span>
-                            <span className="text-slate-800 font-semibold">R$ {planPrice}</span>
-                          </div>
-                        )}
-                        <div className="flex justify-between text-sm">
-                          <span className="text-slate-700">Promoções Exclusivas Selecionadas</span>
-                          <span className="text-rose-600 font-semibold">
-                            + R$ {((selectedOrderBumps.ebook ? 14.9 : 0) + (selectedOrderBumps.protocolo ? 14.9 : 0)).toFixed(2).replace(".", ",")}
-                          </span>
-                        </div>
-                        <div className="border-t border-amber-200 pt-2 flex justify-between">
-                          <span className="text-slate-800 font-bold">Valor Total</span>
-                          <span className="text-rose-600 font-bold text-lg">
-                            R$ {totalPrice}
-                          </span>
-                        </div>
+                    {cardRequest && paymentMethod === "card" ? (
+                      <div className={styles.inset}>
+                        <div className={styles.price}><span className={styles.muted}>Valor do pagamento</span><strong>{money(cardRequest.amount)}</strong></div>
+                        <StripeEmbeddedCheckout {...cardRequest} onProcessingChange={setCardProcessing} />
+                        <button type="button" onClick={() => { setCardRequest(null); setError(null) }} disabled={cardProcessing} className={styles.secondary}>Editar dados ou pedido</button>
+                      </div>
+                    ) : (
+                      <div className={styles.form}>
+                        <div className={styles.price}><span className={styles.muted}>Total a pagar</span><strong>{money(totalPrice)}</strong></div>
+                        <button type="button" onClick={handlePayment} disabled={!paymentMethod || processing || (isComplementosOnly && addonsValue === 0)} className={styles.primary}>
+                          {processing ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <Lock size={18} aria-hidden="true" />}
+                          {processing ? "Preparando pagamento..." : paymentMethod === "pix" ? "Gerar Pix" : paymentMethod === "boleto" ? "Gerar boleto" : "Continuar para o cartão"}
+                        </button>
+                        {isComplementosOnly && addonsValue === 0 && <p className={styles.finePrint}>Selecione um complemento para continuar.</p>}
+                        <p className={styles.finePrint}>O acesso será liberado após a confirmação do pagamento.</p>
                       </div>
                     )}
-                  </div>
-                </motion.div>
-              )}
+                  </>
+                )}
+              </>
+            )}
 
-              {/* Secure Payment Container - Menos densidade - WRAPPER MOVED HERE */}
-              <div className="bg-gradient-to-b from-slate-800/40 to-slate-900/40 border border-slate-700/50 rounded-xl p-6 md:p-8 space-y-5">
-
-                {/* PIX Payment Display - Inline */}
-                {paymentMethod === "pix" && pixData && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.3 }}
-                    className="bg-gradient-to-b from-slate-800/40 to-slate-900/40 border border-slate-700/50 rounded-xl p-6 space-y-4"
-                  >
-                    <div className="text-center mb-4">
-                      <p className="text-white font-semibold mb-2">QR Code Pix</p>
-                      {pixData.qrCode ? (
-                        <img
-                          src={pixData.qrCode.startsWith('data:') ? pixData.qrCode : `data:image/png;base64,${pixData.qrCode}`}
-                          alt="QR Code Pix"
-                          className="w-40 h-40 mx-auto"
-                        />
-                      ) : (
-                        <div className="w-40 h-40 mx-auto bg-gray-700 rounded flex items-center justify-center text-sm text-gray-400">
-                          Carregando QR Code...
-                        </div>
-                      )}
+            {paymentMethod === "pix" && pixData && (
+              <section className={styles.form} aria-live="polite">
+                {success ? (
+                  <><div className={styles.row}><CheckCircle2 size={25} aria-hidden="true" /><h2 className={styles.sectionTitle}>Pagamento confirmado</h2></><p className={styles.muted}>Estamos preparando a próxima etapa do acesso.</p></>
+                ) : (
+                  <>
+                    <div><h2 className={styles.sectionTitle}>Pix gerado</h2><p className={styles.muted}>Escaneie pelo aplicativo do seu banco ou use o código abaixo. A confirmação aparecerá aqui automaticamente.</p></div>
+                    <div className={styles.paymentQr}>
+                      {pixData.qrCode ? <img src={pixData.qrCode.startsWith("data:") ? pixData.qrCode : `data:image/png;base64,${pixData.qrCode}`} alt="QR Code para pagamento Pix" /> : <div className={styles.notice}>QR Code indisponível. Use o código Pix abaixo.</div>}
                     </div>
-                    <Button
-                      onClick={() => navigator.clipboard.writeText(pixData.copyPaste)}
-                      className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm"
-                    >
-                      Copiar Código Pix
-                    </Button>
-                  </motion.div>
+                    {pixData.copyPaste && <><div className={styles.inset}><code className={styles.code}>{pixData.copyPaste}</code></div><button type="button" onClick={copyPix} className={styles.primary}><Copy size={17} aria-hidden="true" />{copiedPix ? "Código copiado" : "Copiar código Pix"}</button></>}
+                    {error && <div role="alert" className={`${styles.notice} ${styles.error}`}>{getErrorMessage()}</div>}
+                    <div className={styles.notice}><div className={styles.row}><Clock size={17} aria-hidden="true" /><p>Aguardando a confirmação do pagamento. Evite gerar outra cobrança.</p></div></div>
+                  </>
                 )}
+              </section>
+            )}
 
-                {/* Botão com glow neon verde - APÓS ORDER BUMPS */}
-                <div className="w-full max-w-md mx-auto">
-                  <button
-                    onClick={handlePayment}
-                    disabled={!paymentMethod || processing}
-                    className={[
-                      "w-full relative overflow-hidden rounded-2xl py-5 px-8",
-                      "text-white font-bold text-lg tracking-wide",
-                      "bg-green-500",
-                      "shadow-[0_0_24px_rgba(34,197,94,0.35),0_6px_20px_rgba(0,0,0,0.15)]",
-                      "border border-green-400/40",
-                      "active:translate-y-[2px] active:scale-[0.98]",
-                      "transition-all duration-200",
-                      "disabled:opacity-60 disabled:cursor-not-allowed disabled:shadow-none",
-                      "hover:brightness-110",
-                    ].join(" ")}
-                  >
-                    {/* Linha de brilho no topo */}
-                    <span className="absolute top-0 left-4 right-4 h-[1px] bg-gradient-to-r from-transparent via-green-300/70 to-transparent" />
-
-                    {/* Brilho interno superior */}
-                    <span className="absolute top-0 left-0 right-0 h-1/3 bg-gradient-to-b from-white/15 to-transparent rounded-t-2xl" />
-
-                    <span className="relative flex items-center justify-center gap-3">
-                      {processing ? (
-                        <>
-                          <Loader2 className="w-5 h-5 animate-spin" />
-                          Processando...
-                        </>
-                      ) : (
-                        <>
-                          <Lock className="w-5 h-5" />
-                          Liberar Meu Plano Agora
-                        </>
-                      )}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Microcopy de segurança - Mais específica */}
-                <div className="flex items-center justify-center gap-2 text-xs text-gray-300 px-4">
-                  <Lock className="w-3 h-3 flex-shrink-0" />
-                  <span>Pagamento com criptografia SSL. Seus dados não são armazenados.</span>
-                </div>
-
-                {/* O que acontece depois do pagamento */}
-                {paymentMethod === "card" && (
-                  <div className="bg-lime-500/10 border border-lime-500/30 rounded-lg p-3 flex gap-2 text-xs text-lime-300">
-                    <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                    <span>Acesso liberado imediatamente após a confirmação</span>
-                  </div>
-                )}
-
-                {paymentMethod === "pix" && (
-                  <div className="bg-lime-500/10 border border-lime-500/30 rounded-lg p-3 flex gap-2 text-xs text-lime-300 items-center justify-center">
-                    <Zap className="w-4 h-4 flex-shrink-0" />
-                    <span>Liberação automática em poucos segundos</span>
-                  </div>
-                )}
-
-                {paymentMethod === "boleto" && (
-                  <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-3 flex gap-2 text-xs text-blue-300">
-                    <Clock className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                    <span>Liberação assim que o pagamento for confirmado</span>
-                  </div>
-                )}
-
-                {/* Texto auxiliar */}
-                <p className="text-xs text-gray-400 text-center">
-                  Renovação automática. Cancele a qualquer momento.
-                </p>
-
-              </div>
-
-              {/* Payment Methods and Security Seals */}
-              <div className="space-y-4 border-t border-slate-700 pt-6">
-                {/* Payment Methods - Real Image */}
-                <div>
-                  <p className="text-xs text-gray-400 mb-3 font-semibold">Formas de Pagamento Aceitas</p>
-                  <div className="flex justify-center">
-                    <img
-                      src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/image%20%281%29-jw1JPyvxkfSr48fVwN5Fqg6Is6wcn8.webp"
-                      alt="Formas de Pagamento"
-                      className="h-20 w-auto"
-                    />
-                  </div>
-                </div>
-
-                {/* Security Seals - Real Image */}
-                <div>
-                  <p className="text-xs text-gray-400 mb-3 font-semibold">Segurança Garantida</p>
-                  <div className="flex justify-center">
-                    <img
-                      src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/ChatGPT%20Image%209%20de%20fev.%20de%202026%2C%2007_33_32-1iWUwKOD8rqFexNiRWJyPAV93cR1ox.webp"
-                      alt="Selos de Segurança"
-                      className="h-20 w-auto"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Support */}
-              <div className="text-center">
-                <p className="text-xs text-gray-400">
-                  Precisa de ajuda?{" "}
-                  <a href="mailto:suportet@fitgoal.com.br" className="text-lime-400 hover:text-lime-300 font-semibold">
-                    suporte@fitgoal.com.br
-                  </a>
-                </p>
-              </div>
-            </div>
-          </motion.div>
+            <footer className={styles.footer}>
+              <hr className={styles.divider} />
+              <div className={styles.footerLine}><Lock size={14} aria-hidden="true" /> Conexão protegida por SSL</div>
+              {!isComplementosOnly && <p className="text-center">Consulte as condições da assinatura e do cancelamento antes de concluir.</p>}
+              <p className="text-center"><Link href="/termos-condicoes">Termos de Serviço</Link> · <Link href="/politica-privacidade">Privacidade</Link> · <Link href="/politica-reembolso">Reembolso</Link></p>
+              <p className="text-center">Precisa de ajuda? <a href="mailto:suporte@fitgoal.com.br">suporte@fitgoal.com.br</a></p>
+            </footer>
+          </section>
         </div>
       </div>
-    </div>
+    </main>
   )
 }

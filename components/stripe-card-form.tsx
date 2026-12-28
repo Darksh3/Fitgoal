@@ -23,7 +23,7 @@ const ELEMENT_OPTIONS = {
                   color: "#ffffff",
                   fontFamily: "Arial, sans-serif",
                   "::placeholder": {
-                            color: "#6b7280",
+                            color: "#a9b5c6",
                   },
           },
           invalid: {
@@ -40,6 +40,7 @@ interface StripeCardFormInnerProps {
     isLoading: boolean
     setIsLoading: (v: boolean) => void
     amount: number
+    onProcessingChange?: (processing: boolean) => void
 }
 
 function StripeCardFormInner({
@@ -99,7 +100,7 @@ function StripeCardFormInner({
                       <label className="block text-sm font-medium text-gray-300 mb-1">
                                 Número do Cartão
                       </label>
-                      <div className="bg-gray-800 border border-gray-600 rounded-lg px-4 py-3 focus-within:border-lime-400 transition-colors">
+                      <div className="bg-[#101722] border border-[#2C3748] rounded-[10px] px-4 py-3 min-h-[49px] focus-within:border-[#B5F23D] transition-colors">
                                 <CardNumberElement options={ELEMENT_OPTIONS} />
                       </div>
               </div>
@@ -110,7 +111,7 @@ function StripeCardFormInner({
                                 <label className="block text-sm font-medium text-gray-300 mb-1">
                                             Validade
                                 </label>
-                                <div className="bg-gray-800 border border-gray-600 rounded-lg px-4 py-3 focus-within:border-lime-400 transition-colors">
+                                <div className="bg-[#101722] border border-[#2C3748] rounded-[10px] px-4 py-3 min-h-[49px] focus-within:border-[#B5F23D] transition-colors">
                                             <CardExpiryElement options={ELEMENT_OPTIONS} />
                                 </div>
                       </div>
@@ -118,7 +119,7 @@ function StripeCardFormInner({
                                 <label className="block text-sm font-medium text-gray-300 mb-1">
                                             CVV
                                 </label>
-                                <div className="bg-gray-800 border border-gray-600 rounded-lg px-4 py-3 focus-within:border-lime-400 transition-colors">
+                                <div className="bg-[#101722] border border-[#2C3748] rounded-[10px] px-4 py-3 min-h-[49px] focus-within:border-[#B5F23D] transition-colors">
                                             <CardCvcElement options={ELEMENT_OPTIONS} />
                                 </div>
                       </div>
@@ -126,7 +127,7 @@ function StripeCardFormInner({
         
           {/* Mensagem de erro */}
           {errorMsg && (
-                  <div className="flex items-center gap-2 text-red-400 text-sm bg-red-900/20 border border-red-800 rounded-lg p-3">
+                  <div role="alert" className="flex items-center gap-2 text-red-300 text-sm bg-red-900/20 border border-red-800 rounded-lg p-3">
                             <AlertCircle className="w-4 h-4 shrink-0" />
                             <span>{errorMsg}</span>
                   </div>
@@ -135,13 +136,13 @@ function StripeCardFormInner({
           {/* Selo de segurança */}
               <div className="flex items-center gap-2 text-gray-400 text-xs">
                       <Lock className="w-3 h-3" />
-                      <span>Pagamento processado com segurança pelo Stripe. Seus dados não são armazenados.</span>
+                      <span>Dados do cartão processados pelo Stripe.</span>
               </div>
         
               <Button
                         type="submit"
                         disabled={isLoading || !stripe}
-                        className="w-full bg-lime-400 hover:bg-lime-500 text-black font-bold py-4 text-lg rounded-xl"
+                        className="w-full bg-[#B5F23D] hover:bg-[#C5F668] text-black font-bold min-h-[51px] py-4 text-base rounded-xl"
                       >
                 {isLoading ? (
                                   <>
@@ -165,6 +166,7 @@ interface StripeCardFormProps {
     onSuccess: (paymentIntentId: string) => void
     onError: (message: string) => void
     amount: number
+    onProcessingChange?: (processing: boolean) => void
 }
 
 export function StripeCardForm({
@@ -173,6 +175,7 @@ export function StripeCardForm({
     onSuccess,
     onError,
     amount,
+    onProcessingChange,
 }: StripeCardFormProps) {
     const [isLoading, setIsLoading] = useState(false)
       
@@ -184,8 +187,8 @@ export function StripeCardForm({
                                 appearance: {
                                             theme: "night",
                                             variables: {
-                                                          colorPrimary: "#a3e635",
-                                                          colorBackground: "#1f2937",
+                                                          colorPrimary: "#b5f23d",
+                                                          colorBackground: "#101722",
                                                           colorText: "#ffffff",
                                                           borderRadius: "8px",
                                             },
@@ -198,9 +201,10 @@ export function StripeCardForm({
                               onSuccess={onSuccess}
                               onError={onError}
                               isLoading={isLoading}
-                              setIsLoading={setIsLoading}
+                              setIsLoading={(value) => { setIsLoading(value); onProcessingChange?.(value) }}
                               amount={amount}
                     />
               </Elements>
         )
 }
+

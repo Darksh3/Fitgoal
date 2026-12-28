@@ -46,6 +46,7 @@ interface StripeEmbeddedCheckoutProps {
   orderBumps?: { ebook?: boolean; protocolo?: boolean }
   onSuccess?: (paymentIntentId: string) => void
   description?: string
+  onProcessingChange?: (processing: boolean) => void
 }
 
 export function StripeEmbeddedCheckout({
@@ -57,6 +58,7 @@ export function StripeEmbeddedCheckout({
   orderBumps,
   onSuccess,
   description,
+  onProcessingChange,
 }: StripeEmbeddedCheckoutProps) {
   const router = useRouter()
   const [clientSecret, setClientSecret] = useState<string | null>(null)
@@ -70,6 +72,7 @@ export function StripeEmbeddedCheckout({
   async function initializePayment() {
     setDidInitialize(true)
     setIsCreating(true)
+    onProcessingChange?.(true)
     setError(null)
 
     try {
@@ -100,12 +103,14 @@ export function StripeEmbeddedCheckout({
       setError("Erro de conexão. Tente novamente.")
     } finally {
       setIsCreating(false)
+      onProcessingChange?.(false)
     }
   }
 
   // Passo 2: Pagamento confirmado pelo Stripe
   function handlePaymentSuccess(intentId: string) {
     setPaymentSuccess(true)
+    onProcessingChange?.(true)
     if (onSuccess) {
       onSuccess(intentId)
     } else {
@@ -127,13 +132,13 @@ export function StripeEmbeddedCheckout({
   if (paymentSuccess) {
     return (
       <div className="text-center py-8">
-        <div className="w-16 h-16 bg-lime-400 rounded-full flex items-center justify-center mx-auto mb-4">
+        <div className="w-16 h-16 bg-[#B5F23D] rounded-full flex items-center justify-center mx-auto mb-4">
           <svg className="w-8 h-8 text-black" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
           </svg>
         </div>
-        <h3 className="text-xl font-bold text-white mb-2">Pagamento Confirmado!</h3>
-        <p className="text-gray-400">Redirecionando...</p>
+        <h3 className="text-xl font-bold text-white mb-2">Pagamento confirmado</h3>
+        <p className="text-gray-400">Aguarde a verificação do acesso.</p>
       </div>
     )
   }
@@ -148,7 +153,7 @@ export function StripeEmbeddedCheckout({
         </div>
 
         {error && (
-          <div className="bg-red-900/20 border border-red-800 text-red-400 rounded-lg p-3 text-sm">
+          <div role="alert" className="bg-red-900/20 border border-red-800 text-red-300 rounded-lg p-3 text-sm">
             {error}
           </div>
         )}
@@ -159,6 +164,7 @@ export function StripeEmbeddedCheckout({
           amount={amount}
           onSuccess={handlePaymentSuccess}
           onError={handlePaymentError}
+          onProcessingChange={onProcessingChange}
         />
       </div>
     )
@@ -167,7 +173,7 @@ export function StripeEmbeddedCheckout({
   // Estado inicial: carregando o formulário
   return (
     <div className="space-y-4">
-      <div className="bg-gray-800/50 border border-gray-700 rounded-xl p-4">
+      <div className="bg-[#101722] border border-[#2C3748] rounded-xl p-4">
         <div className="flex items-center gap-3 mb-3">
           <CreditCard className="w-5 h-5 text-lime-400" />
           <span className="text-white font-medium">Cartão de Crédito</span>
@@ -179,13 +185,13 @@ export function StripeEmbeddedCheckout({
 
       {error && (
         <div className="space-y-3">
-          <div className="bg-red-900/20 border border-red-800 text-red-400 rounded-lg p-3 text-sm">
+          <div role="alert" className="bg-red-900/20 border border-red-800 text-red-300 rounded-lg p-3 text-sm">
             {error}
           </div>
           <Button
             onClick={initializePayment}
             disabled={isCreating}
-            className="w-full bg-lime-400 hover:bg-lime-500 text-black font-bold py-4 text-lg rounded-xl"
+            className="w-full bg-[#B5F23D] hover:bg-[#C5F668] text-black font-bold py-4 text-lg rounded-xl"
           >
             {isCreating ? (
               <>
@@ -200,7 +206,7 @@ export function StripeEmbeddedCheckout({
       )}
 
       {!error && (
-        <div className="w-full bg-slate-900 border border-slate-700 rounded-xl p-6 text-center text-sm text-slate-400">
+        <div className="w-full bg-[#101722] border border-[#2C3748] rounded-xl p-6 text-center text-sm text-slate-400">
           {isCreating ? (
             <div className="flex items-center justify-center gap-2">
               <Loader2 className="w-5 h-5 animate-spin" />
@@ -214,3 +220,4 @@ export function StripeEmbeddedCheckout({
     </div>
   )
 }
+

@@ -2,196 +2,175 @@
 
 import { useEffect, useState } from "react"
 import { useSearchParams } from "next/navigation"
-import { CheckCircle, XCircle } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { CheckCircle2, AlertCircle, Clock, Loader2, Mail, ArrowRight, Lock } from "lucide-react"
+import Link from "next/link"
+import Image from "next/image"
+import { doc, onSnapshot } from "firebase/firestore"
+import { onAuthStateChanged } from "firebase/auth"
+import { auth, db } from "@/lib/firebaseClient"
 import { trackPurchase } from "@/lib/pixels"
+import styles from "../premium-activation.module.css"
+
+import { getStripeReturnStatus, getPostCheckoutStatus, getConfirmedPurchaseValue, type CheckoutStatus } from "@/lib/activation-presentation"
 
 export default function SuccessPage() {
   const searchParams = useSearchParams()
   const sessionId = searchParams.get("session_id")
-  const subscriptionId = searchParams.get("subscription_id")
   const embedded = searchParams.get("embedded")
-  const [status, setStatus] = useState<"loading" | "success" | "error">("loading")
+  const paymentId = searchParams.get("paymentId")
+  const userId = searchParams.get("userId")
+  const intentId = searchParams.get("payment_intent")
+  const [status, setStatus] = useState<CheckoutStatus>("loading")
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  const firePurchasePixels = (value: number, planName: string, eventId?: string, userId?: string) => {
-    trackPurchase({
-      value,
-      currency: "BRL",
-      content_name: planName,
-      content_ids: ["fitgoal_plano"],
-      content_type: "product",
-      num_items: 1,
-      eventId,
-      userId,
-    })
-  }
-
   useEffect(() => {
-    const handlePostCheckout = async () => {
-      if (embedded === "true") {
-        console.log("[v0] Embedded checkout success - calling handle-post-checkout to send email")
-        const paymentId = searchParams.get("paymentId")
-        const userId = searchParams.get("userId")
-        console.log("[v0] URL params - paymentId:", paymentId, "userId:", userId)
+    let disposed = false
+    let stopPaymentListener: (() => void) | undefined
+    setStatus("loading")
+    setErrorMessage(null)
 
-        if (!paymentId || !userId) {
-          console.warn("[v0] Missing paymentId or userId for embedded checkout", { paymentId, userId })
-          setStatus("success")
-          firePurchasePixels(59.90, "Plano FitGoal")
-          return
-        }
-
-        try {
-          console.log("[v0] Calling API /api/handle-post-checkout with paymentId:", paymentId, "userId:", userId)
-          const response = await fetch("/api/handle-post-checkout", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ paymentId, userId }),
-          })
-
-          if (response.ok) {
-            const data = await response.json()
-            console.log("[v0] Embedded checkout - handle-post-checkout success:", data)
-            setStatus("success")
-            firePurchasePixels(
-              data.planPrice || 59.90,
-              data.planName || "Plano FitGoal",
-              `purchase_${data.userUid}`,
-              data.userUid,
-            )
-          } else {
-            const errorData = await response.json()
-            console.error("[v0] Embedded checkout - handle-post-checkout error:", response.status, errorData)
-            setStatus("success")
-            firePurchasePixels(59.90, "Plano FitGoal", `purchase_${userId}`, userId)
-          }
-        } catch (error: any) {
-          console.error("[v0] Embedded checkout - Error calling handle-post-checkout:", error)
-          setStatus("success")
-          firePurchasePixels(59.90, "Plano FitGoal")
-        }
+    // The signed Stripe webhook owns post-payment activation. The return URL
+    // alone does not prove payment or access. Observe only a payment the
+    // current account is authorized to read (also enforced by Firestore rules).
+    if (intentId && !embedded && !sessionId) {
+      if (!auth || !db) {
+        setStatus("pending")
         return
       }
+      const firestore = db
+      const stopAuth = onAuthStateChanged(auth, (currentUser) => {
+        stopPaymentListener?.()
+        if (disposed) return
+        setStatus("pending")
+        if (!currentUser) return
+        const uid = currentUser.uid
+        stopPaymentListener = onSnapshot(doc(firestore, "payments", intentId), (snapshot) => {
+          if (disposed || auth?.currentUser?.uid !== uid) return
+          const actualStatus = getStripeReturnStatus(snapshot.data(), uid)
+          if (actualStatus === "error") setErrorMessage("O pagamento não foi confirmado. Verifique os dados da cobrança antes de tentar novamente.")
+          else setErrorMessage(null)
+          setStatus(actualStatus)
+        }, () => { if (!disposed && auth?.currentUser?.uid === uid) setStatus("pending") })
+      })
+      return () => {
+        disposed = true
+        stopAuth()
+        stopPaymentListener?.()
+      }
+    }
 
-      if (!sessionId) {
-        setStatus("error")
-        setErrorMessage("ID da sessão não encontrado na URL.")
+    const handlePostCheckout = async () => {
+      const payload = embedded === "true"
+        ? paymentId && userId ? { paymentId, userId } : null
+        : sessionId ? { sessionId } : null
+
+      if (!payload) {
+        if (!disposed) {
+          setErrorMessage("Não foi possível localizar a confirmação desta compra.")
+          setStatus("pending")
+        }
         return
       }
 
       try {
-        console.log("[v0] Calling API /api/handle-post-checkout with sessionId:", sessionId)
+        // Keep the existing post-checkout integration for paid session/Pix
+        // returns, but never announce activation or send purchase analytics
+        // when the server has not confirmed success.
         const response = await fetch("/api/handle-post-checkout", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sessionId }),
+          body: JSON.stringify(payload),
         })
-
-        if (response.ok) {
-          const data = await response.json()
-          console.log("[v0] API handle-post-checkout success:", data)
-          setStatus("success")
-          firePurchasePixels(
-            data.planPrice || 59.90,
-            data.planName || "Plano FitGoal",
-            `purchase_${data.userUid}`,
-            data.userUid,
-          )
+        const data = await response.json().catch(() => null)
+        if (disposed) return
+        const actualStatus = getPostCheckoutStatus(response.ok, data, embedded === "true")
+        setStatus(actualStatus)
+        if (actualStatus === "success") {
+          const purchaseValue = getConfirmedPurchaseValue(data.planPrice)
+          if (purchaseValue !== null && data.userUid) {
+            trackPurchase({
+              value: purchaseValue,
+              currency: "BRL",
+              content_name: data.planName || "Plano FitGoal",
+              content_ids: ["fitgoal_plano"],
+              content_type: "product",
+              num_items: 1,
+              eventId: `purchase_${data.userUid}`,
+              userId: data.userUid,
+            })
+          }
         } else {
-          const errorData = await response.json()
-          console.error("[v0] API handle-post-checkout error:", response.status, errorData)
-          setStatus("error")
-          setErrorMessage(errorData.error || "Erro desconhecido ao processar o checkout.")
+          setErrorMessage("Ainda não conseguimos confirmar a liberação da conta.")
         }
-      } catch (error: any) {
-        console.error("[v0] Error calling API handle-post-checkout:", error)
-        setStatus("error")
-        setErrorMessage("Erro de rede ou servidor ao finalizar sua assinatura.")
+      } catch {
+        if (!disposed) {
+          setErrorMessage("A comunicação com o servidor foi interrompida.")
+          setStatus("pending")
+        }
       }
     }
 
-    handlePostCheckout()
-  }, [sessionId, embedded, searchParams])
+    void handlePostCheckout()
+    return () => { disposed = true }
+  }, [sessionId, embedded, paymentId, userId, intentId])
 
   return (
-    <div
-      className="flex flex-col items-center justify-center min-h-[calc(100vh-64px)] p-4"
-      style={{ background: "radial-gradient(at center, #0f1419 0%, #0a0f1a 70%)" }}
-    >
-      <div className="rounded-2xl border border-white/10 bg-white/5 backdrop-blur-sm p-8 shadow-[0_10px_30px_rgba(0,0,0,0.35)] text-center max-w-md w-full">
-        {status === "loading" && (
-          <>
-            <div className="animate-spin rounded-full h-16 w-16 border-t-4 border-b-4 border-white mx-auto mb-6" />
-            <h2 className="text-2xl font-bold text-white mb-2">Processando Pagamento...</h2>
-            <p className="text-white/70">Por favor, aguarde enquanto finalizamos sua assinatura.</p>
-          </>
-        )}
+    <main className={styles.shell}>
+      <div className={styles.frame}>
+        <header className={styles.header}>
+          <div className={styles.logo}><Image src="/fitgoal-logo.webp" width={126} height={48} alt="FitGoal" priority /></div>
+          <span className={styles.headerInfo}><Lock size={15} aria-hidden="true" /><span>Área segura</span></span>
+        </header>
 
-        {status === "success" && (
-          <>
-            <CheckCircle className="text-lime-400 w-16 h-16 mx-auto mb-6" />
-            <h2 className="text-2xl font-bold text-white mb-4">Pagamento Confirmado!</h2>
-            <div className="space-y-4 text-left mb-6">
-              <div className="bg-white/5 border border-white/10 p-4 rounded-lg">
-                <p className="text-white/90">
-                  <span className="font-semibold">Em instantes</span>, você receberá um e-mail com acesso à sua conta.
-                </p>
-              </div>
-              <div className="space-y-3">
-                <div className="flex items-start gap-3">
-                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-lime-500 flex items-center justify-center text-white text-sm font-bold mt-0.5">
-                    1
-                  </div>
-                  <div>
-                    <p className="font-semibold text-white">Verifique seu e-mail</p>
-                    <p className="text-sm text-white/60">Procure pela mensagem de boas-vindas do FitGoal</p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-3">
-                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-lime-500 flex items-center justify-center text-white text-sm font-bold mt-0.5">
-                    2
-                  </div>
-                  <div>
-                    <p className="font-semibold text-white">Defina sua senha</p>
-                    <p className="text-sm text-white/60">Crie uma senha segura para acessar sua conta</p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-3">
-                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-lime-500 flex items-center justify-center text-white text-sm font-bold mt-0.5">
-                    3
-                  </div>
-                  <div>
-                    <p className="font-semibold text-white">Bem-vindo(a) ao FitGoal!</p>
-                    <p className="text-sm text-white/60">Comece sua jornada de transformação corporal</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div className="bg-white/5 border border-white/10 p-4 rounded-lg mb-6">
-              <p className="text-sm text-white/70">
-                Não recebeu o e-mail? Verifique sua pasta de spam ou entre em contato com nosso suporte.
-              </p>
-            </div>
-          </>
-        )}
+        <section className={styles.centerPanel} aria-live="polite">
+          {status === "loading" && (
+            <>
+              <div className={styles.iconTile}><Loader2 size={32} className="animate-spin" aria-hidden="true" /></div>
+              <h1 className={styles.title}>Verificando pagamento</h1>
+              <p className={styles.subtitle}>Aguarde enquanto verificamos as informações do seu pedido.</p>
+            </>
+          )}
 
-        {status === "error" && (
-          <>
-            <XCircle className="text-red-500 w-16 h-16 mx-auto mb-6" />
-            <h2 className="text-2xl font-bold text-white mb-2">Erro no Processamento!</h2>
-            <p className="text-white/70 mb-6">
-              Ocorreu um erro ao finalizar sua assinatura: {errorMessage}
-            </p>
-            <Button
-              onClick={() => window.location.reload()}
-              className="w-full bg-white text-black hover:bg-white/90"
-            >
-              Tentar Novamente
-            </Button>
-          </>
-        )}
+          {status === "success" && (
+            <>
+              <div className={styles.iconTile}><CheckCircle2 size={34} aria-hidden="true" /></div>
+              <div><h1 className={styles.title}>Bem-vindo ao FitGoal!</h1><p className={styles.subtitle}>O processamento da sua conta foi concluído.</p></div>
+              <div className={styles.inset}>
+                <div className={styles.row}><CheckCircle2 size={20} aria-hidden="true" /><div><p className={styles.detailsTitle}>Conta processada</p><p className={styles.muted}>Confira a assinatura e a disponibilidade dos planos ao acessar o painel.</p></div></div>
+                <hr className={styles.divider} />
+                <div className={styles.row}><Mail size={20} aria-hidden="true" /><div><p className={styles.detailsTitle}>Acesso por e-mail</p><p className={styles.muted}>Procure a mensagem de boas-vindas, inclusive na pasta de spam, para definir sua senha se necessário.</p></div></div>
+              </div>
+              <Link href="/auth" className={styles.primary}>Acessar meu FitGoal <ArrowRight size={17} aria-hidden="true" /></Link>
+            </>
+          )}
+
+          {(status === "pending" || status === "paymentConfirmed") && (
+            <>
+              <div className={styles.iconTile}>{status === "paymentConfirmed" ? <CheckCircle2 size={34} aria-hidden="true" /> : <Clock size={34} aria-hidden="true" />}</div>
+              <h1 className={styles.title}>{status === "paymentConfirmed" ? "Pagamento confirmado" : "Aguardando confirmação"}</h1>
+              <div className={styles.notice}>
+                <p>{status === "paymentConfirmed" ? "O pagamento foi confirmado pelo provedor. A conta e os planos têm etapas próprias de liberação; confira o painel e seu e-mail." : errorMessage || "A confirmação do pagamento e a liberação da conta ainda estão sendo verificadas."}</p>
+                <p>Se você já pagou, não faça outra compra.</p>
+              </div>
+              <Link href="/auth" className={styles.primary}>Acessar minha conta <ArrowRight size={17} aria-hidden="true" /></Link>
+              <button type="button" onClick={() => window.location.reload()} className={styles.secondary}>Verificar novamente</button>
+            </>
+          )}
+
+          {status === "error" && (
+            <>
+              <div className={styles.iconTile}><AlertCircle size={34} aria-hidden="true" /></div>
+              <h1 className={styles.title}>Não concluímos a confirmação</h1>
+              <div className={`${styles.notice} ${styles.warning}`} role="alert">{errorMessage} Se você já pagou, não repita a compra.</div>
+              <button type="button" onClick={() => window.location.reload()} className={styles.primary}>Verificar novamente</button>
+              <Link href="/auth" className={styles.secondary}>Acessar minha conta</Link>
+            </>
+          )}
+
+          <hr className={styles.divider} />
+          <p className={styles.finePrint}>Precisa de ajuda? <a href="mailto:suporte@fitgoal.com.br">Fale com o suporte.</a></p>
+        </section>
       </div>
-    </div>
+    </main>
   )
 }

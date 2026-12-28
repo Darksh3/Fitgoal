@@ -6,6 +6,7 @@ import { Users, CheckCircle, TrendingDown, Clock, BarChart2, Target, ChevronDown
 
 interface StepData {
     step: number
+    label?: string
     reached: number
     dropped: number
     dropRate: number
@@ -20,6 +21,8 @@ interface AnalyticsData {
           completionRate: number
           avgDropRate: number
           daysAgo: number
+          activeSessions?: number
+          flowVersion?: string
     }
     steps: StepData[]
     timestamp: string
@@ -70,31 +73,35 @@ export default function QuizAnalyticsPage() {
     const [loading, setLoading] = useState(true)
     const [loadingResponses, setLoadingResponses] = useState(true)
     const [daysAgo, setDaysAgo] = useState(30)
+    const [flow, setFlow] = useState<"premium-v1" | "legacy">("premium-v1")
     const [activeTab, setActiveTab] = useState<"funil" | "respostas">("funil")
     const [expandedSteps, setExpandedSteps] = useState<Set<number>>(new Set([1, 2, 3]))
 
   useEffect(() => {
+        let cancelled = false
         async function fetchData() {
                 setLoading(true)
                 setLoadingResponses(true)
                 try {
                           const [res, resResponses] = await Promise.all([
-                                      fetch(`/api/admin/quiz-analytics?daysAgo=${daysAgo}`),
-                                      fetch(`/api/admin/quiz-responses?daysAgo=${daysAgo}`),
+                                      fetch(`/api/admin/quiz-analytics?daysAgo=${daysAgo}&flow=${flow}`),
+                                      fetch(`/api/admin/quiz-responses?daysAgo=${daysAgo}&flow=${flow}`),
                                     ])
                           const json = await res.json()
                           const jsonResponses = await resResponses.json()
-                          setData(json)
-                          setResponsesData(jsonResponses)
+                          if (!cancelled) {
+                            setData(res.ok ? json : null)
+                            setResponsesData(resResponses.ok ? jsonResponses : null)
+                          }
                 } catch (err) {
                           console.error("Erro ao buscar quiz analytics:", err)
                 } finally {
-                          setLoading(false)
-                          setLoadingResponses(false)
+                          if (!cancelled) { setLoading(false); setLoadingResponses(false) }
                 }
         }
         fetchData()
-  }, [daysAgo])
+        return () => { cancelled = true }
+  }, [daysAgo, flow])
 
   const maxReached = data?.steps?.[0]?.reached ?? 1
 
@@ -131,6 +138,14 @@ export default function QuizAnalyticsPage() {
                       </div>
               </div>
         
+          <div className="flex flex-wrap items-center gap-3">
+            <label htmlFor="quiz-flow" className="text-sm text-slate-300">Versão do quiz</label>
+            <select id="quiz-flow" value={flow} onChange={e=>setFlow(e.target.value as "premium-v1"|"legacy")} className="rounded-lg border border-slate-600 bg-slate-900 p-2 text-white">
+              <option value="premium-v1">Premium — nova jornada</option>
+              <option value="legacy">Anterior — histórico</option>
+            </select>
+            <p className="text-xs text-slate-400">{flow === "premium-v1" ? "Somente telas realmente visitadas. Conclusão após o envio confirmado; abandono após 30 min sem atividade." : "Histórico separado: a versão anterior registrava a chegada à última etapa como conclusão. Não compare diretamente as taxas."}</p>
+          </div>
           {/* Tab switcher */}
               <div className="flex gap-1 bg-slate-800 rounded-lg p-1 w-fit">
                       <button
@@ -184,7 +199,7 @@ export default function QuizAnalyticsPage() {
                                                                                 </CardHeader>
                                                                                 <CardContent>
                                                                                                     <div className="text-2xl font-bold text-white">{data.summary.totalCompleted}</div>
-                                                                                                    <p className="text-xs text-slate-500 mt-1">sessoes finalizadas</p>
+                                                                                                    <p className="text-xs text-slate-500 mt-1">sessões finalizadas</p>
                                                                                 </CardContent>
                                                               </Card>
                                                               <Card className="bg-slate-800 border-slate-700">
@@ -194,7 +209,7 @@ export default function QuizAnalyticsPage() {
                                                                                 </CardHeader>
                                                                                 <CardContent>
                                                                                                     <div className="text-2xl font-bold text-white">{data.summary.completionRate}%</div>
-                                                                                                    <p className="text-xs text-slate-500 mt-1">do total de sessoes</p>
+                                                                                                    <p className="text-xs text-slate-500 mt-1">do total de sessões · {data.summary.activeSessions ?? 0} em andamento</p>
                                                                                 </CardContent>
                                                               </Card>
                                                               <Card className="bg-slate-800 border-slate-700">
@@ -227,7 +242,7 @@ export default function QuizAnalyticsPage() {
                                                                                                                                                               className={`rounded-lg p-3 ${isAboveAvg ? "border border-orange-500 bg-slate-900" : "bg-slate-900"}`}
                                                                                                                                                             >
                                                                                                                                                             <div className="flex items-center gap-3">
-                                                                                                                                                                                        <span className="text-slate-400 text-xs w-14 shrink-0">Passo {step.step}</span>
+                                                                                                                                                                                        <span className="text-slate-400 text-xs w-24 sm:w-40 shrink-0">{step.label || `Passo ${step.step}`}</span>
                                                                                                                                                                                         <div className="flex-1 h-5 bg-slate-700 rounded overflow-hidden">
                                                                                                                                                                                                                       <div
                                                                                                                                                                                                                                                         className="h-full bg-gradient-to-r from-lime-500 to-lime-400 rounded transition-all"
@@ -279,7 +294,7 @@ export default function QuizAnalyticsPage() {
                                                               <CardContent>
                                                                 {Object.values(responsesData.avatarSummary).every((v) => v === null) ? (
                                                       <div className="text-slate-500 text-center py-8">
-                                                                            Nenhuma resposta registrada ainda. As respostas aparecerão aqui conforme os usuarios completam o quiz.
+                                                                            {flow === "legacy" ? "As respostas históricas tinham associação inconsistente entre campos e etapas; o perfil agregado está disponível na nova jornada." : "Nenhuma resposta agregada ainda. O perfil aparecerá assim que os usuários concluírem o quiz."}
                                                       </div>
                                                     ) : (
                                                       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
