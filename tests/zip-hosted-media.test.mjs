@@ -7,6 +7,7 @@ import { registerHooks } from "node:module"
 registerHooks({ resolve(specifier, context, nextResolve) { return nextResolve(specifier === "./exercise-demo-variants" ? specifier + ".ts" : specifier, context) } })
 const { findHostedZipExercise,hostedZipCatalog,hostedZipPaths } = await import("../lib/zip-hosted-catalog.ts")
 import { hasHostedZipMedia,readHostedZipMedia } from "../lib/zip-hosted-media.ts"
+import { isZipMediaEnabled } from "../lib/zip-media-release.ts"
 const root = fileURLToPath(new URL("..",import.meta.url))
 test("catalog matches exact ZIP names and aliases; no cross-catalog IDs or ambiguous guesses",()=>{
   assert.equal(hostedZipCatalog.length,116)
@@ -28,13 +29,18 @@ test("catalog matches exact ZIP names and aliases; no cross-catalog IDs or ambig
   assert.equal(hasHostedZipMedia("../pack-000"),false)
   assert.match(hostedZipPaths("0585").video,/^\/api\/zip-exercise-media\?id=0585&kind=video$/)
 })
-test("ZIP preview route requires auth, preview environment and explicit enable flag; no client picker or Vital calls",()=>{
+test("ZIP route requires auth and an environment-specific enable flag; no client picker or Vital calls",()=>{
   const source=(p)=>readFileSync(new URL("../"+p,import.meta.url),"utf8")
   const route=source("app/api/zip-exercise-media/route.ts")
   const component=source("components/exercise-video.tsx")
   const page=source("app/dashboard/treino/page.tsx")
-  assert.match(route,/VERCEL_ENV !== "preview"/)
-  assert.match(route,/NEXT_PUBLIC_FITGOAL_ZIP_PREVIEW !== "true"/)
+  assert.match(route,/isZipMediaEnabled\(process.env.VERCEL_ENV, process.env.NEXT_PUBLIC_FITGOAL_ZIP_PREVIEW, process.env.NEXT_PUBLIC_FITGOAL_ZIP_ENABLED\)/)
+  assert.match(component,/NEXT_PUBLIC_FITGOAL_ZIP_ENABLED === "true"/)
+  assert.equal(isZipMediaEnabled("production", "true", undefined), false)
+  assert.equal(isZipMediaEnabled("production", undefined, "true"), true)
+  assert.equal(isZipMediaEnabled("preview", "true", undefined), true)
+  assert.equal(isZipMediaEnabled("preview", undefined, "true"), false)
+  assert.equal(isZipMediaEnabled(undefined, "true", "true"), false)
   assert.match(route,/await requireUser\(req\)/)
   assert.match(route,/private, no-store/)
   assert.match(source("next.config.mjs"),/\.\/private\/zip-media\/\*\.enc/)

@@ -94,7 +94,7 @@ export default function ExerciseVideo({ name, description }: { name: string; des
   const [posterFailed, setPosterFailed] = useState(false)
   const variant = resolveDemoVariant(name, description)
   const media = variant === null ? undefined : findExerciseMedia(variant?.label ?? name)
-  const zip = process.env.NEXT_PUBLIC_FITGOAL_ZIP_PREVIEW === "true" ? findHostedZipExercise(name, description) : undefined
+  const zip = (process.env.NEXT_PUBLIC_FITGOAL_ZIP_PREVIEW === "true" || process.env.NEXT_PUBLIC_FITGOAL_ZIP_ENABLED === "true") ? findHostedZipExercise(name, description) : undefined
   const paths = zip ? hostedZipPaths(zip.id) : media ? exerciseMediaPaths(media.id) : undefined
   const { src: poster } = useMediaObjectUrl(paths?.poster)
   if (!paths) return null
