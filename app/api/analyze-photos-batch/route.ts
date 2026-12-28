@@ -7,6 +7,17 @@ import { extractWorkoutFeedback, workoutFeedbackPrompt, type StructuredWorkoutFe
 import { allowedFoodsForDiet } from "@/lib/verified-food-catalog"
 import { ACTIONABLE_FEEDBACK_GUIDANCE, buildDietFeedbackAudit, buildWorkoutFeedbackAudit, selectDietForAudit, nutritionStrategyPrompt, parseNutritionStrategy, validateRecompositionMacroTarget, needsPhaseReview, activeReviewedPhase, type NutritionStrategy } from "@/lib/plan-feedback-audit"
 
+function describePhotoAngle(photoType: unknown): string {
+  switch (photoType) {
+    case "front": return "Frente"
+    case "back": return "Costas"
+    case "side-left": return "Lado esquerdo"
+    case "side-right": return "Lado direito"
+    case "side": return "Lateral (registro antigo; lado não identificado)"
+    default: return "Ângulo não informado"
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     console.log("[v0] API: Starting batch photo analysis")
@@ -145,6 +156,7 @@ export async function POST(request: NextRequest) {
 
         const currentPhotoTypes = new Set(
           photos.map((photo: any) => photo.photoType)
+            .filter((type: unknown) => type === "front" || type === "back" || type === "side-left" || type === "side-right")
         )
 
         const comparablePhotos = Array.isArray(prevData.photos)
@@ -263,7 +275,8 @@ ETAPA 1 - PERSONALIZAÇÃO INDIVIDUAL
 ETAPA 2 - ANÁLISE VISUAL
 
 - Avalie as características efetivamente observáveis
-  nas fotografias recebidas.
+  nas fotografias recebidas. Uma a quatro fotos atuais são suficientes para iniciar a avaliação;
+  indique as limitações dos ângulos faltantes, sem presumir características não visíveis.
 - Descreva proporções e diferenças visíveis com
   linguagem técnica, objetiva e respeitosa.
 - Analise as regiões visíveis (ombros, braços, peitoral, costas, tronco,
@@ -344,7 +357,8 @@ ${daysSincePrevious} dias.
 As fotografias anteriores serão enviadas primeiro.
 As fotografias atuais serão enviadas depois.
 
-Compare somente fotografias de ângulos correspondentes.
+Compare somente fotografias com o mesmo ângulo explicitamente identificado.
+Não compare laterais opostas nem uma lateral sem lado identificado com qualquer outro perfil.
 
 Identifique diferenças visualmente observáveis.
 Considere mudanças de postura, distância e iluminação
@@ -386,14 +400,17 @@ ETAPA 6 - CONCLUSÃO E AJUSTES
 
 ORDEM DAS FOTOGRAFIAS:
 
+Lado esquerdo e lado direito referem-se ao próprio corpo do usuário.
+Uma lateral de registro antigo não identifica qual lado foi fotografado.
+
 Anteriores:
 ${previousPhotos
-  .map((photo, i) => `${i + 1}. ${photo.photoType}`)
+  .map((photo, i) => `${i + 1}. ${describePhotoAngle(photo.photoType)}`)
   .join("\n") || "Nenhuma"}
 
 Atuais:
 ${photos
-  .map((photo: any, i: number) => `${i + 1}. ${photo.photoType}`)
+  .map((photo: any, i: number) => `${i + 1}. ${describePhotoAngle(photo.photoType)}`)
   .join("\n")}
 
 FORMATO OBRIGATÓRIO DA RESPOSTA:
@@ -502,6 +519,7 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
       console.log("[v0] API: Adding previous photos for visual comparison:")
       previousPhotos.forEach((photo: any) => {
         console.log("[v0] API:   - Previous photo:", photo.photoType, photo.photoUrl.substring(0, 50))
+        content.push({ type: "text", text: `Foto anterior — ${describePhotoAngle(photo.photoType)}` })
         content.push({ type: "image", image: photo.photoUrl })
       })
     }
@@ -510,6 +528,7 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
     console.log("[v0] API: Adding current photos:")
     photos.forEach((photo: any) => {
       console.log("[v0] API:   - Current photo:", photo.photoType, photo.photoUrl.substring(0, 50))
+      content.push({ type: "text", text: `Foto atual — ${describePhotoAngle(photo.photoType)}` })
       content.push({ type: "image", image: photo.photoUrl })
     })
 

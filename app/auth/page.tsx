@@ -4,8 +4,10 @@ import type React from "react"
 import { useState } from "react"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent } from "@/components/ui/tabs"
+import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail } from "lucide-react"
+import styles from "../dashboard/premium-pages.module.css"
+import login from "./premium-auth.module.css"
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail } from "firebase/auth"
 import { auth } from "@/lib/firebaseClient"
 import { useRouter } from "next/navigation"
@@ -16,6 +18,7 @@ export default function AuthPage() {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
+  const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [loginError, setLoginError] = useState("")
   const [signupError, setSignupError] = useState("")
@@ -191,161 +194,97 @@ export default function AuthPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-900 p-4">
-      <Card className="w-full max-w-md bg-gray-800 text-white border-gray-700">
-        <CardHeader>
-          <CardTitle className="text-2xl text-gray-900 dark:text-white">Bem-vindo de volta!</CardTitle>
-          <CardDescription className="text-gray-600 dark:text-gray-400">
-            Entre ou crie sua conta para acessar seu plano.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Tabs defaultValue="login" className="w-full">
-            <div className="grid grid-cols-2 gap-3 mb-6">
-              <button
-                type="button"
-                onClick={() => {
-                  const loginTab = document.querySelector('[value="login"]') as HTMLButtonElement
-                  loginTab?.click()
-                }}
-                className="px-6 py-3 rounded-lg font-semibold text-lg transition-all duration-200 bg-lime-500 hover:bg-lime-600 text-white shadow-lg"
-              >
-                Login
-              </button>
-              <button
-                type="button"
-                onClick={() => router.push("/quiz")}
-                className="px-6 py-3 rounded-lg font-semibold text-lg transition-all duration-200 bg-white/10 hover:bg-white/20 text-gray-900 dark:text-white border border-gray-300 dark:border-gray-600"
-              >
-                Cadastrar
+    <main className={`${styles.page} ${login.shell}`}>
+      <div className={login.layout}>
+        <section className={login.formPanel}>
+          <a href="/" className={login.brand} aria-label="FitGoal — página inicial">
+            <img src="/images/fitgoal-logo-black.webp" className={login.logoLight} alt="FitGoal" />
+            <img src="/images/fitgoal-logo.webp" className={login.logoDark} alt="FitGoal" />
+          </a>
+          <div className={login.formInner}>
+            <div className={login.heading}>
+              <h1>Bem-vindo de volta!</h1>
+              <p>Entre para acessar seu treino, dieta e evolução.</p>
+            </div>
+            <Tabs defaultValue="login" className="w-full">
+              <TabsContent value="login" className={login.tabContent}>
+                <form onSubmit={handleSignIn} className={login.form}>
+                  <div className={login.fieldGroup}>
+                    <Label htmlFor="email-login" className={login.label}>E-mail</Label>
+                    <div className={login.inputWrap}>
+                      <Mail size={19} className={login.leadingIcon} aria-hidden="true" />
+                      <Input
+                        id="email-login" type="email" autoComplete="email" placeholder="seu@email.com"
+                        value={email} onChange={(e) => setEmail(e.target.value)}
+                        className={`${styles.field} ${login.input}`} required disabled={loading}
+                      />
+                    </div>
+                  </div>
+                  <div className={login.fieldGroup}>
+                    <Label htmlFor="password-login" className={login.label}>Senha</Label>
+                    <div className={login.inputWrap}>
+                      <LockKeyhole size={19} className={login.leadingIcon} aria-hidden="true" />
+                      <Input
+                        id="password-login" type={showPassword ? "text" : "password"} autoComplete="current-password"
+                        placeholder="Digite sua senha" value={password} onChange={(e) => setPassword(e.target.value)}
+                        className={`${styles.field} ${login.input} ${login.passwordInput}`} required disabled={loading}
+                      />
+                      <button type="button" className={login.passwordToggle} onClick={() => setShowPassword(!showPassword)}
+                        aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"} aria-pressed={showPassword} disabled={loading}>
+                        {showPassword ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
+                      </button>
+                    </div>
+                  </div>
+                  {loginError && <div className={styles.danger} role="alert">{loginError}</div>}
+                  <button type="button" onClick={handlePasswordResetRequest} className={login.forgot} disabled={loading}>Esqueceu a senha?</button>
+                  <button type="submit" className={`${styles.primaryButton} ${login.submit}`} disabled={loading}>
+                    {loading ? <>Aguarde… <span className={login.spinner} aria-hidden="true" /></> : <>Entrar <ArrowRight size={19} aria-hidden="true" /></>}
+                  </button>
+                </form>
+              </TabsContent>
+              {/* Legacy signup content remains available to the tab component; the public
+                  create-account CTA intentionally follows the existing quiz journey. */}
+              <TabsContent value="signup" className={login.tabContent}>
+                <form onSubmit={handleSignUp} className={login.form}>
+                  <div className={login.fieldGroup}>
+                    <Label htmlFor="email-signup" className={login.label}>E-mail</Label>
+                    <Input id="email-signup" type="email" autoComplete="email" placeholder="seu@email.com" value={email}
+                      onChange={(e) => setEmail(e.target.value)} className={styles.field} required disabled={loading} />
+                  </div>
+                  <div className={login.fieldGroup}>
+                    <Label htmlFor="password-signup" className={login.label}>Senha</Label>
+                    <Input id="password-signup" type="password" autoComplete="new-password" value={password}
+                      onChange={(e) => setPassword(e.target.value)} className={styles.field} required disabled={loading} />
+                  </div>
+                  <div className={login.fieldGroup}>
+                    <Label htmlFor="confirm-password-signup" className={login.label}>Confirmar senha</Label>
+                    <Input id="confirm-password-signup" type="password" autoComplete="new-password" value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)} className={styles.field} required disabled={loading} />
+                  </div>
+                  {signupError && <div className={styles.danger} role="alert">{signupError}</div>}
+                  <button type="submit" className={`${styles.primaryButton} ${login.submit}`} disabled={loading}>
+                    {loading ? "Cadastrando…" : "Cadastrar"}
+                  </button>
+                </form>
+              </TabsContent>
+            </Tabs>
+            <div className={login.createAccount}>
+              <span>Ainda não tem uma conta?</span>
+              <button type="button" onClick={() => router.push("/quiz")} className={`${styles.secondaryButton} ${login.createButton}`}>
+                Criar minha conta <ArrowRight size={17} aria-hidden="true" />
               </button>
             </div>
-            <TabsContent value="login" className="mt-4">
-              <form onSubmit={handleSignIn} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="email-login" className="text-gray-700 dark:text-gray-300">
-                    Email
-                  </Label>
-                  <Input
-                    id="email-login"
-                    type="email"
-                    placeholder="mig@example.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-500 focus:border-lime-500"
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="password-login" className="text-gray-700 dark:text-gray-300">
-                    Senha
-                  </Label>
-                  <Input
-                    id="password-login"
-                    type="password"
-                    placeholder="Senha"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-500 focus:border-lime-500"
-                    required
-                  />
-                </div>
-                {loginError && (
-                  <div className="p-3 bg-red-900/20 border border-red-500/50 rounded-lg text-red-400 text-sm">
-                    {loginError}
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={handlePasswordResetRequest}
-                  className="text-blue-500 hover:text-blue-400 text-sm transition-colors"
-                  disabled={loading}
-                >
-                  Esqueceu a senha?
-                </button>
-                <button
-                  type="submit"
-                  className="w-full py-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xl flex items-center justify-center gap-2 shadow-lg transition-all duration-200 disabled:opacity-50"
-                  disabled={loading}
-                >
-                  {loading ? (
-                    "Entrando..."
-                  ) : (
-                    <>
-                      <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M13 7l5 5m0 0l-5 5m5-5H6"
-                        />
-                      </svg>
-                      Entrar
-                    </>
-                  )}
-                </button>
-              </form>
-            </TabsContent>
-            <TabsContent value="signup" className="mt-4">
-              <form onSubmit={handleSignUp} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="email-signup" className="text-gray-700 dark:text-gray-300">
-                    Email
-                  </Label>
-                  <Input
-                    id="email-signup"
-                    type="email"
-                    placeholder="mig@example.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-500 focus:border-lime-500"
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="password-signup" className="text-gray-700 dark:text-gray-300">
-                    Senha
-                  </Label>
-                  <Input
-                    id="password-signup"
-                    type="password"
-                    placeholder="Senha"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-500 focus:border-lime-500"
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="confirm-password-signup" className="text-gray-700 dark:text-gray-300">
-                    Confirmar Senha
-                  </Label>
-                  <Input
-                    id="confirm-password-signup"
-                    type="password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-500 focus:border-lime-500"
-                    required
-                  />
-                </div>
-                {signupError && (
-                  <div className="p-3 bg-red-900/20 border border-red-500/50 rounded-lg text-red-400 text-sm">
-                    {signupError}
-                  </div>
-                )}
-                <button
-                  type="submit"
-                  className="w-full py-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xl flex items-center justify-center gap-2 shadow-lg transition-all duration-200 disabled:opacity-50"
-                  disabled={loading}
-                >
-                  {loading ? "Cadastrando..." : "Cadastrar"}
-                </button>
-              </form>
-            </TabsContent>
-          </Tabs>
-        </CardContent>
-      </Card>
-    </div>
+          </div>
+          <footer className={login.footer}><span>© FitGoal</span><a href="/">Voltar ao site</a></footer>
+        </section>
+        <aside className={login.visual} aria-hidden="true">
+          <div className={login.visualImage} />
+          <div className={login.visualCaption}>
+            <span className={login.visualLine} />
+            <p>Seu plano.<br />Sua evolução.</p>
+          </div>
+        </aside>
+      </div>
+    </main>
   )
 }

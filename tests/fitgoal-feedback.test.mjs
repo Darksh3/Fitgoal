@@ -29,7 +29,7 @@ await transform("lib/plan-feedback-audit.ts", "audit.mts", [
   ["@/lib/calorieCalculator", "./calorie.mts"], ["@/lib/diet-feedback-receipt", "./receipt.mts"],
 ])
 await writeFile(join(temp, "mock.mjs"), `
-export const state = { records: new Map(), calls: [], writes: [], proposals: [], auditDecisions: [], auditCalls: [], analysis: null }
+export const state = { records: new Map(), calls: [], writes: [], proposals: [], auditDecisions: [], auditCalls: [], analysis: null, previousPhoto: null, photoContents: [] }
 export const NextResponse = Response
 export const FieldValue = { serverTimestamp: () => "2026-12-27T12:00:00.000Z", delete: () => null }
 export const adminAuth = { verifyIdToken: async token => {
@@ -45,7 +45,7 @@ export const adminDb = {
   collection(name) {
     return { doc: id => ref(name+"/"+id),
       where() { return this }, orderBy() { return this }, limit() { return this },
-      get: async () => ({ empty: true, docs: [] }),
+      get: async () => state.previousPhoto && name === "progressPhotos" ? { empty: false, docs: [{data: () => structuredClone(state.previousPhoto)}] } : { empty: true, docs: [] },
       add: async value => { state.records.set(name+"/new", structuredClone(value)); return { id: "new" } } }
   },
   async runTransaction(fn) {
@@ -70,6 +70,7 @@ export const adminDb = {
 export const openai = model => model
 export const generateText = async cfg => {
   state.calls.push(cfg.messages[0].content[0].text)
+  state.photoContents.push(cfg.messages[0].content)
   return { text: JSON.stringify(state.analysis) }
 }
 export default class OpenAI {
@@ -128,7 +129,7 @@ function reset(overrides = {}, photoOverrides = {}) {
     currentPlansSnapshot:{dietPlan:user.dietPlan, workoutPlan:user.workoutPlan, scientificCalculations:user.scientificCalculations, finalResults:user.finalResults},
     ...photoOverrides })
   state.records = new Map([["users/u1",user],["progressPhotos/p1",photo]])
-  state.calls = []; state.writes = []; state.proposals = []; state.auditDecisions=[];state.auditCalls=[]; state.analysis = analysis
+  state.calls = []; state.writes = []; state.proposals = []; state.auditDecisions=[];state.auditCalls=[]; state.analysis = analysis; state.previousPhoto = null; state.photoContents = []
 }
 const req = (body, token="test-user") => new Request("https://fitgoal.test/api", {method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify(body)})
 const preview = () => optimize(req({area:"dieta",action:"preview",photoId:"p1"}))
@@ -209,6 +210,61 @@ test("photo routes pass recalculated nutrition and actionable guidance without c
   assert.equal(single.status,200,await single.clone().text())
   assert.match(state.calls[1],/DIRETRIZES PARA AJUSTES APLICÁVEIS/)
   assert.equal(state.records.get("progressPhotos/new").currentPlansSnapshot.realDietTotals.calories,2000)
+})
+test("batch photo analysis accepts one to four distinct angles and preserves each photo in the history", async () => {
+  const current = ["front", "back", "side-left", "side-right"].map(type => ({ photoType:type, photoUrl:`https://example.invalid/current-${type}.png` }))
+  const labels = ["Frente", "Costas", "Lado esquerdo", "Lado direito"]
+  for (const count of [1, 2, 3, 4]) {
+    reset()
+    const selected = count === 1 ? [current[3]] : current.slice(0, count)
+    const response = await analyze(req({userId:"u1",photos:selected}))
+    assert.equal(response.status,200,await response.clone().text())
+    const stored = state.records.get("progressPhotos/new")
+    assert.deepEqual(stored.photos,selected)
+    assert.equal(stored.batchPhotoCount,count)
+    assert.match(state.calls[0],/indique as limitações dos ângulos faltantes/)
+    const expected = selected.flatMap(photo => [{type:"text",text:`Foto atual — ${labels[current.indexOf(photo)]}`},{type:"image",image:photo.photoUrl}])
+    assert.deepEqual(state.photoContents[0].slice(1),expected)
+  }
+})
+test("photo history compares only matching known angles, never opposite or unlabeled legacy sides", async () => {
+  const make = (prefix, type) => ({ photoType:type, photoUrl:`https://example.invalid/${prefix}-${type}.png` })
+  const old = ["front","side","side-left"].map(type => make("previous",type))
+  const current = ["front","side-left","side-right"].map(type => make("current",type))
+  reset()
+  state.previousPhoto = {createdAt:"2020-12-27T12:00:00Z",photos:old,analysis}
+  const response = await analyze(req({userId:"u1",photos:current}))
+  assert.equal(response.status,200,await response.clone().text())
+  const sent = state.photoContents[0].slice(1)
+  assert.deepEqual(sent.filter(entry => entry.type === "image").map(entry => entry.image),[old[0].photoUrl,old[2].photoUrl,...current.map(photo => photo.photoUrl)])
+  assert.deepEqual(sent.filter(entry => entry.type === "text").map(entry => entry.text),["Foto anterior — Frente","Foto anterior — Lado esquerdo","Foto atual — Frente","Foto atual — Lado esquerdo","Foto atual — Lado direito"])
+  assert.match(state.calls[0],/Não compare laterais opostas/)
+  // Legacy clients may still send a lateral without identifying its side; do
+  // not infer it matches the old lateral or either side in previous photos.
+  reset()
+  state.previousPhoto = {createdAt:"2020-12-27T12:00:00Z",photos:old,analysis}
+  const legacy = make("current","side")
+  const legacyResponse = await analyze(req({userId:"u1",photos:[legacy]}))
+  assert.equal(legacyResponse.status,200,await legacyResponse.clone().text())
+  assert.deepEqual(state.photoContents[0].slice(1),[{type:"text",text:"Foto atual — Lateral (registro antigo; lado não identificado)"},{type:"image",image:legacy.photoUrl}])
+  assert.deepEqual(state.records.get("progressPhotos/new").photos,[legacy])
+  reset()
+  state.previousPhoto = {createdAt:"2020-12-27T12:00:00Z",photos:old,analysis}
+  const right = make("current","side-right")
+  const opposing = await analyze(req({userId:"u1",photos:[right]}))
+  assert.equal(opposing.status,200,await opposing.clone().text())
+  assert.deepEqual(state.photoContents[0].slice(1),[{type:"text",text:"Foto atual — Lado direito"},{type:"image",image:right.photoUrl}])
+  assert.match(state.calls[0],/Não existem fotografias anteriores comparáveis/)
+})
+test("single photo route distinguishes both sides and accepts legacy history labels", async () => {
+  for (const [photoType,label] of [["side-left","Lado esquerdo"],["side-right","Lado direito"],["side","Lateral (registro antigo; lado não identificado)"]]) {
+    reset()
+    const response = await analyzeSingle(req({userId:"u1",photoType,photoUrl:"https://example.invalid/single.png"}))
+    assert.equal(response.status,200,await response.clone().text())
+    assert.ok(state.calls[0].includes(label))
+    assert.match(state.calls[0],/Uma foto é suficiente/)
+    assert.equal(state.records.get("progressPhotos/new").photoType,photoType)
+  }
 })
 test("optimization fails closed with missing signing configuration before contacting the model", async () => {
   reset(); delete process.env.FITGOAL_OPTIMIZATION_SECRET

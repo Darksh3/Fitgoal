@@ -192,10 +192,19 @@ interface ProgressPhoto {
   }
 }
 
+type PhotoAngle = "front" | "back" | "side-left" | "side-right"
+
+const photoAngles: { key: PhotoAngle; label: string }[] = [
+  { key: "front", label: "Frente" },
+  { key: "back", label: "Costas" },
+  { key: "side-left", label: "Lado esquerdo" },
+  { key: "side-right", label: "Lado direito" },
+]
+
 interface PendingPhoto {
   file: File
   preview: string
-  type: "front" | "back" | "side"
+  type: PhotoAngle
 }
 
 export default function AnaliseCorporalPage() {
@@ -205,7 +214,7 @@ export default function AnaliseCorporalPage() {
   const [photos, setPhotos] = useState<ProgressPhoto[]>([])
 
   const [pendingPhotos, setPendingPhotos] = useState<PendingPhoto[]>([])
-  const [selectedPhotoType, setSelectedPhotoType] = useState<"front" | "back" | "side">("front")
+  const [selectedPhotoType, setSelectedPhotoType] = useState<PhotoAngle>("front")
 
   const [hasConsent, setHasConsent] = useState(false)
 
@@ -517,7 +526,7 @@ export default function AnaliseCorporalPage() {
     }
   }
 
-  const handleRemovePendingPhoto = (type: "front" | "back" | "side") => {
+  const handleRemovePendingPhoto = (type: PhotoAngle) => {
     const photo = pendingPhotos.find((p) => p.type === type)
     if (photo) {
       URL.revokeObjectURL(photo.preview)
@@ -713,19 +722,12 @@ export default function AnaliseCorporalPage() {
     return typeAnalyses[Math.floor(Math.random() * typeAnalyses.length)]
   }
 
-  const getPhotoTypeLabel = (type: string) => {
-    const labels = { front: "Frente", back: "Costas", side: "Lateral" }
-    return labels[type as keyof typeof labels]
+  const getPhotoTypeLabel = (type?: string) => {
+    if (type === "side") return "Lateral (registro antigo)"
+    return photoAngles.find((angle) => angle.key === type)?.label ?? "Ângulo não informado"
   }
 
-  const getPhotoTypeColor = (type: string) => {
-    const colors = {
-      front: "bg-[#101721]/90 text-white border-white/10",
-      back: "bg-[#101721]/90 text-white border-white/10",
-      side: "bg-[#101721]/90 text-white border-white/10",
-    }
-    return colors[type as keyof typeof colors]
-  }
+  const getPhotoTypeColor = (_type?: string) => "bg-[#101721]/90 text-white border-white/10"
 
   return (
     <div className={styles.page}>
@@ -789,21 +791,17 @@ export default function AnaliseCorporalPage() {
                   <span>Enviar fotos para avaliação</span>
                 </CardTitle>
                 <p className="text-sm text-[var(--fg-muted)] mt-2">
-                  Adicione 2 ou 3 fotos (frente, costas e/ou lateral) e envie todas juntas para análise completa
+                  Envie de 1 a 4 fotos. Para uma avaliação visual mais completa, recomendamos frente, costas, lado esquerdo e lado direito.
                 </p>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div>
                   <p className="text-sm font-semibold text-[var(--fg-text)] mb-3">Tipo de foto</p>
-                  <div className="grid grid-cols-3 gap-2 mb-4">
-                    {[
-                      { key: "front", label: "Frente" },
-                      { key: "back", label: "Costas" },
-                      { key: "side", label: "Lateral" },
-                    ].map((type) => (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2">
+                    {photoAngles.map((type) => (
                       <button
                         key={type.key}
-                        onClick={() => setSelectedPhotoType(type.key as "front" | "back" | "side")}
+                        onClick={() => setSelectedPhotoType(type.key)}
                         type="button"
                         aria-pressed={selectedPhotoType === type.key}
                         className={`
@@ -819,6 +817,7 @@ export default function AnaliseCorporalPage() {
                       </button>
                     ))}
                   </div>
+                  <p className="text-xs text-[var(--fg-muted)]">Use o lado esquerdo ou direito do seu próprio corpo.</p>
                 </div>
 
                 <button
@@ -836,9 +835,9 @@ export default function AnaliseCorporalPage() {
                 {pendingPhotos.length > 0 && (
                   <div className="space-y-3">
                     <p className="text-sm font-medium text-[var(--fg-text)]">
-                      Fotos adicionadas ({pendingPhotos.length}):
+                      Fotos adicionadas ({pendingPhotos.length}/4):
                     </p>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       {pendingPhotos.map((photo) => (
                         <div key={photo.type} className="relative">
                           <div className="aspect-[3/4] bg-[var(--fg-soft)] rounded-xl overflow-hidden border border-[var(--fg-border)]">
@@ -848,7 +847,7 @@ export default function AnaliseCorporalPage() {
                               className="w-full h-full object-contain"
                             />
                           </div>
-                          <Badge className={`absolute top-2 left-2 ${getPhotoTypeColor(photo.type)}`}>
+                          <Badge className={`absolute bottom-2 left-2 right-2 whitespace-normal text-center justify-center ${getPhotoTypeColor(photo.type)}`}>
                             {getPhotoTypeLabel(photo.type)}
                           </Badge>
                           <Button
@@ -1278,7 +1277,7 @@ export default function AnaliseCorporalPage() {
                       {isExpanded && (
                         <CardContent className="px-3 sm:px-6 pb-4 sm:pb-6 min-w-0">
                           {photosList.length > 0 && (
-                            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4 mb-6">
+                            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mb-6">
                               {photosList.map((p: any, idx: number) => (
                                 <div
                                   key={idx}
@@ -1286,16 +1285,12 @@ export default function AnaliseCorporalPage() {
                                 >
                                   <img
                                     src={p.photoUrl || "/placeholder.svg"}
-                                    alt={`Foto ${p.photoType}`}
+                                    alt={`Foto ${getPhotoTypeLabel(p.photoType)}`}
                                     className="w-full h-full object-contain"
                                   />
-                                  <div className="absolute top-2 left-2">
-                                    <Badge variant="secondary" className="text-xs bg-[#101721]/90 text-white border-white/10">
-                                      {p.photoType === "front"
-                                        ? "Frente"
-                                        : p.photoType === "back"
-                                          ? "Costas"
-                                          : "Lateral"}
+                                  <div className="absolute bottom-2 left-2 right-2">
+                                    <Badge variant="secondary" className="text-xs bg-[#101721]/90 text-white border-white/10 whitespace-normal text-center">
+                                      {getPhotoTypeLabel(p.photoType)}
                                     </Badge>
                                   </div>
                                 </div>

@@ -1,0 +1,157 @@
+/* Public sign-in layout: shares the approved FitGoal theme, no auth-specific globals. */
+.shell {
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  padding: clamp(20px, 4vw, 56px) !important;
+}
+.layout {
+  width: min(100%, 1180px);
+  min-height: min(700px, calc(100dvh - 110px));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--fg-border);
+  border-radius: 26px;
+  background: var(--fg-surface);
+  box-shadow: 0 24px 80px #04091012;
+}
+.formPanel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 31px clamp(26px, 4.5vw, 58px) 22px;
+}
+.brand {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  border-radius: 8px;
+  padding: 4px 0;
+  text-decoration: none;
+}
+.logoLight, .logoDark {
+  display: block;
+  width: 150px;
+  height: 43px;
+  object-fit: contain;
+  object-position: left center;
+}
+.logoDark { display: none; }
+:global(.dark) .logoLight { display: none; }
+:global(.dark) .logoDark { display: block; }
+.formInner {
+  width: 100%;
+  max-width: 390px;
+  margin: auto;
+  padding: 40px 0 43px;
+}
+.heading { margin-bottom: 31px; }
+.heading h1 {
+  font-size: clamp(27px, 3.2vw, 39px);
+  font-weight: 740;
+  line-height: 1.14;
+  letter-spacing: -.052em;
+  margin: 0;
+  color: var(--fg-text);
+  overflow-wrap: anywhere;
+}
+.heading p { margin: 11px 0 0; color: var(--fg-muted); font-size: 14px; line-height: 1.55; }
+.tabContent { margin: 0; outline: none; }
+.form { display: flex; flex-direction: column; gap: 18px; }
+.fieldGroup { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.label { font-size: 13px; font-weight: 600; color: var(--fg-text); }
+.inputWrap { position: relative; width: 100%; min-width: 0; }
+.inputWrap .input { width: 100%; min-height: 51px; padding: 12px 13px 12px 43px; font-size: 15px; }
+.leadingIcon {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  transform: translateY(-50%);
+  color: var(--fg-muted);
+  pointer-events: none;
+}
+.inputWrap .passwordInput { padding-right: 49px; }
+.passwordToggle {
+  position: absolute;
+  inset: 5px 5px 5px auto;
+  width: 40px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--fg-muted);
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.passwordToggle:hover { color: var(--fg-accent); background: var(--fg-accent-soft); }
+.forgot {
+  align-self: flex-end;
+  border: 0;
+  padding: 2px 0;
+  background: transparent;
+  color: var(--fg-accent);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+}
+.forgot:hover, .footer a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.submit { width: 100%; min-height: 52px !important; font-size: 15px !important; justify-content: center; }
+.spinner { width: 17px; height: 17px; border-radius: 50%; border: 2px solid #17230744; border-top-color: var(--fg-action-ink); animation: spin .75s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.createAccount {
+  margin-top: 24px;
+  border-top: 1px solid var(--fg-border);
+  padding-top: 23px;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 12px;
+}
+.createAccount > span { font-size: 13px; color: var(--fg-muted); }
+.createButton { width: 100%; min-height: 47px !important; }
+.footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--fg-muted); font-size: 12px; }
+.footer a { color: var(--fg-muted); text-decoration: none; }
+.visual {
+  position: relative;
+  isolation: isolate;
+  min-height: 560px;
+  margin: 11px;
+  border-radius: 20px;
+  overflow: hidden;
+  background: #131c26;
+  color: #f3f6fa;
+  display: flex;
+  align-items: flex-end;
+}
+.visualImage {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url("/images/fitness-couple-new.webp") center 46% / cover no-repeat;
+}
+.visual::after {
+  position: absolute;
+  content: "";
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(0deg, #0b1019f8 0%, #101721c8 16%, #10172112 55%, #10172130 100%);
+  pointer-events: none;
+}
+.visualCaption { padding: clamp(27px, 4vw, 48px); }
+.visualLine { display: block; width: 36px; height: 4px; border-radius: 9px; background: #b5f23d; margin-bottom: 18px; }
+.visualCaption p { color: #f3f6fa; font-size: clamp(30px, 4vw, 54px); line-height: 1.06; font-weight: 750; letter-spacing: -.05em; margin: 0; }
+@media (max-width: 850px) {
+  .shell { padding: 24px 16px !important; }
+  .layout { width: min(100%, 480px); min-height: 0; grid-template-columns: minmax(0, 1fr); }
+  .formPanel { padding: 23px clamp(20px, 5vw, 38px) 21px; }
+  .formInner { padding: 44px 0 36px; }
+  .visual { display: none; }
+}
+@media (max-width: 380px) {
+  .shell { padding: 12px 10px !important; }
+  .layout { border-radius: 19px; }
+  .formPanel { padding: 21px 18px 19px; }
+  .formInner { padding: 34px 0 27px; }
+}
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: .01ms !important; } }
