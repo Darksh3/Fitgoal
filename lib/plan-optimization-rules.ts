@@ -142,10 +142,28 @@ export function explicitFoodWeightGrams(quantity: unknown): number | null {
   return Number.isFinite(grams) && grams > 0 ? grams : null
 }
 
+// Culinary defaults for automatically generated Brazilian-style meals. This
+// does not prohibit the user from manually logging a food they actually eat.
+export function mealCulinaryErrors(meal: any, name: unknown = meal?.name): string[] {
+  if (!Array.isArray(meal?.foods)) return []
+  const role = normalizeMealName(name)
+  if (!/^(cafe da manha|lanche(?: da manha| da tarde)?|ceia)$/.test(role)) return []
+  const names = meal.foods.map((f: any) => normalizeMealName(typeof f === "string" ? f : f?.name))
+  const mainSide = names.filter((n: string) =>
+    /^(feijao|lentilha|arroz|grao de bico)(?:\b|$)/.test(n) &&
+    !/\b(farinha|flocos|doce|bolo|pao|pasta|homus|hummus|biscoito|leite|bebida|torrada|bolinho)\b/.test(n))
+  const errors: string[] = []
+  if (mainSide.length) errors.push(`${name}: ${mainSide.join(", ")} combina melhor com almoço ou jantar. Para café, lanche ou ceia, proponha uma combinação prática e coerente com o horário e as preferências.`)
+  const standaloneOil = names.some((n: string) => /^(azeite|oleo)(?:\b|$)/.test(n))
+  const savoryPreparation = names.some((n: string) => /\b(frito|frita|mexido|mexidos|omelete|tapioca|cuscuz|torrada|sanduiche|salada|legumes)\b/.test(n))
+  if (standaloneOil && !savoryPreparation) errors.push(`${name}: não adicione azeite ou óleo isolado apenas para completar macros; escolha uma preparação que os utilize naturalmente ou outra fonte compatível.`)
+  return errors
+}
+
 export function mealCompositionErrors(meal: any, name: unknown = meal?.name): string[] {
   if (!Array.isArray(meal?.foods)) return []
   const label = String(name || "Refeição")
-  const errors: string[] = []
+  const errors: string[] = mealCulinaryErrors(meal, name)
   const limit = getMealFoodLimit(name)
   if (meal.foods.length > limit) errors.push(`${label}: no máximo ${limit} alimentos.`)
   let riceGrams = 0
@@ -164,6 +182,7 @@ export function mealCompositionErrors(meal: any, name: unknown = meal?.name): st
 export const MEAL_COMPOSITION_GUIDANCE = `COMPOSIÇÃO E ADERÊNCIA:
 - De 1 a 5 alimentos por refeição; somente Almoço e Jantar podem ter até 6 se necessário. Ceia, quando prevista, permanece com no máximo 2. Não force seis itens nem acrescente alimentos só para atingir um número.
 - Almoço e Jantar: monte um prato brasileiro coerente, apetitoso e prático, que possa ser servido junto ou em marmita. Combine uma fonte de proteína compatível com o quiz, uma base de carboidrato, legumes/verduras e acompanhamentos que harmonizem. Ex.: arroz, feijão, frango e legumes; ou carne/feijão, mandioca cozida e salada, se compatíveis com o perfil. Uma sexta opção pode ser um acompanhamento complementar, não um alimento aleatório, sobremesa, shake ou lanche desconectado do prato.
+- Café da manhã, lanches e ceia: combine alimentos habituais e práticos para o horário (por exemplo, frutas, aveia, iogurte, ovos, pão, tapioca ou cuscuz, conforme preferências). Não aloque feijão, lentilha, arroz ou grão-de-bico simples nesses horários apenas para fechar macros; reserve-os para refeições principais. Preparações próprias, como pasta de grão-de-bico ou farinha de arroz, são diferentes. Evite azeite/óleo isolado sem preparação compatível. Distribua os alimentos e energia de modo que almoço e jantar sejam refeições completas, não pequenos lanches. Os exemplos não são lista fechada.
 - Arroz: informe o peso pronto/cozido e limite a soma de todas as porções de arroz da refeição a ${MAX_RICE_GRAMS_PER_MEAL}g, inclusive se houver variedades diferentes. Priorize porções moderadas e fáceis de medir (múltiplos de 5 ou 10g quando viáveis; preserve a precisão real dos nutrientes). Não substitua uma porção exagerada por outra igualmente volumosa de batata, mandioca ou massa; redistribua entre refeições ou use opções compatíveis com as preferências.
 - Varie fontes e preparos ao longo do dia sem contrariar preferências, alergias, restrições, acessibilidade e rotina. Não force a troca de um alimento preferido sem justificativa. Sempre recalcule os nutrientes reais das quantidades e mantenha as metas/tolerâncias existentes.`
 
@@ -228,7 +247,7 @@ export function parseFoodNutrition(value: unknown, key: keyof NutritionTotals): 
 // The UI/Firestore contract permits quantities such as "150g", "1/2 xícara"
 // and "1 unidade média". Do not turn household measures into grams here:
 // that requires a food-specific, verified reference.
-function hasValidFoodQuantity(name: string, value: unknown): boolean {
+export function hasValidFoodQuantity(name: string, value: unknown): boolean {
   if (typeof value === "number") return Number.isFinite(value) && value > 0
   if (typeof value !== "string") return false
 
@@ -298,6 +317,7 @@ export function validateAndCalculateDiet(
   targets: NutritionTotals,
   minimums: Partial<NutritionTotals> = {},
   tolerance: number = NUTRITION_TARGET_TOLERANCE,
+  baselineOptions: { allowEmptyMeals?: boolean; allowUnmeasuredManual?: boolean } = {},
 ) {
   const errors: string[] = []
 
@@ -355,7 +375,7 @@ export function validateAndCalculateDiet(
       errors.push(`Nome ou estrutura inválida na refeição ${mealIndex + 1}.`)
       return
     }
-    if (!Array.isArray(meal.foods) || meal.foods.length === 0) {
+    if (!Array.isArray(meal.foods) || (meal.foods.length === 0 && !baselineOptions.allowEmptyMeals)) {
       errors.push(
         `Refeição ${mealIndex + 1} não possui alimentos válidos.`
       )
@@ -374,7 +394,8 @@ export function validateAndCalculateDiet(
         !food ||
         typeof food.name !== "string" ||
         !food.name.trim() ||
-        !hasValidFoodQuantity(food.name, food.quantity)
+        (!hasValidFoodQuantity(food.name, food.quantity) && !(baselineOptions.allowUnmeasuredManual && food.__unmeasuredManual === true)) ||
+        (food.__unmeasuredManual === true && !baselineOptions.allowUnmeasuredManual)
       ) {
         errors.push(
           `Alimento inválido na refeição ${mealIndex + 1}, item ${foodIndex + 1}.`

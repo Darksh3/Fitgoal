@@ -1,4 +1,4 @@
-import { getExerciseCountRange, countWorkoutExercises, workoutExerciseKind, parseTreadmillMinutes, WORKOUT_COMPLEMENT_GUIDANCE, withinNutritionTarget, NUTRITION_TARGET_TOLERANCE, DIET_FEEDBACK_TOLERANCE, MEAL_COMPOSITION_GUIDANCE, type NutritionTotals } from "@/lib/plan-optimization-rules"
+import { getExerciseCountRange, countWorkoutExercises, workoutExerciseKind, parseTreadmillMinutes, WORKOUT_COMPLEMENT_GUIDANCE, withinNutritionTarget, NUTRITION_TARGET_TOLERANCE, DIET_FEEDBACK_TOLERANCE, MEAL_COMPOSITION_GUIDANCE, mealCulinaryErrors, hasValidFoodQuantity, type NutritionTotals } from "@/lib/plan-optimization-rules"
 import { verifiedDietFeedbackReceipt, dietPlanDigest } from "@/lib/diet-feedback-receipt"
 import { getNutritionGoalMode } from "@/lib/calorieCalculator"
 import { mealNutrition, nutritionNumber, sumNutrition, visibleMealFoods, type ManualDietAdjustments, type ViewNutrition } from "@/lib/client-plan-view"
@@ -27,6 +27,22 @@ export function hasActiveDietOverlay(plan: any, raw: any): boolean {
     Array.isArray(meal?.foods) && visibleMealFoods(meal.foods, index, changes.removedFoods).length !== meal.foods.length))
 }
 
+export function effectiveDietForRepair(plan: any, raw: any) {
+  if (!hasActiveDietOverlay(plan, raw)) return plan
+  const changes = manualChanges(raw)
+  return { ...plan, meals: plan.meals.map((meal: any, index: number) => ({
+    ...meal,
+    foods: [
+      ...visibleMealFoods(meal.foods, index, changes.removedFoods).map(({food}) => food),
+      ...changes.addedFoods.filter(item => item.mealIndex === index).map(item => {
+        const { mealIndex, ...food } = item as typeof item & { quantity?: string }
+        return hasValidFoodQuantity(food.name, food.quantity)
+          ? food : { ...food, quantity: "Não informada (ajuste manual)", __unmeasuredManual: true }
+      }),
+    ],
+  })) }
+}
+
 export function buildDietFeedbackAudit(userData: any, plan = selectDietForAudit(userData), uid?: string) {
   const q = userData?.quizData ?? {}
   const changes = manualChanges(userData?.manualDietAdjustments)
@@ -36,12 +52,12 @@ export function buildDietFeedbackAudit(userData: any, plan = selectDietForAudit(
     // A legacy manual addition may have nutrients but no measured quantity;
     // report it as such. Do not invent a portion or count it twice.
     const added = changes.addedFoods.filter(item => item.mealIndex === index).map(item => ({
-      ...item, quantity: "Não informada (ajuste manual)",
+      ...item, quantity: (item as typeof item & {quantity?: string}).quantity ?? "Não informada (ajuste manual)",
     }))
     return {
       name: meal?.name ?? null, time: meal?.time ?? null,
       foods: [...foods, ...added],
-      actualMacros: Array.isArray(meal?.foods) && (foods.length || added.length)
+      actualMacros: Array.isArray(meal?.foods)
         ? mealNutrition(meal, index, changes) : unknownTotals(),
     }
   }) : []
@@ -90,7 +106,7 @@ export function buildDietFeedbackAudit(userData: any, plan = selectDietForAudit(
     const unit = k === "calories" ? "kcal" : "g"
     return `${labels[k]}: ${format(a)} de ${format(t)} ${unit}${delta === null ? "" : ` (${delta > 0 ? "+" : ""}${format(delta)}%)`}`
   }).join("; ") + "."
-  const complete = nutrientKeys.every(k => actual[k] !== null && Number.isFinite(actual[k])) && (actual.calories ?? 0) > 0
+  const complete = nutrientKeys.every(k => actual[k] !== null && Number.isFinite(actual[k])) && hasMeals
   return {
     // Only these effective foods, not the obsolete meal summaries, go to the AI.
     dietPlan: hasMeals ? { meals: meals.map((m: any) => ({ ...m, actualMacros: rounded(m.actualMacros) })), supplements } : null,
@@ -102,9 +118,59 @@ export function buildDietFeedbackAudit(userData: any, plan = selectDietForAudit(
     generationRecordedMacros: recorded, generationMatchesCurrent, matchesTargets, differencesFromTarget, differencesFromTargetPercent, matchesFeedbackTargets, comparisonSummary,
     targetTolerancePercent:tolerance*100, feedbackOptimizationTolerancePercent:DIET_FEEDBACK_TOLERANCE*100,
     hasActiveManualAdjustments: hasActiveDietOverlay(plan, userData?.manualDietAdjustments),
+    emptyMeals: meals.filter((m: any) => m.foods.length === 0).map((m: any) => m.name),
+    culinaryIssues: meals.flatMap((m: any) => mealCulinaryErrors(m)),
     generatedAt: f?.generatedAt ?? null,
     generationFlags: { valuesMatch: f?.valuesMatch ?? null, macrosMatch: f?.macrosMatch ?? null },
   }
+}
+
+// Preserve the factual comparison even when the model misses an edited meal.
+export function dietRepairFeedback(audit: ReturnType<typeof buildDietFeedbackAudit>): string | null {
+  if (!audit.realDietTotals || audit.supplementConflict ||
+      nutrientKeys.some(k => audit.scientificTargets[k] === null)) return null
+  if (!audit.emptyMeals.length && !audit.culinaryIssues.length &&
+      !Object.values(audit.matchesFeedbackTargets).includes(false)) return null
+  return [
+    "Reorganizar a dieta atual a partir das porções realmente registradas (incluindo edições manuais), nunca dos totais antigos da geração.",
+    audit.comparisonSummary,
+    audit.emptyMeals.length ? `Recompor as refeições vazias: ${audit.emptyMeals.join(", ")}; usar alimentos compatíveis com o horário e as preferências.` : "",
+    ...audit.culinaryIssues,
+    "Recalcular o dia e conferir o saldo de macros e a pertinência antes da confirmação; uma divergência causada por edição não justifica por si só alterar a meta.",
+  ].filter(Boolean).join(" ").slice(0, 1800)
+}
+
+// A change to the goal during recovery must be supported independently of the
+// missing food. Compare recorded measurements, not visual estimates.
+export function hasRecordedEvolution(quiz: any, previous: any, assessedAt: number): boolean {
+  const weight = Number(quiz?.currentWeight ?? quiz?.weight)
+  const before = Number(previous?.recordedWeight?.value)
+  const unit = quiz?.weightUnit
+  const date = previous?.date?.toDate?.() ?? previous?.date
+  const timestamp = date instanceof Date ? date.getTime() : typeof date === "string" ? Date.parse(date) : NaN
+  return ["kg", "lbs", "lb"].includes(unit) && unit === previous?.recordedWeight?.unit &&
+    Number.isFinite(weight) && weight > 0 && Number.isFinite(before) && before > 0 &&
+    weight !== before && Number.isFinite(timestamp) && assessedAt - timestamp >= 7 * 86400000
+}
+
+// This is an uncalibrated visual hypothesis from a general-purpose model, not
+// a measurement, clinical interval, goal, or input to the calorie calculator.
+export function canShowVisualBodyFat(quiz: any, photos: any[]): boolean {
+  const age = Number(quiz?.age)
+  if (!Number.isFinite(age) || age < 18 || !Array.isArray(quiz?.healthConditions) ||
+      quiz.healthConditions.some((v: unknown) => typeof v !== "string" || v.trim())) return false
+  const angles = new Set(photos.map(p => p?.photoType))
+  return angles.has("front") && (angles.has("side-left") || angles.has("side-right") || angles.has("back"))
+}
+
+export function parseVisualBodyFatRange(raw: unknown, quiz: any, photos: any[]): {min:number;max:number} | null {
+  if (!canShowVisualBodyFat(quiz, photos) || !raw || typeof raw !== "object" || Array.isArray(raw)) return null
+  const {min,max} = raw as {min:unknown;max:unknown}
+  // Coarse ranges only, deliberately not interpreted as confidence intervals.
+  if (typeof min !== "number" || typeof max !== "number" ||
+      !Number.isInteger(min) || !Number.isInteger(max) || min % 5 || max % 5 ||
+      min < 5 || max > 60 || max-min < 10 || max-min > 25) return null
+  return {min,max}
 }
 
 export function buildWorkoutFeedbackAudit(workoutPlan: any, workoutTime: string) {
@@ -216,7 +282,7 @@ export function nutritionStrategyPrompt(quiz: any, c: any): string {
 ESTRATÉGIA NUTRICIONAL E OBJETIVO DE LONGO PRAZO:
 - Modo do quiz: ${getNutritionGoalMode(quiz)}; fase registrada: ${quiz?.phase ?? "não definida"}. Ganhar massa e perder gordura juntos corresponde à recomposição quando não há fase explícita. Se activeReviewedNutritionStrategy estiver informado, ele descreve a fase revisada que está vigente; não confunda essa fase temporária com o objetivo original do quiz. Não trate a meta de peso/prazo como autorização para um déficit ou superávit agressivo.
 - Avalie se faz sentido manter a estratégia, continuar recomposição, ou discutir uma fase temporária de foco em ganho de massa (bulking) ou perda de gordura (cutting). Use objetivos, rotina, histórico documentado de evolução, resposta ao treino e plano atual; não decida por aparência, estimativa de gordura em foto, biotipo ou prazo isolado. Se faltam dados de evolução ou segurança, explicite isso e prefira manter ou "dados_insuficientes". Não defina déficit/superávit, peso a perder/ganhar, prazo rígido ou nova meta calórica pela fotografia. A eventual fase diferente é proposta para revisão, não ordem automática. Preserve o objetivo de longo prazo e critérios de acompanhamento.
-- Para recomposição já em curso, se houver uma razão concreta sustentada pelos dados não visuais do plano/quiz para alterar as metas de macros, pode propor macroTargets contendo calories, protein, carbs, fats. As calorias devem permanecer exatamente as registradas; cada macro pode variar até 8% da meta registrada, com energia dos macros preservada, valores compatíveis com faixas gerais adultas e suplementação inalterada. Isso não é uma licença para mudar metas para encaixar uma dieta que falhou. Não sugira ajuste se não houver motivo, se houver contraindicação, menor de idade, alergia/restrição desconhecida, meta/consumo desconhecido ou dieta não validada. Se ajuste maior ou nova energia for necessário, solicite revisão. A decisão efetiva é feita pelo servidor e exige prévia e confirmação do usuário.
+- Para recomposição já em curso, se houver uma razão concreta sustentada pelos dados não visuais do plano/quiz para alterar as metas de macros, pode propor macroTargets contendo calories, protein, carbs, fats. As calorias devem permanecer exatamente as registradas; cada macro pode variar até 8% da meta registrada, com energia dos macros preservada, valores compatíveis com faixas gerais adultas e suplementação inalterada. Isso não é uma licença para mudar metas para encaixar uma dieta que falhou. Não sugira ajuste se não houver motivo, se houver contraindicação, menor de idade, alergia/restrição desconhecida ou meta/consumo desconhecido. Se o plano foi editado, separe a recuperação da dieta da revisão de metas: a diferença causada por remover alimentos não é evidência de necessidade de mudar a meta; somente uma evolução documentada, independente da foto e das edições, pode justificar redistribuição simultânea de macros. Se ajuste maior ou nova energia for necessário, solicite revisão. A decisão efetiva é feita pelo servidor e exige prévia e confirmação do usuário.
 - Metas registradas neste momento (pode haver dados ausentes): ${JSON.stringify({calories:c?.finalCalories??null,protein:c?.protein??null,carbs:c?.carbs??null,fats:c?.fats??null})}.
 - Examine a meta de peso e o prazo registrados à luz do objetivo de longo prazo, medidas ou evolução autodeclarada, rotina, adesão e histórico; uma recomposição pode justificar discutir a meta em vez de perseguir um prazo rígido. Se houver conflito concreto respaldado por dados não visuais, use weightGoalReview: {"recommended":true,"rationale":"por que vale reavaliar a meta registrada, com evidências e incertezas","discussion":"o que discutir na revisão e quais indicadores acompanhar"}. Não proponha números de peso, ritmo de perda/ganho, prazo ou metas calóricas novos, não faça recomendação por aparência nem trate peso como medida de qualidade do físico. Se faltarem dados para saber, indique as informações necessárias; retorne null se não houver motivo.
 - Adicione apenas o metadado nutritionStrategy, separado das listas de ajustes: {"phase":"recomposicao|cutting|bulking|manter|dados_insuficientes","rationale":"justificativa dos dados disponíveis","monitoring":"critérios de acompanhamento e quando reavaliar sem prometer mudança corporal","macroTargets":null,"macroRationale":null,"weightGoalReview":null}. Para pequeno ajuste de macros pertinente use objeto macroTargets com os quatro números e explique a necessidade em macroRationale; caso contrário, mantenha null. Não escreva "scientificTargets" ou outros nomes internos ao cliente.

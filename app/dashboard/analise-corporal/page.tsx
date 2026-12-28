@@ -74,6 +74,7 @@ interface ProgressPhoto {
     resumoExecutivo?: string
     composicaoCorporal?: {
       percentualGorduraEstimado: string
+      faixaGorduraVisual?: {min:number;max:number} | null
       observacoes: string
       pontosFortes?: string[]
       pontosAtencao?: string[]
@@ -1335,7 +1336,22 @@ export default function AnaliseCorporalPage() {
                                 <div className="space-y-3 border-b border-[var(--fg-border)] pb-5">
                                   <h3 className="text-base font-semibold">Composição Corporal</h3>
                                   <div className="bg-[var(--fg-soft)] rounded-xl p-4 space-y-4 text-sm border border-[var(--fg-border)]">
-                                    <div className="space-y-1">
+                                    <div className="space-y-2">
+                                      <span className="font-medium block">Gordura corporal — estimativa visual da IA</span>
+                                      {photo.analysis.composicaoCorporal.faixaGorduraVisual &&
+                                        Number.isFinite(photo.analysis.composicaoCorporal.faixaGorduraVisual.min) &&
+                                        Number.isFinite(photo.analysis.composicaoCorporal.faixaGorduraVisual.max) ? (
+                                        <>
+                                          <p className="text-2xl font-semibold tracking-tight tabular-nums text-[var(--fg-accent)]">
+                                            {photo.analysis.composicaoCorporal.faixaGorduraVisual.min}–{photo.analysis.composicaoCorporal.faixaGorduraVisual.max}%
+                                          </p>
+                                          <p className="text-xs text-[var(--fg-muted)]">Hipótese visual aproximada e não validada clinicamente. Não é uma medição nem uma meta; não determina os ajustes de calorias ou macros.</p>
+                                        </>
+                                      ) : (
+                                        <p className="text-sm text-[var(--fg-muted)]">Estimativa indisponível ou fotos insuficientes. A avaliação dos planos continua normalmente.</p>
+                                      )}
+                                    </div>
+                                    <div className="space-y-1 border-t border-[var(--fg-border)] pt-3">
                                       <span className="font-medium block">Gordura corporal — referência registrada:</span>
                                       <span className="font-medium block">
                                         {photo.analysis.composicaoCorporal.percentualGorduraEstimado?.includes("referência do quiz") ||

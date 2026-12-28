@@ -5,7 +5,7 @@ import { adminDb } from "@/lib/firebase-admin"
 import { FieldValue } from "firebase-admin/firestore"
 import { extractWorkoutFeedback, workoutFeedbackPrompt, type StructuredWorkoutFeedback } from "@/lib/workout-feedback-contract"
 import { allowedFoodsForDiet } from "@/lib/verified-food-catalog"
-import { ACTIONABLE_FEEDBACK_GUIDANCE, buildDietFeedbackAudit, buildWorkoutFeedbackAudit, selectDietForAudit, nutritionStrategyPrompt, parseNutritionStrategy, validateRecompositionMacroTarget, needsPhaseReview, activeReviewedPhase, type NutritionStrategy } from "@/lib/plan-feedback-audit"
+import { ACTIONABLE_FEEDBACK_GUIDANCE, buildDietFeedbackAudit, dietRepairFeedback, hasRecordedEvolution, canShowVisualBodyFat, parseVisualBodyFatRange, buildWorkoutFeedbackAudit, selectDietForAudit, nutritionStrategyPrompt, parseNutritionStrategy, validateRecompositionMacroTarget, needsPhaseReview, activeReviewedPhase, type NutritionStrategy } from "@/lib/plan-feedback-audit"
 
 function describePhotoAngle(photoType: unknown): string {
   switch (photoType) {
@@ -232,6 +232,7 @@ export async function POST(request: NextRequest) {
       ),
     }
 
+    const visualEstimateAllowed = canShowVisualBodyFat(quiz, photos)
     const systemPrompt = `
 Você é o assistente especializado em avaliação
 personalizada de treinamento e nutrição do FitGoal.
@@ -294,8 +295,8 @@ ETAPA 2 - ANÁLISE VISUAL
   nunca uma medição ou confirmação pelas fotografias.
 - Considere as limitações de iluminação, postura,
   enquadramento, roupas e ângulo.
-- Não invente percentual de gordura, massa muscular,
-  medidas corporais ou diagnósticos.
+- Não invente medidas, massa muscular em números ou diagnósticos. A estimativa visual opcional é uma hipótese grosseira, não uma medição, diagnóstico, meta de gordura ou critério para alterar calorias/macros.
+- Estimativa visual de gordura habilitada pelo servidor: ${visualEstimateAllowed ? "sim" : "não"}. Se habilitada, somente se as fotos atuais tiverem ângulos complementares, iluminação, postura e enquadramento suficientes e você puder fazer uma hipótese visual razoável, retorne uma faixa ampla arredondada a múltiplos de 5 em composicaoCorporal.faixaGorduraVisual: {"min": número, "max": número}, com amplitude de pelo menos 10 pontos percentuais. Retorne null quando houver dúvida ou imagens inadequadas. Não copie a faixa do quiz; não invente uma estimativa se a aparência não for informativa. Não calcule porcentagens de mudança entre fotos, não use a faixa como diagnóstico, como meta ou para determinar uma intervenção alimentar. Não repita números em nenhum outro campo. Não forneça valores ideais ou comparações de valor corporal.
 - Diferencie valores informados no quiz de valores medidos.
 - Não diagnostique fraquezas musculares ou alterações
   posturais exclusivamente pela aparência.
@@ -425,6 +426,7 @@ workoutFeedback e nutritionStrategy, definidos nas instruções ao final:
   "pontosAMelhorar": [],
   "composicaoCorporal": {
     "percentualGorduraEstimado": "",
+    "faixaGorduraVisual": null,
     "massaMuscular": "",
     "observacoes": ""
   },
@@ -465,9 +467,7 @@ REGRAS PARA PREENCHER O JSON:
 - Priorize a qualidade das observações.
 - Seja técnico, específico, crítico e respeitoso.
 - Não utilize motivação genérica.
-- No campo percentualGorduraEstimado, retorne "Não mensurável pelas fotografias".
-  O servidor exibirá a referência autodeclarada do quiz quando disponível,
-  sem inventar percentual ou faixa a partir da aparência.
+- No campo percentualGorduraEstimado, retorne "Não é uma medição". O servidor exibirá a referência autodeclarada do quiz em campo distinto. Em faixaGorduraVisual, obedeça ao critério de estimativa grosseira acima (ou null). Não use essa hipótese para alterar metas, plano ou estratégia nutricional.
 - pontosFortes e pontosAMelhorar são exclusivamente do físico, não do plano.
 - No campo massaMuscular, descreva observações
   qualitativas, sem inventar classificações.
@@ -618,8 +618,8 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
       const extracted = extractWorkoutFeedback(JSON.parse(cleanedText), workoutPlan)
       const { nutritionStrategy: rawStrategy, ...visibleAnalysis } = extracted.analysis
       analysis = visibleAnalysis
-      if (analysis.composicaoCorporal && typeof analysis.composicaoCorporal === "object" &&
-          "percentualGorduraEstimado" in analysis.composicaoCorporal) {
+      if (analysis.composicaoCorporal && typeof analysis.composicaoCorporal === "object" && !Array.isArray(analysis.composicaoCorporal)) {
+        analysis.composicaoCorporal.faixaGorduraVisual = parseVisualBodyFatRange(analysis.composicaoCorporal.faixaGorduraVisual, quiz, photos)
         const reported = typeof quiz.bodyFat === "number" ? quiz.bodyFat :
           typeof quiz.bodyFat === "string" && /^\d+$/.test(quiz.bodyFat.trim()) ? Number(quiz.bodyFat) : NaN
         const bounds = [[5,10],[11,15],[16,20],[21,25],[26,30],[31,35],[36,39]]
@@ -634,7 +634,10 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
       workoutFeedback = extracted.workoutFeedback
       nutritionStrategy = parseNutritionStrategy(rawStrategy)
       if (nutritionStrategy) {
-        const validTarget = validateRecompositionMacroTarget(nutritionStrategy, quiz, currentPlans.scientificCalculations)
+        const edited = nutritionalAudit.hasActiveManualAdjustments || nutritionalAudit.emptyMeals.length > 0 ||
+          Object.values(nutritionalAudit.generationMatchesCurrent).includes(false)
+        const validTarget = (!edited || hasRecordedEvolution(quiz, previousAnalysis, Date.now()))
+          ? validateRecompositionMacroTarget(nutritionStrategy, quiz, currentPlans.scientificCalculations) : null
         // No unsupported numeric proposal is shown as directly applicable.
         nutritionStrategy = { ...nutritionStrategy, macroTargets: validTarget,
           macroRationale: validTarget ? nutritionStrategy.macroRationale : null }
@@ -645,6 +648,15 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
             sugestoes: Array.isArray(analysis.ajustes?.dieta?.sugestoes) ? analysis.ajustes.dieta.sugestoes : [],
           }}
         }
+      }
+      const repairFeedback = dietRepairFeedback({ ...nutritionalAudit, dietPlan: effectiveDietPlan, realDietTotals })
+      if (repairFeedback) {
+        const suggestions = Array.isArray(analysis.ajustes?.dieta?.sugestoes)
+          ? analysis.ajustes.dieta.sugestoes.filter((s: unknown) => typeof s === "string" && s.trim()) : []
+        analysis.ajustes = { ...analysis.ajustes, necessario: true, dieta: {
+          ...analysis.ajustes?.dieta, status: "ajuste necessário",
+          sugestoes: [repairFeedback, ...suggestions.filter((s: string) => s !== repairFeedback)].slice(0, 10),
+        }}
       }
       console.log("[v0] API: ✅ Response parsed successfully")
       console.log("[v0] API: Analysis keys:", Object.keys(analysis))

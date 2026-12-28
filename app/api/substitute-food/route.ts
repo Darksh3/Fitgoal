@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebaseAdmin"
 import { requireUser } from "@/lib/require-user"
 import { foodNameKey, foodPreferenceContext, readAdjustmentMacros, validateAdjustmentFood, validateAdjustmentMeal } from "@/lib/food-adjustment-validation"
-import { MEAL_COMPOSITION_GUIDANCE, MAX_RICE_GRAMS_PER_MEAL, getMealFoodLimit, NUTRITION_TARGET_TOLERANCE } from "@/lib/plan-optimization-rules"
+import { mealCulinaryErrors, MEAL_COMPOSITION_GUIDANCE, MAX_RICE_GRAMS_PER_MEAL, getMealFoodLimit, NUTRITION_TARGET_TOLERANCE } from "@/lib/plan-optimization-rules"
 import { generateText } from "ai"
 import { openai } from "@ai-sdk/openai"
 
@@ -81,6 +81,7 @@ REGRAS OBRIGATÓRIAS:
 3. Prefira alimentos simples e individuais para fácil medição, informe quantidade real e valores proporcionais; não copie os macros alvo se o alimento não os tiver.
 4. RESTRIÇÕES: ${allergiesAndRestrictions.join(" | ")}
 5. Sugira algo que combine com os ingredientes já presentes e o horário; se for arroz, use peso pronto/cozido e não exceda ${MAX_RICE_GRAMS_PER_MEAL}g de arroz na refeição.
+${MEAL_COMPOSITION_GUIDANCE}
 
 Retorne JSON usando valores nutricionais reais estimados para a quantidade sugerida. Os nomes dos campos e tipos abaixo são o formato, não valores a copiar. Substitua todos os marcadores por valores JSON válidos:
 {
@@ -173,8 +174,11 @@ Retorne JSON com nova refeição equivalente. Informe os valores de cada aliment
 
       if (type === "food") {
         const existing = new Set(mealFoods.map((food: any) => foodNameKey(typeof food === "string" ? food : food?.name)))
+        const remaining = mealFoods.filter((f: any) => foodNameKey(typeof f === "string" ? f : f?.name) !== foodNameKey(currentItem?.name || currentItem))
+        const beforeErrors = new Set(mealCulinaryErrors({name:mealContext,foods:remaining}))
         const substitutes = Array.isArray(candidate?.substitutes)
-          ? candidate.substitutes.map(validateAdjustmentFood).filter((food: any) => food && !existing.has(foodNameKey(food.name)))
+          ? candidate.substitutes.map(validateAdjustmentFood).filter((food: any) => food && !existing.has(foodNameKey(food.name)) &&
+            mealCulinaryErrors({name:mealContext,foods:[...remaining,food]}).every(error=>beforeErrors.has(error)))
           : []
         const uniqueSubstitutes = substitutes.filter((food: any, index: number) =>
           substitutes.findIndex((other: any) => foodNameKey(other.name) === foodNameKey(food.name)) === index)

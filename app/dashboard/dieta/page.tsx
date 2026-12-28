@@ -40,6 +40,7 @@ export default function DietPage() {
   const [quizData, setQuizData] = useState<any>(null)
   const [manualAdjustments, setManualAdjustments] = useState<ManualDietAdjustments>({ addedFoods: [], removedFoods: [] })
   const [scientificTarget, setScientificTarget] = useState<number | null>(null)
+  const [macroTargets, setMacroTargets] = useState<{protein:number|null;carbs:number|null;fats:number|null}>({protein:null,carbs:null,fats:null})
   const [loadedUid, setLoadedUid] = useState<string | null>(null)
   const [needsReview, setNeedsReview] = useState(false)
   const [showAddFoodModal, setShowAddFoodModal] = useState(false)
@@ -294,6 +295,7 @@ export default function DietPage() {
     setUserPreferences(null)
     setManualAdjustments({ addedFoods: [], removedFoods: [] })
     setScientificTarget(null)
+    setMacroTargets({protein:null,carbs:null,fats:null})
     setNeedsReview(false)
     setError(null)
     if (!user) {
@@ -333,6 +335,7 @@ export default function DietPage() {
         })
         setScientificTarget(nutritionNumber(userData?.scientificCalculations?.finalCalories) ??
           nutritionNumber(userData?.finalResults?.scientificTarget) ?? nutritionNumber(quiz?.calorieGoal))
+        setMacroTargets({protein:nutritionNumber(userData?.scientificCalculations?.protein),carbs:nutritionNumber(userData?.scientificCalculations?.carbs),fats:nutritionNumber(userData?.scientificCalculations?.fats)})
         setNeedsReview(userData?.finalResults?.valuesMatch === false || userData?.finalResults?.macrosMatch === false)
         if (!selected) setError("Nenhum plano de dieta encontrado. Tente gerar a dieta novamente.")
       } catch (err) {
@@ -1410,8 +1413,12 @@ export default function DietPage() {
           )}
 
           {dietPlan && needsReview && (
-            <div className={`${styles.warning} mb-5`}>
-              A dieta foi modificada ou não está confirmada. Os valores mostrados são a soma dos alimentos registrados; novas otimizações precisam de revisão.
+            <div className={`${styles.warning} mb-5 flex flex-wrap items-center justify-between gap-3`}>
+              <div>
+                <p className="font-semibold">Seu plano foi editado ou ainda precisa de validação.</p>
+                <p className="mt-1 text-sm">Os totais abaixo refletem as refeições atuais. Envie uma avaliação para a IA recalcular o plano e preparar os ajustes; você confere a proposta antes de aplicar.</p>
+              </div>
+              <button type="button" className={styles.secondaryButton} onClick={() => router.push("/dashboard/analise-corporal")}>Reavaliar dieta</button>
             </div>
           )}
 
@@ -1445,13 +1452,14 @@ export default function DietPage() {
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { label: "Proteínas", total: adjustedTotals.protein },
-                    { label: "Carboidratos", total: adjustedTotals.carbs },
-                    { label: "Gorduras", total: adjustedTotals.fats },
-                  ].map(({ label, total }) => (
+                    { label: "Proteínas", total: adjustedTotals.protein, target: macroTargets.protein },
+                    { label: "Carboidratos", total: adjustedTotals.carbs, target: macroTargets.carbs },
+                    { label: "Gorduras", total: adjustedTotals.fats, target: macroTargets.fats },
+                  ].map(({ label, total, target }) => (
                     <div key={label} className="min-w-0 rounded-xl bg-[var(--fg-soft)] p-2.5 sm:p-3">
                       <p className="text-xs text-[var(--fg-muted)] break-words">{label}</p>
                       <p className="mt-2 font-semibold text-base sm:text-xl tracking-tight tabular-nums text-[var(--fg-text)] break-words">{total}</p>
+                      <p className="mt-1 text-xs text-[var(--fg-muted)] break-words">Meta: {target === null ? "—" : `${target.toLocaleString("pt-BR",{maximumFractionDigits:1})}g`}</p>
                     </div>
                   ))}
                 </div>
