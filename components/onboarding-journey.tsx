@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react"
 import { CalendarDays, CheckCircle, ChevronRight, Dumbbell, Camera, Target, Utensils } from "lucide-react"
-import { weightGoalChart, planningReviewDate, goalDirection, trainingEquipmentLabel, workoutTimeLabel } from "@/lib/onboarding-journey"
+import { weightGoalChart, goalCurveSvg, planningReviewDate, goalDirection, trainingEquipmentLabel, workoutTimeLabel } from "@/lib/onboarding-journey"
 import styles from "./onboarding-journey.module.css"
 
 export function FitGoalOrb({ compact = false }: { compact?: boolean }) {
@@ -35,22 +35,16 @@ function kg(value: number) { return value.toLocaleString("pt-BR", { maximumFract
 export function GoalJourney({ current, target, direction }: { current: unknown; target: unknown; direction: string }) {
   const chart = weightGoalChart(current, target)
   const [review] = useState(() => planningReviewDate())
-  const id = useId().replace(/:/g, "")
+  const artwork = goalCurveSvg(current, target)
   return <div className={styles.journeyCard}>
     <div className={styles.journeyHeading}><div><span className={styles.kicker}>Seu ponto de partida</span><h3>{direction}</h3></div><Target size={23} aria-hidden="true"/></div>
     {chart && <>
       <div className={styles.chartMetrics}><div><span>Peso informado</span><strong>{kg(chart.start)}</strong></div><ChevronRight aria-hidden="true" size={20}/><div><span>Meta informada</span><strong>{kg(chart.goal)}</strong></div></div>
-      <svg className={styles.chart} viewBox="0 0 320 144" role="img" aria-labelledby={id + "title " + id + "desc"}>
-        <title id={id + "title"}>Peso informado e meta</title>
-        <desc id={id + "desc"}>{kg(chart.start)} registrado no quiz; {kg(chart.goal)} como objetivo. A linha tracejada indica a meta, não uma previsão de evolução.</desc>
-        {[16,41,66,91,116].map(y=><line key={y} x1="12" x2="308" y1={y} y2={y} stroke="#2c394b" strokeWidth="1"/>)}
-        <line x1="12" x2="308" y1={chart.goalY} y2={chart.goalY} stroke="#b5f23d" strokeDasharray="5 5" opacity=".75"/>
-        <circle cx="28" cy={chart.startY} r="10" fill="#b5f23d" opacity=".17"/><circle cx="28" cy={chart.startY} r="5.5" fill="#f3f6fa" stroke="#0b1019" strokeWidth="2"/>
-        <circle cx="292" cy={chart.goalY} r="7" fill="#b5f23d" stroke="#1b2f1a" strokeWidth="3"/>
-        <text x="12" y="139" fill="#aab7c8" fontSize="10">Hoje</text>
-        <text x="308" y="139" textAnchor="end" fill="#aab7c8" fontSize="10">Meta (sem prazo previsto)</text>
-      </svg>
-      <div className={styles.chartLegend}><span><i/> Ponto informado</span><span><i/> Meta de peso</span></div>
+      {artwork && <div className={styles.curvePanel}>
+        <div className={styles.curveCaption}>Direção do objetivo <span>Ilustração</span></div>
+        <img className={styles.chart} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(artwork)}`} alt={`Peso informado: ${kg(chart.start)}. Meta: ${kg(chart.goal)}. Curva ilustrativa sem previsão de peso ao longo do tempo.`} />
+      </div>}
+      <div className={styles.chartLegend}><span><i/> Ponto de partida</span><span><i/> Meta informada</span></div>
     </>}
     <div className={styles.reviewDate}><CalendarDays size={21} aria-hidden="true"/><div><span>Primeira revisão sugerida, se começar hoje</span><strong>{review || "Em 4 semanas"}</strong></div></div>
     <p className={styles.note}>{direction === "Recomposição corporal" || chart?.equal ? "A evolução também será acompanhada por desempenho, medidas e registros de progresso, não só pelo peso. " : ""}O gráfico apresenta a meta, não uma previsão. A data é um marco para reavaliar seu plano, não uma garantia de resultado.</p>

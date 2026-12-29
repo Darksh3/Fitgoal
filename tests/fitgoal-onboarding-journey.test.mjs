@@ -35,3 +35,25 @@ test("recaps don't alter canonical question advancement or call AI", () => {
   assert.doesNotMatch(component,/fetch\(|timeToGoal|calorieGoal/)
   assert.match(component,/não uma previsão/)
 })
+
+test("original cubic path matches both exact plotted endpoints and a bounded axis", () => {
+  for (const [start, goal] of [[75,80],[80,75],[75,75],[75.3,75.6],[43,103],[240,500]]) {
+    const chart = weightGoalChart(start,goal)
+    assert.ok(chart.curve.startsWith(`M 40.00 ${chart.startY.toFixed(2)} C`))
+    assert.ok(chart.curve.endsWith(`330.00 ${chart.goalY.toFixed(2)}`))
+    assert.equal((chart.curve.match(/ C /g)||[]).length,4)
+    assert.ok(chart.min <= Math.min(start,goal) && chart.max >= Math.max(start,goal))
+    assert.ok(chart.ticks.length >= 2 && chart.ticks.length <= 9)
+    assert.ok(chart.ticks.every((tick,i,a)=>i===0||tick.weight<a[i-1].weight))
+  }
+})
+
+test("SVG uses valid gradient coordinates for flat curves and illustrates rather than forecasting", async () => {
+  const { goalCurveSvg } = await import("../lib/onboarding-journey.ts")
+  const svg = goalCurveSvg(75,75)
+  assert.match(svg,/gradientUnits="userSpaceOnUse"/)
+  assert.match(svg,/Trajeto ilustrativo/)
+  assert.match(svg,/Meta informada/)
+  assert.doesNotMatch(svg,/NaN|Infinity|undefined/)
+  assert.equal(goalCurveSvg("invalid",75),null)
+})
