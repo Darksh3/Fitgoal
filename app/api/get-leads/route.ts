@@ -1,9 +1,11 @@
+import { isAdminRequest } from "@/lib/adminServerVerify"
 import { db } from "@/lib/firebase"
 import { collection, query, where, orderBy, limit, getDocs } from "firebase/firestore"
 
 export const dynamic = "force-dynamic"
 
 export async function GET(req: Request) {
+  if (!(await isAdminRequest())) return Response.json({ error: "Não autorizado" }, { status: 401 })
   try {
     const { searchParams } = new URL(req.url)
     const status = searchParams.get("status") || "quiz_completed"

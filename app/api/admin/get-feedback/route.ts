@@ -1,7 +1,9 @@
+import { isAdminRequest } from "@/lib/adminServerVerify"
 import { NextRequest, NextResponse } from "next/server"
 import { admin } from "@/lib/firebaseAdmin"
 
 export async function GET(request: NextRequest) {
+  if (!(await isAdminRequest())) return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
   try {
     console.log("[v0] GET_FEEDBACK - Buscando todos os feedbacks")
 

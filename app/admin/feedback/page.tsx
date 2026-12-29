@@ -2,8 +2,6 @@
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { onAuthStateChanged } from "firebase/auth"
-import { auth } from "@/lib/firebaseClient"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Trash2, Check, Archive, Mail, User, Calendar, Phone } from "lucide-react"
@@ -14,42 +12,32 @@ interface Feedback {
   email: string
   userName: string
   feedbackText: string
+  userPhone?: string
   status: "new" | "read" | "archived"
   createdAt: any
 }
 
 export default function AdminFeedbackPage() {
   const router = useRouter()
-  const [user, setUser] = useState<any>(null)
+  const [error, setError] = useState("")
   const [loading, setLoading] = useState(true)
   const [feedbacks, setFeedbacks] = useState<Feedback[]>([])
   const [filter, setFilter] = useState<"all" | "new" | "read" | "archived">("all")
   const [deleting, setDeleting] = useState<string | null>(null)
 
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      if (currentUser) {
-        // Check if admin
-        setUser(currentUser)
-        fetchFeedbacks()
-      } else {
-        router.push("/auth")
-      }
-    })
-
-    return () => unsubscribe()
-  }, [router])
+  useEffect(() => { fetchFeedbacks() }, [])
 
   const fetchFeedbacks = async () => {
     try {
       console.log("[v0] ADMIN_FEEDBACK - Buscando feedback")
       const response = await fetch("/api/admin/get-feedback")
+      if (!response.ok) throw new Error("Falha ao carregar feedbacks.")
       if (response.ok) {
         const data = await response.json()
         setFeedbacks(data)
       }
     } catch (error) {
-      console.error("[v0] ADMIN_FEEDBACK - Erro ao buscar:", error)
+      setError("Não foi possível carregar os feedbacks. Recarregue a página.")
     } finally {
       setLoading(false)
     }
@@ -63,13 +51,15 @@ export default function AdminFeedbackPage() {
         body: JSON.stringify({ feedbackId, status: newStatus }),
       })
 
+      if (!response.ok) throw new Error("Não foi possível salvar a alteração.")
       if (response.ok) {
+        setError("")
         setFeedbacks((prev) =>
           prev.map((f) => (f.id === feedbackId ? { ...f, status: newStatus as any } : f))
         )
       }
     } catch (error) {
-      console.error("[v0] ADMIN_FEEDBACK - Erro ao atualizar:", error)
+      setError("Não foi possível atualizar o status.")
     }
   }
 
@@ -84,11 +74,13 @@ export default function AdminFeedbackPage() {
         body: JSON.stringify({ feedbackId }),
       })
 
+      if (!response.ok) throw new Error("Não foi possível salvar a alteração.")
       if (response.ok) {
+        setError("")
         setFeedbacks((prev) => prev.filter((f) => f.id !== feedbackId))
       }
     } catch (error) {
-      console.error("[v0] ADMIN_FEEDBACK - Erro ao deletar:", error)
+      setError("Não foi possível excluir o feedback.")
     } finally {
       setDeleting(null)
     }
@@ -115,7 +107,8 @@ export default function AdminFeedbackPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="p-6 space-y-6">
+      {error && <p role="alert" className="text-red-400">{error}</p>}
       <div>
         <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-2">Feedback dos Usuários</h1>
         <p className="text-gray-600 dark:text-gray-400">
@@ -145,7 +138,9 @@ export default function AdminFeedbackPage() {
 
       {/* Feedbacks List */}
       <div className="space-y-4">
-        {filteredFeedbacks.length === 0 ? (
+        {error && feedbacks.length === 0 ? (
+          <p className="text-slate-400">Dados indisponíveis.</p>
+        ) : filteredFeedbacks.length === 0 ? (
           <div className="text-center py-12 bg-gray-50 dark:bg-gray-800 rounded-lg">
             <p className="text-gray-500 dark:text-gray-400">Nenhum feedback encontrado</p>
           </div>

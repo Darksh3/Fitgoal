@@ -1,9 +1,10 @@
+import { isAdminRequest } from "@/lib/adminServerVerify"
 import { NextRequest, NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebaseAdmin"
 
 export async function GET(request: NextRequest) {
   try {
-    const isAdmin = true // TODO: Add admin auth check
+    const isAdmin = await isAdminRequest()
 
     if (!isAdmin) {
       return NextResponse.json({ error: "Não autorizado" }, { status: 401 })

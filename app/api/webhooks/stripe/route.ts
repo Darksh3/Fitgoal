@@ -47,7 +47,10 @@ export async function POST(request: NextRequest) {
                       await adminDb.collection("payments").doc(intent.id).set(
                         {
                                       status: "CONFIRMED",
-                                      confirmedAt: admin.firestore.FieldValue.serverTimestamp(),
+                                      value: intent.amount_received / 100,
+                                      currency: intent.currency.toUpperCase(),
+                                      gateway: "stripe",
+                                      confirmedAt: admin.firestore.Timestamp.fromMillis(event.created * 1000),
                                       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
                         },
                         { merge: true }

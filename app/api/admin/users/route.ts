@@ -1,82 +1,74 @@
 import { NextRequest, NextResponse } from "next/server"
 import { adminDb, auth } from "@/lib/firebaseAdmin"
 import { isAdminRequest } from "@/lib/adminServerVerify"
+import { accessStatus, expirationDate, isoDate, limitParam } from "@/lib/admin-metrics"
 
-export async function GET(request: NextRequest) {
-    const isAdmin = await isAdminRequest()
-    if (!isAdmin) {
-          return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
-    }
-
-  try {
-        const { searchParams } = new URL(request.url)
-        const userId = searchParams.get("userId")
-
-      // Se um userId específico for passado, buscar apenas esse documento
-      if (userId) {
-              const leadsDoc = await adminDb.collection("leads").doc(userId).get()
-              if (!leadsDoc.exists) {
-                        return NextResponse.json({ users: [] })
-              }
-              const data = leadsDoc.data()!
-              const user = {
-                        id: leadsDoc.id,
-                        ...data,
-                        visitedResults: data.visitedResults || false,
-                        visitedCheckout: data.visitedCheckout || false,
-              }
-              return NextResponse.json({ users: [user] })
-      }
-
-      // Busca geral com limite para evitar leitura de coleção inteira
-      const limit = parseInt(searchParams.get("limit") || "200")
-        const leadsSnap = await adminDb.collection("leads").limit(limit).get()
-
-      const users = leadsSnap.docs.map((d) => {
-              const data = d.data()
-              return {
-                        id: d.id,
-                        ...data,
-                        visitedResults: data.visitedResults || false,
-                        visitedCheckout: data.visitedCheckout || false,
-              }
-      })
-
-      return NextResponse.json({ users })
-  } catch (error) {
-        console.error("[v0] Error fetching users:", error)
-        return NextResponse.json({ error: "Erro ao carregar usuários" }, { status: 500 })
+const validId = (id: unknown): id is string => typeof id === "string" && id.length > 0 && id.length <= 128 && !id.includes("/")
+function presentUser(id: string, data: Record<string, any>, lead: Record<string, any> = {}) {
+  return {
+    id, uid: id, email: data.email || lead.email || null, name: data.name || lead.name || null,
+    subscriptionStatus: data.subscriptionStatus ?? null, accessStatus: accessStatus(data, Date.now()),
+    plan: data.planName || data.plan || data.planType || data.subscription || null,
+    visitedResults: data.visitedResults ?? lead.visitedResults ?? false,
+    visitedCheckout: data.visitedCheckout ?? lead.visitedCheckout ?? false,
+    createdAt: isoDate(data.createdAt), expirationDate: expirationDate(data),
+    blocked: data.blocked === true || data.isBlocked === true,
   }
 }
-
-export async function POST(request: Request) {
-    const isAdmin = await isAdminRequest()
-    if (!isAdmin) {
-          return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
-    }
-
+export async function GET(request: NextRequest) {
+  if (!(await isAdminRequest())) return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
+  if (!adminDb) return NextResponse.json({ error: "Banco de dados indisponível" }, { status: 503 })
   try {
-        const { userId, action, email, password, blocked } = await request.json()
-
-      if (action === "update-email") {
-              await auth.updateUser(userId, { email })
-              await adminDb.collection("users").doc(userId).update({ email })
-              return NextResponse.json({ success: true, message: "Email atualizado" })
-      }
-
-      if (action === "update-password") {
-              await auth.updateUser(userId, { password })
-              return NextResponse.json({ success: true, message: "Senha atualizada" })
-      }
-
-      if (action === "toggle-block") {
-              await adminDb.collection("users").doc(userId).update({ blocked: blocked })
-              return NextResponse.json({ success: true, message: blocked ? "Usuário bloqueado" : "Usuário desbloqueado" })
-      }
-
-      return NextResponse.json({ error: "Ação inválida" }, { status: 400 })
-  } catch (error) {
-        console.error("[v0] Error updating user:", error)
-        return NextResponse.json({ error: "Erro ao atualizar usuário" }, { status: 500 })
+    const { searchParams } = new URL(request.url)
+    const userId = searchParams.get("userId")
+    const users = adminDb.collection("users")
+    if (userId !== null) {
+      if (!validId(userId)) return NextResponse.json({ error: "Identificador inválido" }, { status: 400 })
+      const doc = await users.doc(userId).get()
+      if (!doc.exists) return NextResponse.json({ users: [], total: 0 })
+      const data = doc.data()!
+      const leadId = validId(data.leadId) ? data.leadId : userId
+      const lead = await adminDb.collection("leads").doc(leadId).get()
+      return NextResponse.json({ users: [presentUser(doc.id, data, lead.data() || {})], total: 1 })
+    }
+    const limit = limitParam(searchParams.get("limit"), 200)
+    const snapshot = await users.limit(limit + 1).get()
+    const docs = snapshot.docs.slice(0, limit)
+    const leadRefs = [...new Set(docs.map(d => validId(d.data().leadId) ? d.data().leadId : d.id))].map(id => adminDb!.collection("leads").doc(id))
+    const leadDocs = leadRefs.length ? await adminDb.getAll(...leadRefs) : []
+    const leadMap = new Map(leadDocs.map(d => [d.id, d.data()]))
+    const result = docs.map(d => presentUser(d.id, d.data(), leadMap.get(validId(d.data().leadId) ? d.data().leadId : d.id) || {}))
+    return NextResponse.json({ users: result, total: result.length, partial: snapshot.size > limit })
+  } catch {
+    return NextResponse.json({ error: "Erro ao carregar usuários" }, { status: 500 })
+  }
+}
+export async function POST(request: Request) {
+  if (!(await isAdminRequest())) return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
+  if (!adminDb || !auth) return NextResponse.json({ error: "Serviço indisponível" }, { status: 503 })
+  try {
+    const { userId, action, email, password, blocked } = await request.json()
+    if (!validId(userId)) return NextResponse.json({ error: "Identificador inválido" }, { status: 400 })
+    const ref = adminDb.collection("users").doc(userId)
+    if (!(await ref.get()).exists) return NextResponse.json({ error: "Usuário não encontrado" }, { status: 404 })
+    if (action === "update-email" && typeof email === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      await auth.updateUser(userId, { email })
+      await ref.update({ email })
+      return NextResponse.json({ success: true, message: "Email atualizado" })
+    }
+    if (action === "update-password" && typeof password === "string" && password.length >= 8) {
+      await auth.updateUser(userId, { password })
+      await auth.revokeRefreshTokens(userId)
+      return NextResponse.json({ success: true, message: "Senha atualizada" })
+    }
+    if (action === "toggle-block" && typeof blocked === "boolean") {
+      await auth.updateUser(userId, { disabled: blocked })
+      if (blocked) await auth.revokeRefreshTokens(userId)
+      await ref.update({ blocked, isBlocked: blocked })
+      return NextResponse.json({ success: true, message: blocked ? "Usuário bloqueado" : "Usuário desbloqueado" })
+    }
+    return NextResponse.json({ error: "Ação ou dados inválidos" }, { status: 400 })
+  } catch {
+    return NextResponse.json({ error: "Erro ao atualizar usuário" }, { status: 500 })
   }
 }

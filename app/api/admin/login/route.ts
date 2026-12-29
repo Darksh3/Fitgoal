@@ -1,56 +1,49 @@
 import { NextResponse } from "next/server"
-import jwt from "jsonwebtoken"
+import { createHmac } from "node:crypto"
 import { serialize } from "cookie"
+import { adminDb } from "@/lib/firebaseAdmin"
+import { ADMIN_SESSION_COOKIE, ADMIN_SESSION_SECONDS, createAdminSession, safeCredentialEqual, isSameOriginAdminRequest } from "@/lib/admin-session"
+
+const WINDOW_MS = 15 * 60 * 1000
+const MAX_ATTEMPTS = 10
+const headers = { "Cache-Control": "private, no-store" }
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json()
-    const { email, password } = body
+    if (!isSameOriginAdminRequest(req)) return NextResponse.json({ error: "Origem não autorizada" }, { status: 403, headers })
+    const expectedEmail = process.env.ADMIN_EMAIL
+    const expectedPassword = process.env.ADMIN_PASSWORD
+    const secret = process.env.ADMIN_JWT_SECRET
+    if (!expectedEmail || !expectedPassword || !secret || !adminDb)
+      return NextResponse.json({ error: "Autenticação administrativa temporariamente indisponível" }, { status: 503, headers })
 
-    // 🔐 Validação básica
-    if (!email || !password) {
-      return NextResponse.json(
-        { error: "Credenciais inválidas" },
-        { status: 401 }
-      )
-    }
-
-    // 🔐 Credenciais do admin (vem do .env)
-    if (
-      email !== process.env.ADMIN_EMAIL ||
-      password !== process.env.ADMIN_PASSWORD
-    ) {
-      return NextResponse.json(
-        { error: "Email ou senha incorretos" },
-        { status: 401 }
-      )
-    }
-
-    // 🎟️ Gera JWT de admin
-    const token = jwt.sign(
-      { role: "admin", email },
-      process.env.ADMIN_JWT_SECRET as string,
-      { expiresIn: "7d" }
-    )
-
-    // 🍪 Cookie httpOnly (seguro) - para requisições do servidor
-    const cookie = serialize("admin_token", token, {
-      httpOnly: false, // Permitir que o frontend leia
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 7, // 7 dias
+    // Vercel supplies the forwarded client address. Do not store raw IPs.
+    const ip = (req.headers.get("x-vercel-forwarded-for") || req.headers.get("x-real-ip") || "unknown").split(",")[0].trim()
+    const key = createHmac("sha256", secret).update(ip).digest("hex")
+    const ref = adminDb.collection("adminLoginRateLimits").doc(key)
+    const now = Date.now()
+    const allowed = await adminDb.runTransaction(async tx => {
+      const data = (await tx.get(ref)).data()
+      const windowEnd = typeof data?.windowEnd === "number" ? data.windowEnd : 0
+      const count = windowEnd > now && Number.isInteger(data?.count) ? data!.count : 0
+      if (count >= MAX_ATTEMPTS) return false
+      tx.set(ref, { count: count + 1, windowEnd: windowEnd > now ? windowEnd : now + WINDOW_MS })
+      return true
     })
+    if (!allowed) return NextResponse.json({ error: "Muitas tentativas. Aguarde alguns minutos." }, { status: 429, headers: { ...headers, "Retry-After": "900" } })
 
-    const response = NextResponse.json({ success: true, token })
-    response.headers.set("Set-Cookie", cookie)
-
+    const body = await req.json().catch(() => null)
+    const email = typeof body?.email === "string" ? body.email.trim() : ""
+    const validEmail = safeCredentialEqual(email, expectedEmail)
+    const validPassword = safeCredentialEqual(body?.password, expectedPassword)
+    if (!validEmail || !validPassword) return NextResponse.json({ error: "Email ou senha incorretos" }, { status: 401, headers })
+    const token = createAdminSession(expectedEmail)
+    const options = { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, path: "/" }
+    const response = NextResponse.json({ success: true }, { headers })
+    response.headers.append("Set-Cookie", serialize(ADMIN_SESSION_COOKIE, token, { ...options, maxAge: ADMIN_SESSION_SECONDS }))
+    response.headers.append("Set-Cookie", serialize("admin_token", "", { ...options, maxAge: 0 }))
     return response
-  } catch (error) {
-    console.error("Admin login error:", error)
-    return NextResponse.json(
-      { error: "Erro interno no servidor" },
-      { status: 500 }
-    )
+  } catch {
+    return NextResponse.json({ error: "Não foi possível autenticar. Tente novamente." }, { status: 503, headers })
   }
 }

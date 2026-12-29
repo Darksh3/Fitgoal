@@ -1,74 +1,26 @@
 import { NextRequest, NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebaseAdmin"
 import { isAdminRequest } from "@/lib/adminServerVerify"
-
-interface Payment {
-  id: string
-  asaasPaymentId?: string
-  leadId?: string
-  userId?: string
-  status: string
-  value: number
-  billingType?: string
-  customerEmail?: string
-  customerName?: string
-  confirmedDate?: string
-  createdAt?: string
-  updatedAt?: string
-  description?: string
-}
+import { limitParam, METRIC_SCAN_LIMIT, normalizePayment, paymentStats } from "@/lib/admin-metrics"
 
 export async function GET(request: NextRequest) {
+  if (!(await isAdminRequest())) return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
+  if (!adminDb) return NextResponse.json({ error: "Banco de dados indisponível" }, { status: 503 })
   try {
-    const isAdmin = await isAdminRequest()
-    if (!isAdmin) {
-      return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
-    }
-
     const { searchParams } = new URL(request.url)
     const status = searchParams.get("status")
-    const limit = parseInt(searchParams.get("limit") || "100")
-    const daysAgo = parseInt(searchParams.get("daysAgo") || "30")
-
-    let query = adminDb.collection("payments")
-
-    // Filter by status if provided
-    if (status && status !== "all") {
-      query = query.where("status", "==", status)
-    }
-
-    // Filter by date range
-    if (daysAgo > 0) {
-      const dateFilter = new Date()
-      dateFilter.setDate(dateFilter.getDate() - daysAgo)
-      query = query.where("updatedAt", ">=", dateFilter.toISOString())
-    }
-
-    const snapshot = await query.orderBy("updatedAt", "desc").limit(limit).get()
-
-    const payments: Payment[] = snapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    })) as Payment[]
-
-    // Calculate summary stats
-    const stats = {
-      total: payments.length,
-      confirmed: payments.filter((p) => p.status === "CONFIRMED").length,
-      pending: payments.filter((p) => p.status === "PENDING").length,
-      failed: payments.filter((p) => p.status === "OVERDUE" || p.status === "FAILED").length,
-      totalValue: payments
-        .filter((p) => p.status === "CONFIRMED")
-        .reduce((sum, p) => sum + (p.value || 0), 0),
-    }
-
-    return NextResponse.json({
-      payments,
-      stats,
-      timestamp: new Date().toISOString(),
-    })
-  } catch (error) {
-    console.error("[v0] Error fetching payments:", error)
+    const limit = limitParam(searchParams.get("limit"), 100)
+    const daysAgo = searchParams.get("daysAgo") === "0" ? 0 : limitParam(searchParams.get("daysAgo"), 30, 365)
+    const snapshot = await adminDb.collection("payments").limit(METRIC_SCAN_LIMIT + 1).get()
+    if (snapshot.size > METRIC_SCAN_LIMIT) return NextResponse.json({ error: "Limite de consolidação atingido. É necessário paginar a base." }, { status: 409 })
+    const now = Date.now()
+    const all = snapshot.docs.map(d => normalizePayment(d.id, d.data())).filter(p => !p.test)
+    const withoutDate = all.filter(p => !p.activityDate).length
+    const selected = all.filter(p => (!status || status === "all" || p.status === status) &&
+      (!daysAgo || (p.activityDate && Date.parse(p.activityDate) >= now - daysAgo * 86400000 && Date.parse(p.activityDate) <= now)))
+      .sort((a,b) => (b.activityDate || "").localeCompare(a.activityDate || "") || a.id.localeCompare(b.id))
+    return NextResponse.json({ payments: selected.slice(0, limit), stats: paymentStats(selected), total: selected.length, partial: selected.length > limit, withoutDate, daysAgo, timestamp: new Date(now).toISOString() })
+  } catch {
     return NextResponse.json({ error: "Erro ao carregar pagamentos" }, { status: 500 })
   }
 }

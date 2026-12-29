@@ -1,9 +1,12 @@
+import { isAdminRequest } from "@/lib/adminServerVerify"
 import { NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebaseAdmin"
 
 export async function POST(req: Request) {
+  if (!(await isAdminRequest())) return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
   try {
     const { limit = 100 } = await req.json()
+    if (!Number.isInteger(limit) || limit < 1 || limit > 500) return NextResponse.json({ error: "Limite inválido" }, { status: 400 })
 
     // Buscar todos os users com initialWeight = "0" ou não definido
     const usersSnap = await adminDb

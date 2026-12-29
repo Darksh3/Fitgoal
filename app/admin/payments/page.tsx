@@ -10,7 +10,8 @@ interface Payment {
   asaasPaymentId?: string
   leadId?: string
   status: string
-  value: number
+  value: number | null
+  currency?: string
   billingType?: string
   customerEmail?: string
   customerName?: string
@@ -22,6 +23,8 @@ interface Payment {
 export default function PaymentsPage() {
   const [payments, setPayments] = useState<Payment[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState("")
+  const [notice, setNotice] = useState("")
   const [searchQuery, setSearchQuery] = useState("")
   const [selectedStatus, setSelectedStatus] = useState("all")
   const [stats, setStats] = useState({
@@ -29,7 +32,7 @@ export default function PaymentsPage() {
     confirmed: 0,
     pending: 0,
     failed: 0,
-    totalValue: 0,
+    totalValue: null as number | null,
   })
 
   useEffect(() => {
@@ -41,10 +44,14 @@ export default function PaymentsPage() {
       setLoading(true)
       const response = await fetch("/api/admin/payments?limit=500")
       const data = await response.json()
+      if (!response.ok) throw new Error(data.error || "Erro ao carregar pagamentos")
+      setError("")
       setPayments(data.payments || [])
-      setStats(data.stats || {})
+      setStats(data.stats)
+      setNotice([data.partial ? "Lista limitada; indicadores incluem todos os registros do período." : "", data.withoutDate ? data.withoutDate + " registro(s) sem data fora do período." : ""].filter(Boolean).join(" "))
     } catch (error) {
-      console.error("[v0] Error fetching payments:", error)
+      setError(error instanceof Error ? error.message : "Erro ao carregar pagamentos")
+      setPayments([])
     } finally {
       setLoading(false)
     }
@@ -79,30 +86,32 @@ export default function PaymentsPage() {
       {/* Header */}
       <div>
         <h1 className="text-3xl font-bold text-white mb-2">Pagamentos</h1>
-        <p className="text-slate-400">Gerenciar transações do Asaas e assinaturas</p>
+        <p className="text-slate-400">Transações registradas de Stripe e Asaas · últimos 30 dias (por atividade)</p>
       </div>
 
+      {error && <p className="text-red-300" role="alert">{error}</p>}
+      {notice && <p className="text-amber-300">{notice}</p>}
       {/* Stats */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
         <Card className="bg-slate-900 border-slate-800 p-6">
           <p className="text-slate-400 text-sm mb-2">Total de Transações</p>
-          <p className="text-3xl font-bold text-white">{stats.total}</p>
+          <p className="text-3xl font-bold text-white">{error || loading ? "—" : stats.total}</p>
         </Card>
         <Card className="bg-slate-900 border-slate-800 p-6">
           <p className="text-slate-400 text-sm mb-2">Confirmadas</p>
-          <p className="text-3xl font-bold text-green-400">{stats.confirmed}</p>
+          <p className="text-3xl font-bold text-green-400">{error || loading ? "—" : stats.confirmed}</p>
         </Card>
         <Card className="bg-slate-900 border-slate-800 p-6">
           <p className="text-slate-400 text-sm mb-2">Pendentes</p>
-          <p className="text-3xl font-bold text-yellow-400">{stats.pending}</p>
+          <p className="text-3xl font-bold text-yellow-400">{error || loading ? "—" : stats.pending}</p>
         </Card>
         <Card className="bg-slate-900 border-slate-800 p-6">
           <p className="text-slate-400 text-sm mb-2">Falhadas</p>
-          <p className="text-3xl font-bold text-red-400">{stats.failed}</p>
+          <p className="text-3xl font-bold text-red-400">{error || loading ? "—" : stats.failed}</p>
         </Card>
         <Card className="bg-slate-900 border-slate-800 p-6">
           <p className="text-slate-400 text-sm mb-2">Receita Confirmada</p>
-          <p className="text-2xl font-bold text-lime-400">R$ {stats.totalValue.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</p>
+          <p className="text-2xl font-bold text-lime-400">{error || loading || stats.totalValue === null ? "—" : stats.totalValue.toLocaleString("pt-BR", {style:"currency",currency:"BRL"})}</p>
         </Card>
       </div>
 
@@ -147,20 +156,22 @@ export default function PaymentsPage() {
                 <th className="px-6 py-3 text-left text-sm font-semibold text-slate-300">Valor</th>
                 <th className="px-6 py-3 text-left text-sm font-semibold text-slate-300">Tipo</th>
                 <th className="px-6 py-3 text-left text-sm font-semibold text-slate-300">Data</th>
-                <th className="px-6 py-3 text-center text-sm font-semibold text-slate-300">Ações</th>
+                
               </tr>
             </thead>
 
             <tbody className="divide-y divide-slate-800">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-8 text-center text-slate-400">
+                  <td colSpan={5} className="px-6 py-8 text-center text-slate-400">
                     Carregando pagamentos...
                   </td>
                 </tr>
+              ) : error ? (
+                <tr><td colSpan={5} className="px-6 py-8 text-center text-red-300">Dados indisponíveis</td></tr>
               ) : filteredPayments.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-8 text-center text-slate-400">
+                  <td colSpan={5} className="px-6 py-8 text-center text-slate-400">
                     Nenhum pagamento encontrado
                   </td>
                 </tr>
@@ -176,17 +187,13 @@ export default function PaymentsPage() {
                         </span>
                       </td>
                       <td className="px-6 py-4 text-sm text-white font-semibold">
-                        R$ {payment.value.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        {payment.value === null ? "—" : (payment.currency || "") + " " + payment.value.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
                       </td>
                       <td className="px-6 py-4 text-sm text-slate-300">{payment.billingType || "-"}</td>
                       <td className="px-6 py-4 text-sm text-slate-400">
                         {payment.confirmedDate ? new Date(payment.confirmedDate).toLocaleDateString("pt-BR") : "-"}
                       </td>
-                      <td className="px-6 py-4 text-center">
-                        <button className="p-2 hover:bg-slate-700 rounded-lg text-slate-400 hover:text-white transition-colors">
-                          <MoreVertical className="w-4 h-4" />
-                        </button>
-                      </td>
+
                     </tr>
                   )
                 })

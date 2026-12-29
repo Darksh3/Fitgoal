@@ -1,3 +1,5 @@
+import { requireUser } from "@/lib/require-user"
+import { readProgressPhoto, progressPhotoId } from "@/lib/progress-photo-storage"
 import { type NextRequest, NextResponse } from "next/server"
 import { openai } from "@ai-sdk/openai"
 import { generateText } from "ai"
@@ -7,10 +9,14 @@ export async function POST(request: NextRequest) {
   try {
     const { userId, currentPhotoUrl, photoType } = await request.json()
 
-    if (!userId || !currentPhotoUrl || !photoType) {
+    if (typeof userId !== "string" || !progressPhotoId(currentPhotoUrl) || !["front","back","side-left","side-right","side"].includes(photoType)) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
     }
 
+    const identity = await requireUser(request, userId)
+    if (identity instanceof Response) return identity
+    const current = await readProgressPhoto(identity.uid, currentPhotoUrl)
+    if (!current) return NextResponse.json({ error: "Foto não encontrada" }, { status: 404 })
     const threeWeeksAgo = new Date()
     threeWeeksAgo.setDate(threeWeeksAgo.getDate() - 21)
 
@@ -31,6 +37,8 @@ export async function POST(request: NextRequest) {
     }
 
     const previousPhoto = previousPhotosQuery.docs[0].data()
+    const previous = await readProgressPhoto(identity.uid, previousPhoto.photoUrl)
+    if (!previous) return NextResponse.json({ success: false, message: "A foto anterior ainda não está no armazenamento protegido." })
 
     const comparisonPrompt = `
     Você é um personal trainer especialista. Compare estas duas fotos de progresso fitness da mesma pessoa.
@@ -62,8 +70,8 @@ export async function POST(request: NextRequest) {
           role: "user",
           content: [
             { type: "text", text: comparisonPrompt },
-            { type: "image", image: previousPhoto.photoUrl },
-            { type: "image", image: currentPhotoUrl },
+            { type: "image", image: previous.bytes },
+            { type: "image", image: current.bytes },
           ],
         },
       ],

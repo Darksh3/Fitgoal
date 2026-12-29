@@ -1,3 +1,5 @@
+import { requireUser } from "@/lib/require-user"
+import { readProgressPhoto, progressPhotoId } from "@/lib/progress-photo-storage"
 import { type NextRequest, NextResponse } from "next/server"
 import { openai } from "@ai-sdk/openai"
 import { generateText } from "ai"
@@ -20,18 +22,12 @@ export async function POST(request: NextRequest) {
     console.log("[v0] API: Starting photo analysis")
 
     const { photoUrl, photoType, userId, userQuizData } = await request.json()
-    console.log("[v0] API: Received data:", {
-      photoUrl: !!photoUrl,
-      photoType,
-      userId: !!userId,
-      userQuizData: !!userQuizData,
-    })
-
-    if (!photoUrl || !photoType || !userId) {
-      console.log("[v0] API: Missing required fields")
-      return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
-    }
-
+    if (typeof userId !== "string" || !progressPhotoId(photoUrl) || !["front","back","side-left","side-right","side"].includes(photoType))
+      return NextResponse.json({ error: "Foto inválida" }, { status: 400 })
+    const identity = await requireUser(request, userId)
+    if (identity instanceof Response) return identity
+    const image = await readProgressPhoto(identity.uid, photoUrl)
+    if (!image) return NextResponse.json({ error: "Foto não encontrada ou sem autorização" }, { status: 404 })
     console.log("[v0] API: Fetching user data from Firebase")
     const userDocRef = adminDb.collection("users").doc(userId)
     const userDoc = await userDocRef.get()
@@ -242,7 +238,7 @@ export async function POST(request: NextRequest) {
           role: "user",
           content: [
             { type: "text", text: analysisPrompt },
-            { type: "image", image: photoUrl },
+            { type: "image", image: image.bytes },
           ],
         },
       ],

@@ -1,6 +1,7 @@
 "use client"
 
 import type React from "react"
+import { ProtectedProgressPhoto } from "@/components/protected-progress-photo"
 
 import { useState, useRef, useEffect } from "react"
 import { useRouter } from "next/navigation"
@@ -238,6 +239,14 @@ export default function AnaliseCorporalPage() {
     if (!user) return
 
     try {
+      const photoRecord = photos.find(item => item.id === id)
+      const references = photoRecord?.photos?.map(p => p.photoUrl) || (photoRecord?.photoUrl ? [photoRecord.photoUrl] : [])
+      const token = await user.getIdToken()
+      for (const ref of new Set(references)) {
+        if (!ref.startsWith("/api/progress-photo/")) continue
+        const result = await fetch(ref, { method: "DELETE", headers: { Authorization: "Bearer " + token } })
+        if (!result.ok && result.status !== 404) throw new Error("Não foi possível remover todas as fotos.")
+      }
       await deleteDoc(doc(db, "progressPhotos", id))
       console.log("[v0] Photo deleted successfully:", id)
     } catch (error) {
@@ -542,6 +551,7 @@ export default function AnaliseCorporalPage() {
     setCurrentAnalysis(null)
 
     try {
+      const photoToken = await user.getIdToken()
       console.log("[v0] Starting photo upload and analysis process")
 
       const uploadedPhotos = await Promise.all(
@@ -552,6 +562,7 @@ export default function AnaliseCorporalPage() {
           console.log("[v0] Uploading photo:", photo.type)
           const uploadResponse = await fetch("/api/upload-photo", {
             method: "POST",
+            headers: { Authorization: "Bearer " + photoToken },
             body: formData,
           })
 
@@ -560,7 +571,7 @@ export default function AnaliseCorporalPage() {
           }
 
           const uploadData = await uploadResponse.json()
-          console.log("[v0] Photo uploaded successfully:", uploadData.photoUrl)
+          console.log("[v0] Photo uploaded successfully")
 
           return {
             photoUrl: uploadData.photoUrl,
@@ -573,7 +584,7 @@ export default function AnaliseCorporalPage() {
 
       const analysisResponse = await fetch("/api/analyze-photos-batch", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + photoToken },
         body: JSON.stringify({
           photos: uploadedPhotos,
           userId: user.uid,
@@ -629,17 +640,20 @@ export default function AnaliseCorporalPage() {
     setCurrentAnalysis(null)
 
     try {
+      const photoToken = await user.getIdToken()
       const formData = new FormData()
       formData.append("file", file)
 
       console.log("[v0] Uploading photo...")
       const uploadResponse = await fetch("/api/upload-photo", {
         method: "POST",
+            headers: { Authorization: "Bearer " + photoToken },
         body: formData,
       })
 
+      if (!uploadResponse.ok) throw new Error("Falha ao armazenar a foto com segurança")
       const { photoUrl } = await uploadResponse.json()
-      console.log("[v0] Photo uploaded, URL:", photoUrl)
+      console.log("[v0] Photo uploaded")
 
       console.log("[v0] Starting analysis with data:", {
         photoUrl,
@@ -650,7 +664,7 @@ export default function AnaliseCorporalPage() {
 
       const analysisResponse = await fetch("/api/analyze-photo", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + photoToken },
         body: JSON.stringify({
           photoUrl,
           photoType: selectedPhotoType,
@@ -679,7 +693,7 @@ export default function AnaliseCorporalPage() {
         setIsComparing(true)
         const comparisonResponse = await fetch("/api/compare-progress", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + photoToken },
           body: JSON.JSON.stringify({
             userId: user.uid,
             currentPhotoUrl: photoUrl,
@@ -978,8 +992,8 @@ export default function AnaliseCorporalPage() {
                     {/* Photo Preview */}
                     <div className="flex items-center gap-4">
                       <div className="w-32 h-40 bg-[var(--fg-soft)] rounded-lg overflow-hidden">
-                        <img
-                          src={currentAnalysis.photoUrl || "/placeholder.svg"}
+                        <ProtectedProgressPhoto user={user}
+                            src={currentAnalysis.photoUrl}
                           alt="Foto analisada"
                           className="w-full h-full object-contain"
                         />
@@ -1156,8 +1170,8 @@ export default function AnaliseCorporalPage() {
                     <Card key={photo.id} className={styles.card}>
                       <CardContent className="p-4 space-y-3">
                         <div className="aspect-[3/4] bg-[var(--fg-soft)] rounded-xl overflow-hidden border border-[var(--fg-border)]">
-                          <img
-                            src={photo.photoUrl || "/placeholder.svg"}
+                          <ProtectedProgressPhoto user={user}
+                            src={photo.photoUrl}
                             alt={`Foto ${getPhotoTypeLabel(photo.photoType)}`}
                             className="w-full h-full object-contain"
                           />
@@ -1284,8 +1298,8 @@ export default function AnaliseCorporalPage() {
                                   key={idx}
                                   className="relative aspect-[3/4] rounded-xl overflow-hidden bg-[var(--fg-soft)] border border-[var(--fg-border)]"
                                 >
-                                  <img
-                                    src={p.photoUrl || "/placeholder.svg"}
+                                  <ProtectedProgressPhoto user={user}
+                            src={p.photoUrl}
                                     alt={`Foto ${getPhotoTypeLabel(p.photoType)}`}
                                     className="w-full h-full object-contain"
                                   />

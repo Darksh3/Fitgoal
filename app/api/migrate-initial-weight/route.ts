@@ -4,7 +4,7 @@ export async function POST(request: Request) {
   try {
     // Segurança: verificar se é uma request válida (pode adicionar autenticação se quiser)
     const authHeader = request.headers.get("authorization")
-    if (authHeader !== `Bearer ${process.env.MIGRATION_SECRET_KEY}`) {
+    if (!process.env.MIGRATION_SECRET_KEY || authHeader !== `Bearer ${process.env.MIGRATION_SECRET_KEY}`) {
       return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 })
     }
 

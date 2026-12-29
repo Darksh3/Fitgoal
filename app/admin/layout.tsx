@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { AdminSidebar } from "@/components/admin/admin-sidebar"
 import { AdminTopbar } from "@/components/admin/admin-topbar"
+import { ProtectedAdminRoute } from "@/components/admin/protected-admin-route"
 import { usePathname } from "next/navigation"
 
 export default function AdminLayout({
@@ -10,7 +11,7 @@ export default function AdminLayout({
 }: {
   children: React.ReactNode
 }) {
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
   const pathname = usePathname()
   
   // Não mostrar sidebar/topbar na página de login
@@ -21,12 +22,13 @@ export default function AdminLayout({
   }
 
   return (
+    <ProtectedAdminRoute>
     <div className="flex min-h-screen bg-slate-950">
       {/* Sidebar */}
       <AdminSidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       
       {/* Main Content */}
-      <div className={`flex-1 flex flex-col transition-all duration-300 ${sidebarOpen ? "md:ml-64" : "ml-0"}`}>
+      <div className="flex-1 min-w-0 flex flex-col md:ml-64">
         {/* Topbar */}
         <AdminTopbar onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} sidebarOpen={sidebarOpen} />
         
@@ -44,5 +46,6 @@ export default function AdminLayout({
         />
       )}
     </div>
+    </ProtectedAdminRoute>
   )
 }

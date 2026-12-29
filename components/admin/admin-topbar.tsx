@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { LogOut, Bell, User, Menu } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -13,9 +14,12 @@ interface AdminTopbarProps {
 export function AdminTopbar({ onToggleSidebar, sidebarOpen }: AdminTopbarProps) {
   const router = useRouter()
 
-  const handleLogout = () => {
-    clearAdminToken()
-    router.push("/admin/login")
+  const [logoutError, setLogoutError] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
+  const handleLogout = async () => {
+    setLogoutError(false); setLoggingOut(true)
+    try { await clearAdminToken(); router.replace("/admin/login"); router.refresh() }
+    catch { setLogoutError(true) } finally { setLoggingOut(false) }
   }
 
   return (
@@ -25,7 +29,8 @@ export function AdminTopbar({ onToggleSidebar, sidebarOpen }: AdminTopbarProps) 
         <div className="flex items-center gap-4">
           <button
             onClick={onToggleSidebar}
-            className="p-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
+            aria-label="Abrir menu"
+            className="md:hidden p-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
           >
             <Menu className="w-5 h-5" />
           </button>
@@ -35,9 +40,7 @@ export function AdminTopbar({ onToggleSidebar, sidebarOpen }: AdminTopbarProps) 
         {/* Right Side Actions */}
         <div className="flex items-center gap-4">
           {/* Notifications */}
-          <button className="p-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors">
-            <Bell className="w-5 h-5" />
-          </button>
+
 
           {/* User Menu */}
           <div className="flex items-center gap-3 pl-4 border-l border-slate-800">
@@ -53,6 +56,8 @@ export function AdminTopbar({ onToggleSidebar, sidebarOpen }: AdminTopbarProps) 
           {/* Logout */}
           <Button
             onClick={handleLogout}
+            disabled={loggingOut}
+            aria-label="Sair da conta administrativa"
             variant="ghost"
             size="sm"
             className="ml-4 text-slate-400 hover:text-red-400 hover:bg-red-500/10"
@@ -61,6 +66,7 @@ export function AdminTopbar({ onToggleSidebar, sidebarOpen }: AdminTopbarProps) 
           </Button>
         </div>
       </div>
+      {logoutError && <p role="alert" className="px-6 pb-3 text-sm text-red-400">Não foi possível sair. Tente novamente.</p>}
     </header>
   )
 }

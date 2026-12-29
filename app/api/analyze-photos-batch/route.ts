@@ -1,3 +1,5 @@
+import { requireUser } from "@/lib/require-user"
+import { readProgressPhoto, progressPhotoId } from "@/lib/progress-photo-storage"
 import { type NextRequest, NextResponse } from "next/server"
 import { openai } from "@ai-sdk/openai"
 import { generateText } from "ai"
@@ -25,29 +27,14 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const { photos, userId, userQuizData } = body
 
-    console.log("[v0] API: Received data:", {
-      photosCount: photos?.length,
-      photoUrls: photos?.map((p: any) => p.photoUrl?.substring(0, 50)),
-      userId: !!userId,
-      userQuizData: !!userQuizData,
-    })
-
-    if (!photos || photos.length === 0 || !userId) {
-      console.log("[v0] API: Missing required fields")
-      return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
-    }
-
-    const invalidPhotos = photos.filter((p: any) => !p.photoUrl || !p.photoUrl.startsWith("http"))
-    if (invalidPhotos.length > 0) {
-      console.error("[v0] API: Invalid photo URLs detected:", invalidPhotos)
-      return NextResponse.json(
-        {
-          error: "Invalid photo URLs",
-          details: "Some photos were not uploaded correctly",
-        },
-        { status: 400 },
-      )
-    }
+    if (typeof userId !== "string" || !Array.isArray(photos) || photos.length < 1 || photos.length > 4 ||
+        photos.some(p => !p || !progressPhotoId(p.photoUrl) || !["front", "back", "side-left", "side-right", "side"].includes(p.photoType)) ||
+        new Set(photos.map(p => p.photoType)).size !== photos.length)
+      return NextResponse.json({ error: "Envie de uma a quatro fotos válidas, sem repetir o ângulo." }, { status: 400 })
+    const identity = await requireUser(request, userId)
+    if (identity instanceof Response) return identity
+    const currentImages = await Promise.all(photos.map(p => readProgressPhoto(identity.uid, p.photoUrl)))
+    if (currentImages.some(p => !p)) return NextResponse.json({ error: "Foto não encontrada ou sem autorização." }, { status: 404 })
 
     console.log("[v0] API: Fetching user data from Firebase")
     const userDocRef = adminDb.collection("users").doc(userId)
@@ -164,7 +151,7 @@ export async function POST(request: NextRequest) {
               .filter(
                 (photo: any) =>
                   typeof photo?.photoUrl === "string" &&
-                  photo.photoUrl.startsWith("https://") &&
+                  !!progressPhotoId(photo.photoUrl) &&
                   currentPhotoTypes.has(photo.photoType)
               )
               .map((photo: any) => ({
@@ -173,12 +160,17 @@ export async function POST(request: NextRequest) {
               }))
           : []
 
+        const verifiedPrevious = await Promise.all(comparablePhotos.map(async photo => {
+          try { return await readProgressPhoto(identity.uid, photo.photoUrl) ? photo : null }
+          catch { return null }
+        }))
+        const ownedPhotos = verifiedPrevious.filter((p): p is NonNullable<typeof p> => p !== null)
         if (
           Number.isFinite(previousDate.getTime()) &&
           previousDate.getTime() <= Date.now() &&
-          comparablePhotos.length > 0
+          ownedPhotos.length > 0
         ) {
-          previousPhotos = comparablePhotos
+          previousPhotos = ownedPhotos
 
           previousAnalysis = {
             date: previousDate,
@@ -514,22 +506,16 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
 
     const content: any[] = [{ type: "text", text: systemPrompt + nutritionStrategyPrompt(quiz, currentPlans.scientificCalculations) + "\nPara ajustes concretos de quantidade ou novos alimentos, use foodsAvailableForQuantityChanges e confira a preparação; porções fora da lista podem ser mantidas ou redistribuídas integralmente, sem inventar composição.\n" + workoutFeedbackPrompt(workoutPlan) }]
 
-    // Add previous photos first (marked as OLD in the prompt)
-    if (previousPhotos.length > 0) {
-      console.log("[v0] API: Adding previous photos for visual comparison:")
-      previousPhotos.forEach((photo: any) => {
-        console.log("[v0] API:   - Previous photo:", photo.photoType, photo.photoUrl.substring(0, 50))
-        content.push({ type: "text", text: `Foto anterior — ${describePhotoAngle(photo.photoType)}` })
-        content.push({ type: "image", image: photo.photoUrl })
-      })
+    for (const photo of previousPhotos) {
+      const image = await readProgressPhoto(identity.uid, photo.photoUrl)
+      if (!image) continue
+      content.push({ type: "text", text: `Foto anterior — ${describePhotoAngle(photo.photoType)}` })
+      content.push({ type: "image", image: image.bytes })
     }
-
-    // Then add current photos
-    console.log("[v0] API: Adding current photos:")
-    photos.forEach((photo: any) => {
-      console.log("[v0] API:   - Current photo:", photo.photoType, photo.photoUrl.substring(0, 50))
+    photos.forEach((photo: any, idx: number) => {
+      const image = currentImages[idx]!
       content.push({ type: "text", text: `Foto atual — ${describePhotoAngle(photo.photoType)}` })
-      content.push({ type: "image", image: photo.photoUrl })
+      content.push({ type: "image", image: image.bytes })
     })
 
     let text: string

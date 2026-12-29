@@ -40,7 +40,8 @@ export default function AdminLogin() {
       }
 
       console.log("[v0] Login bem-sucedido, redirecionando...")
-      router.push("/admin/dashboard")
+      router.replace("/admin/dashboard")
+      router.refresh()
     } catch (err: any) {
       setError(err.message || "Falha ao autenticar")
     } finally {
@@ -62,7 +63,8 @@ export default function AdminLogin() {
               <Input
                 id="email"
                 type="email"
-                placeholder="fitgoalcontato@gmail.com"
+                placeholder="Seu email administrativo"
+                autoComplete="username"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="bg-slate-700 border-slate-600 text-white placeholder:text-slate-500"
@@ -75,6 +77,7 @@ export default function AdminLogin() {
               <Input
                 id="password"
                 type="password"
+                autoComplete="current-password"
                 placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

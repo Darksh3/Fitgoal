@@ -1,27 +1,12 @@
-// Admin authentication via cookies (JWT)
-export function getAdminCookie(): string | null {
-  if (typeof document === "undefined") return null
-  
-  const cookies = document.cookie.split("; ")
-  for (const cookie of cookies) {
-    const [name, value] = cookie.split("=")
-    if (name === "admin_token") {
-      return decodeURIComponent(value)
-    }
-  }
-  return null
+// The HttpOnly session is intentionally inaccessible to browser JavaScript.
+export async function isAdminAuthenticated(): Promise<boolean> {
+  const response = await fetch("/api/admin/session", { credentials: "same-origin", cache: "no-store" })
+  if (response.status === 401 || response.status === 403) return false
+  if (!response.ok) throw new Error("Não foi possível verificar a sessão.")
+  return (await response.json()).authenticated === true
 }
 
-export function isAdminAuthenticated(): boolean {
-  const token = getAdminCookie()
-  // Se o cookie admin_token existe, o usuário está autenticado
-  // (o backend garante que ele é um JWT válido)
-  return !!token
-}
-
-export function clearAdminToken(): void {
-  // Limpar o cookie setando maxAge = 0
-  if (typeof document !== "undefined") {
-    document.cookie = "admin_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;"
-  }
+export async function clearAdminToken(): Promise<void> {
+  const response = await fetch("/api/admin/logout", { method: "POST", credentials: "same-origin", cache: "no-store" })
+  if (!response.ok) throw new Error("Não foi possível encerrar a sessão.")
 }

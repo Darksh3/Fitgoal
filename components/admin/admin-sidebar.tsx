@@ -7,7 +7,7 @@ import { BarChart3, Users, Zap, TrendingUp, Settings, Wallet, ListTodo, X, Layer
 const navItems = [
   { label: "Dashboard", href: "/admin", icon: BarChart3 },
   { label: "Leads", href: "/admin/leads", icon: Zap },
-  { label: "Users", href: "/admin/users", icon: Users },
+  { label: "Usuários", href: "/admin/users", icon: Users },
   { label: "Pagamentos", href: "/admin/payments", icon: Wallet },
   { label: "Planos", href: "/admin/plans", icon: ListTodo },
   { label: "Trial Gratuito", href: "/admin/trial", icon: Gift },
@@ -32,7 +32,7 @@ export function AdminSidebar({ isOpen, onClose }: AdminSidebarProps) {
     <aside
       className={`w-64 bg-slate-900 border-r border-slate-800 fixed left-0 top-0 bottom-0 overflow-y-auto transition-transform duration-300 z-50 ${
         isOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
-      } md:relative md:translate-x-0`}
+      } md:translate-x-0`}
     >
       {/* Logo */}
       <div className="p-6 border-b border-slate-800 flex items-center justify-between">
@@ -58,7 +58,7 @@ export function AdminSidebar({ isOpen, onClose }: AdminSidebarProps) {
       <nav className="px-3 py-6 space-y-1">
         {navItems.map((item) => {
           const Icon = item.icon
-          const isActive = pathname === item.href || pathname.startsWith(item.href + "/")
+          const isActive = item.href === "/admin" ? pathname === "/admin" || pathname === "/admin/dashboard" : pathname === item.href || pathname.startsWith(item.href + "/")
           return (
             <Link
               key={item.href}
@@ -78,7 +78,7 @@ export function AdminSidebar({ isOpen, onClose }: AdminSidebarProps) {
       </nav>
 
       {/* Footer */}
-      <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-slate-800 bg-slate-900">
+      <div className="p-4 border-t border-slate-800 bg-slate-900">
         <p className="text-xs text-slate-500 text-center">v1.0 • Admin Panel</p>
       </div>
     </aside>

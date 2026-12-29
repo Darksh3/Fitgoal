@@ -18,6 +18,7 @@ interface FunnelData {
     checkout_rate: string
     payment_rate: string
   }
+  missingDates?: number
   campaigns: Array<{
     name: string
     total: number
@@ -28,6 +29,7 @@ interface FunnelData {
 
 export default function FunnelPage() {
   const [funnelData, setFunnelData] = useState<FunnelData | null>(null)
+  const [error, setError] = useState("")
   const [loading, setLoading] = useState(true)
   const [selectedCampaign, setSelectedCampaign] = useState("all")
   const [daysAgo, setDaysAgo] = useState("30")
@@ -38,19 +40,23 @@ export default function FunnelPage() {
 
   const fetchFunnelData = async () => {
     try {
+      setError("")
       setLoading(true)
-      const campaignParam = selectedCampaign === "all" ? "" : `campaign=${selectedCampaign}`
+      const campaignParam = selectedCampaign === "all" ? "" : `campaign=${encodeURIComponent(selectedCampaign)}`
       const url = `/api/admin/funnel?daysAgo=${daysAgo}${campaignParam ? "&" + campaignParam : ""}`
       const response = await fetch(url)
       const data = await response.json()
+      if (!response.ok) throw new Error(data.error || "Erro ao carregar funil")
       setFunnelData(data)
     } catch (error) {
-      console.error("[v0] Error fetching funnel data:", error)
+      setFunnelData(null)
+      setError(error instanceof Error ? error.message : "Erro ao carregar funil")
     } finally {
       setLoading(false)
     }
   }
 
+  if (error) return <div className="p-6 text-red-300" role="alert">{error} <button onClick={fetchFunnelData} className="underline">Tentar novamente</button></div>
   if (loading || !funnelData) {
     return (
       <div className="p-6 text-center text-slate-400">
@@ -63,28 +69,28 @@ export default function FunnelPage() {
     {
       label: "Leads Totais",
       count: funnelData.funnel.total_leads,
-      conversion: "100%",
+      conversion: funnelData.funnel.total_leads ? "100%" : "—",
       icon: <Users className="w-5 h-5" />,
     },
     {
       label: "Quiz Iniciado",
       count: funnelData.funnel.quiz_started,
-      conversion: funnelData.conversions.quiz_start_rate + "%",
+      conversion: funnelData.conversions.quiz_start_rate === "—" ? "—" : funnelData.conversions.quiz_start_rate + "%",
     },
     {
       label: "Quiz Completo",
       count: funnelData.funnel.quiz_completed,
-      conversion: funnelData.conversions.quiz_completion_rate + "%",
+      conversion: funnelData.conversions.quiz_completion_rate === "—" ? "—" : funnelData.conversions.quiz_completion_rate + "%",
     },
     {
       label: "Checkout Iniciado",
       count: funnelData.funnel.checkout_started,
-      conversion: funnelData.conversions.checkout_rate + "%",
+      conversion: funnelData.conversions.checkout_rate === "—" ? "—" : funnelData.conversions.checkout_rate + "%",
     },
     {
       label: "Pagamento Confirmado",
       count: funnelData.funnel.payment_completed,
-      conversion: funnelData.conversions.payment_rate + "%",
+      conversion: funnelData.conversions.payment_rate === "—" ? "—" : funnelData.conversions.payment_rate + "%",
     },
   ]
 
@@ -93,9 +99,10 @@ export default function FunnelPage() {
       {/* Header */}
       <div>
         <h1 className="text-3xl font-bold text-white mb-2">Funil de Vendas</h1>
-        <p className="text-slate-400">Análise de conversão por etapa</p>
+        <p className="text-slate-400">Coorte de leads pela data de cadastro; etapas reconstituídas dos estados registrados. Para sessões e abandono real do quiz, use Quiz Analytics.</p>
       </div>
 
+      {!!funnelData.missingDates && <p className="text-amber-300">{funnelData.missingDates} registro(s) sem data de cadastro foram excluídos do período.</p>}
       {/* Filters */}
       <Card className="bg-slate-900 border-slate-800 p-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

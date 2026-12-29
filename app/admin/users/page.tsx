@@ -14,6 +14,7 @@ interface User {
   subscriptionStatus?: string
   createdAt?: string
   plan?: string
+  accessStatus?: string
   visitedResults?: boolean
   visitedCheckout?: boolean
 }
@@ -22,6 +23,9 @@ export default function UsersPage() {
   const router = useRouter()
   const [users, setUsers] = useState<User[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState("")
+  const [partial, setPartial] = useState(false)
+  const handleViewUser = (id: string) => router.push("/admin/users/" + encodeURIComponent(id))
   const [searchQuery, setSearchQuery] = useState("")
 
   useEffect(() => {
@@ -33,19 +37,13 @@ export default function UsersPage() {
       setLoading(true)
       const response = await fetch("/api/admin/users")
       const data = await response.json()
-      console.log("[v0] Admin users page received data:", data)
-      console.log("[v0] Users list:", data.users)
-      if (data.users && data.users.length > 0) {
-        console.log("[v0] First user:", {
-          id: data.users[0].id,
-          email: data.users[0].email,
-          visitedResults: data.users[0].visitedResults,
-          visitedCheckout: data.users[0].visitedCheckout,
-        })
-      }
+      if (!response.ok) throw new Error(data.error || "Erro ao carregar usuários")
       setUsers(data.users || [])
+      setPartial(data.partial === true)
+      setError("")
     } catch (error) {
-      console.error("[v0] Error fetching users:", error)
+      setError(error instanceof Error ? error.message : "Erro ao carregar usuários")
+      setUsers([])
     } finally {
       setLoading(false)
     }
@@ -94,9 +92,9 @@ export default function UsersPage() {
   )
 
   const stats = [
-    { label: "Total de Usuários", value: users.length },
-    { label: "Ativos", value: users.filter((u) => u.subscriptionStatus === "active").length },
-    { label: "Inativos", value: users.filter((u) => u.subscriptionStatus !== "active").length },
+    { label: "Usuários na lista", value: loading ? "—" : users.length },
+    { label: "Pagos ativos na lista", value: loading ? "—" : users.filter((u) => u.accessStatus === "paid").length },
+    { label: "Testes ativos na lista", value: loading ? "—" : users.filter((u) => u.accessStatus === "trial").length },
   ]
 
   return (
@@ -105,14 +103,16 @@ export default function UsersPage() {
         <h1 className="text-3xl font-bold text-white mb-2">Usuários</h1>
         <p className="text-slate-400">Gerenciar usuários e suas assinaturas</p>
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {error && <p role="alert" className="text-red-300">{error}</p>}
+      {partial && <p className="text-amber-300">A lista está limitada aos primeiros registros; consulte a visão geral para os totais.</p>}
+      {!error && <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {stats.map((stat, idx) => (
           <Card key={idx} className="bg-slate-900 border-slate-800 p-6">
             <p className="text-slate-400 text-sm mb-2">{stat.label}</p>
             <p className="text-3xl font-bold text-white">{stat.value}</p>
           </Card>
         ))}
-      </div>
+      </div>}
       <div className="space-y-4">
         <Card className="bg-slate-900 border-slate-800 p-4">
           <div className="relative">
@@ -154,6 +154,8 @@ export default function UsersPage() {
             <tbody className="divide-y divide-slate-800">
               {loading ? (
                 <tr><td colSpan={8} className="px-6 py-8 text-center text-slate-400">Carregando usuários...</td></tr>
+              ) : error ? (
+                <tr><td colSpan={8} className="px-6 py-8 text-center text-red-300">Dados indisponíveis</td></tr>
               ) : filteredUsers.length === 0 ? (
                 <tr><td colSpan={8} className="px-6 py-8 text-center text-slate-400">Nenhum usuário encontrado</td></tr>
               ) : (
@@ -173,8 +175,8 @@ export default function UsersPage() {
                       </span>
                     </td>
                     <td className="px-6 py-4">
-                      <span className={`text-xs font-semibold px-2 py-1 rounded-full ${user.subscriptionStatus === "active" ? "bg-green-500/10 text-green-400" : "bg-slate-700/50 text-slate-400"}`}>
-                        {user.subscriptionStatus === "active" ? "Ativo" : "Inativo"}
+                      <span className={`text-xs font-semibold px-2 py-1 rounded-full ${["paid","trial"].includes(user.accessStatus || "") ? "bg-green-500/10 text-green-400" : "bg-slate-700/50 text-slate-400"}`}>
+                        {{paid:"Pago ativo",trial:"Teste ativo",expired:"Expirado",blocked:"Bloqueado",inactive:"Inativo",unknown:"Revisar"}[user.accessStatus || "unknown"] || "Revisar"}
                       </span>
                     </td>
                     <td className="px-6 py-4 text-sm text-slate-400">
@@ -193,7 +195,7 @@ export default function UsersPage() {
         </div>
         <div className="px-6 py-4 border-t border-slate-800 bg-slate-800/50 flex items-center justify-between">
           <p className="text-sm text-slate-400">{filteredUsers.length} usuários</p>
-          <p className="text-sm text-slate-500">Total: {users.length} usuários</p>
+          <p className="text-sm text-slate-500">Na lista: {users.length} usuários</p>
         </div>
       </Card>
     </div>

@@ -1,11 +1,13 @@
+import { isAdminRequest } from "@/lib/adminServerVerify"
 import { NextRequest, NextResponse } from "next/server"
 import { admin } from "@/lib/firebaseAdmin"
 
 export async function POST(request: NextRequest) {
+  if (!(await isAdminRequest())) return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
   try {
     const { feedbackId } = await request.json()
 
-    if (!feedbackId) {
+    if (typeof feedbackId !== "string" || !feedbackId || feedbackId.includes("/")) {
       return NextResponse.json(
         { error: "feedbackId é obrigatório" },
         { status: 400 }

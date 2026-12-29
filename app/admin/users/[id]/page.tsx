@@ -16,6 +16,7 @@ interface UserInfo {
       plan?: string
       subscriptionStatus?: string
       createdAt?: string
+      accessStatus?: string
 }
 
 export default function UserDetailPage() {
@@ -25,6 +26,7 @@ export default function UserDetailPage() {
 
   const [activeTab, setActiveTab] = useState("info")
       const [userInfo, setUserInfo] = useState<UserInfo | null>(null)
+      const [userError, setUserError] = useState("")
       const [loadingUser, setLoadingUser] = useState(true)
 
   useEffect(() => {
@@ -38,17 +40,20 @@ export default function UserDetailPage() {
                     setLoadingUser(true)
                     const response = await fetch("/api/admin/users?userId=" + userId)
                     const data = await response.json()
+                    if (!response.ok) throw new Error(data.error || "Erro ao carregar usuário")
                     const user = (data.users || [])[0]
-                    setUserInfo(user || { id: userId })
+                    if (!user) throw new Error("Usuário não encontrado")
+                    setUserInfo(user); setUserError("")
           } catch (error) {
                     console.error("[v0] Error fetching user info:", error)
-                    setUserInfo({ id: userId })
+                    setUserInfo(null); setUserError(error instanceof Error ? error.message : "Falha ao carregar usuário")
           } finally {
                     setLoadingUser(false)
           }
   }
 
-  const isActive = userInfo?.subscriptionStatus === "active"
+  const isActive = ["paid", "trial"].includes(userInfo?.accessStatus || "")
+  if (userError) return <div className="p-6 text-red-300" role="alert">{userError}</div>
 
   return (
           <ProtectedAdminRoute>

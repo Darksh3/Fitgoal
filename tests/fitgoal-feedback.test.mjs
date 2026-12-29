@@ -37,6 +37,9 @@ export const adminAuth = { verifyIdToken: async token => {
   if (token !== "test-user") throw Error("unauthorized")
   return { uid: "u1" }
 } }
+export const auth = adminAuth
+export const progressPhotoId = ref => typeof ref === "string" && ref.startsWith("https://example.invalid/") ? ref : null
+export const readProgressPhoto = async (uid, ref) => uid === "u1" && progressPhotoId(ref) && !ref.includes("other-owner") ? { bytes:ref, contentType:"image/png" } : null
 const snap = key => ({ exists: state.records.has(key), data: () => structuredClone(state.records.get(key)) })
 const ref = key => ({
   key, get: async () => snap(key), collection: name => ({ doc: id => ref(key+"/"+name+"/"+id) })
@@ -92,7 +95,9 @@ export default class OpenAI {
   } } }
 }
 `)
+await transform("lib/require-user.ts", "require-user.mts", [["@/lib/firebaseAdmin", "./mock.mjs"]])
 const replacements = [
+  ["@/lib/require-user", "./require-user.mts"], ["@/lib/progress-photo-storage", "./mock.mjs"],
   ["next/server", "./mock.mjs"], ["@/lib/firebase-admin", "./mock.mjs"],
   ["firebase-admin/firestore", "./mock.mjs"], ["@/lib/plan-optimization-rules", "./rules.mts"],
   ["@/lib/verified-food-catalog", "./catalog.mts"], ["@/lib/diet-linear-solver", "./solver.mts"], ["@/lib/diet-feedback-receipt", "./receipt.mts"], ["@/lib/workout-feedback-contract", "./workout-feedback.mts"],
@@ -1224,4 +1229,17 @@ test("a calorie gap from manual edits does not itself authorize new macros; docu
   assert.equal(r.status,200,await r.clone().text())
   assert.equal((await r.json()).nutritionStrategy.macroTargets,null)
   assert.deepEqual(u.scientificCalculations,scientificCalculations)
+})
+
+test("photo analysis rejects missing auth, another user's UID, unowned photos, external links, and duplicate angles", async () => {
+  reset()
+  const photo={photoType:"front",photoUrl:"https://example.invalid/test.png"}
+  const rejected=[await analyze(req({userId:"u1",photos:[photo]}, "invalid")),
+    await analyze(req({userId:"u2",photos:[photo]})),
+    await analyze(req({userId:"u1",photos:[{...photo,photoUrl:"https://example.invalid/other-owner.png"}]})),
+    await analyze(req({userId:"u1",photos:[{...photo,photoUrl:"https://external.invalid/a.png"}]})),
+    await analyze(req({userId:"u1",photos:[photo,photo]}))]
+  assert.deepEqual(rejected.map(r=>r.status), [401,403,404,400,400])
+  assert.equal(state.calls.length,0)
+  assert.equal(state.records.has("progressPhotos/new"),false)
 })
