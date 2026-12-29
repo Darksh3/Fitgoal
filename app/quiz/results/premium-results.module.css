@@ -191,3 +191,6 @@
   .page button, .faq summary svg { transition: none; }
   .spinner { animation: none; }
 }
+
+.journeyLayout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:20px}
+@media(max-width:850px){.journeyLayout{grid-template-columns:1fr}}

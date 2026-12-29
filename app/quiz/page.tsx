@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea"
 
 import { ArrowLeft, ArrowRight, CheckCircle, Droplets, X, Dumbbell, Clock, ShieldCheck, Target, Loader2, Leaf, Mail } from "lucide-react"
 import styles from "./premium-quiz.module.css"
+import { FitGoalOrb, ProfileCheckpoint, RoutineCheckpoint } from "@/components/onboarding-journey"
 import { QUIZ_FLOW_VERSION, QUIZ_CANONICAL_TOTAL, getQuizSteps, getAdjacentQuizStep, getQuizPhase } from "./quiz-flow"
 
 import { useRouter } from "next/navigation"
@@ -208,6 +209,7 @@ const normalizeHeight = (value: string): string => {
 export default function QuizPage() {
   const { trackLead, trackQuizStart, trackViewContent, trackQuizStep } = usePixel()
   const [currentStep, setCurrentStep] = useState(1)
+  const [checkpoint, setCheckpoint] = useState<11 | 23 | null>(null)
   const [quizData, setQuizData] = useState<QuizData>(initialQuizData)
   const router = useRouter()
   const [currentUser, setCurrentUser] = useState<any>(null)
@@ -256,6 +258,13 @@ export default function QuizPage() {
     window.scrollTo({ top: 0, behavior: "auto" })
     questionRef.current?.focus({ preventScroll: true })
   }, [currentStep])
+
+  useEffect(() => {
+    if (checkpoint !== null) {
+      window.scrollTo({ top: 0, behavior: "auto" })
+      questionRef.current?.focus({ preventScroll: true })
+    }
+  }, [checkpoint])
 
   const [debugValues, setDebugValues] = useState({
     chest_left: { top: 23, left: 33, width: 14, height: 6, rotate: -90 },
@@ -668,11 +677,26 @@ export default function QuizPage() {
 
   const nextStep = () => {
     markInteraction()
+    if (currentStep === 11 || currentStep === 23) {
+      setCheckpoint(currentStep)
+      return
+    }
+    setCurrentStep(getAdjacentQuizStep(currentStep, quizData.allergies, 1))
+  }
+
+  const continueCheckpoint = () => {
+    if (checkpoint === null || checkpoint !== currentStep) return
+    setCheckpoint(null)
     setCurrentStep(getAdjacentQuizStep(currentStep, quizData.allergies, 1))
   }
 
   const prevStep = () => {
-    if (!isSubmitting) setCurrentStep(getAdjacentQuizStep(currentStep, quizData.allergies, -1))
+    if (isSubmitting) return
+    if (checkpoint !== null) {
+      setCheckpoint(null)
+      return
+    }
+    setCurrentStep(getAdjacentQuizStep(currentStep, quizData.allergies, -1))
   }
 
   const activateOption = (event: KeyboardEvent<HTMLElement>) => {
@@ -2904,6 +2928,7 @@ export default function QuizPage() {
               <h2>Como podemos te chamar?</h2>
               <p>Use seu e-mail para vincular as respostas e continuar seu cadastro.</p>
             </div>
+            <aside className={styles.info}><CheckCircle aria-hidden="true" size={20}/><p>Preferências alimentares e sua escolha sobre suplementos registradas. Seu plano levará essas respostas em conta.</p></aside>
             <label className={styles.field}>
               <span>Seu nome</span>
               <Input name="name" autoComplete="name" placeholder="Seu nome" value={quizData.name}
@@ -2924,9 +2949,9 @@ export default function QuizPage() {
       case 30:
         return (
           <div className={styles.form} aria-busy={isSubmitting}>
-            <div className={styles.finishIcon}><CheckCircle size={36} aria-hidden="true"/></div>
+            <FitGoalOrb compact/>
             <div className="text-center space-y-4">
-              <h2>Seu perfil está completo</h2>
+              <h2>{isSubmitting ? "Vinculando seu perfil…" : "Seu perfil está completo"}</h2>
               <p>Confira os principais dados que vamos usar para elaborar sua estratégia personalizada.</p>
             </div>
             <dl className={styles.review}>
@@ -2967,9 +2992,16 @@ export default function QuizPage() {
             </div>
           </div>
         </header>
-        <main ref={questionRef} tabIndex={-1} className={styles.question} aria-label={`Etapa ${progressIndex}: ${getQuizPhase(currentStep)}`}>
-          <div className={styles.chapter}>{getQuizPhase(currentStep)}</div>
-          {renderStep()}
+        <main ref={questionRef} tabIndex={-1} className={styles.question} aria-label={checkpoint !== null ? "Resumo das suas respostas" : `Etapa ${progressIndex}: ${getQuizPhase(currentStep)}`}>
+          <div className={styles.chapter}>{checkpoint !== null ? "Seu resumo personalizado" : getQuizPhase(currentStep)}</div>
+          {checkpoint === null ? renderStep() : (
+            <div className={styles.screen}>
+              {checkpoint === 11
+                ? <ProfileCheckpoint goals={quizData.goal} current={quizData.weight} target={quizData.targetWeight}/>
+                : <RoutineCheckpoint trainingDays={quizData.trainingDays} workoutTime={quizData.workoutTime} equipment={quizData.equipment} previousProblems={quizData.previousProblems}/>}
+              <button type="button" className={styles.primary} onClick={continueCheckpoint}>Continuar <ArrowRight size={18} aria-hidden="true"/></button>
+            </div>
+          )}
         </main>
         <footer className={styles.footer}><a href="/politica-privacidade" target="_blank" rel="noopener noreferrer"><ShieldCheck aria-hidden="true" size={15}/> Privacidade</a></footer>
       </div>

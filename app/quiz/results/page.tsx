@@ -12,6 +12,7 @@ import { doc, getDoc, updateDoc } from "firebase/firestore"
 import { onAuthStateChanged } from "firebase/auth"
 import { usePixel } from "@/components/pixel-tracker"
 import styles from "./premium-results.module.css"
+import { GoalJourney, JourneyTimeline } from "@/components/onboarding-journey"
 
 type QuizRecord = Record<string, unknown>
 
@@ -371,6 +372,17 @@ export default function QuizResultsPage() {
               <div><Clock size={16} aria-hidden="true" /><span>Tempo por treino</span><strong>{profile.session}</strong></div>
             </div>
             <p className={styles.profileNote}>As metas podem ser revisadas conforme sua evolução. O plano completo é gerado após ativar o acesso.</p>
+          </div>
+        </section>
+
+        <section className={styles.section} aria-labelledby="journey-heading">
+          <div className={styles.sectionHeading}>
+            <h2 id="journey-heading">Sua evolução, no seu ritmo</h2>
+            <p>Seu objetivo é o ponto de partida. Acompanharemos sua evolução para revisar o plano quando necessário.</p>
+          </div>
+          <div className={styles.journeyLayout}>
+            <GoalJourney current={profile.weight} target={profile.target} direction={profile.direction}/>
+            <JourneyTimeline/>
           </div>
         </section>
 
