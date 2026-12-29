@@ -22,6 +22,9 @@ test("access is separated into paid, trial, expired, blocked and unknown", () =>
   assert.equal(accessStatus({...active,plan:"trial",subscriptionExpiresAt:yesterday},now),"expired")
   assert.equal(accessStatus({...active,blocked:true},now),"blocked")
   assert.equal(accessStatus(active,now),"unknown")
+  assert.equal(accessStatus({...active,planType:"unknown",hasPaid:true},now),"unknown")
+  assert.equal(accessStatus({...active,planType:"trial",hasPaid:true},now),"trial")
+  assert.equal(accessStatus({...active,planType:"mensal",test:true},now),"unknown")
   assert.equal(accessStatus({subscriptionStatus:"active",plan:"trial"},now),"unknown")
 })
 test("payment statuses, amounts, missing data and currencies are normalized", () => {
@@ -72,4 +75,12 @@ test("admin and photo handlers enforce the server boundary; diagnostic write is 
   assert.match(await source("app/api/upload-photo/route.ts"),/await requireUser\(request\)/)
   const storage=await source("lib/progress-photo-storage.ts")
   assert.match(storage,/sealPhoto\(bytes/);assert.match(storage,/data\?\.uid !== uid/)
+})
+
+test("lead series uses São Paulo dates, and test leads aren't registered conversions", () => {
+  const summary = summarizeOverview([{createdAt:"2026-12-29T01:00:00Z",hasPaid:true,test:true},{createdAt:"2026-12-29T04:00:00Z"},{status:"customer"}],[],[],now)
+  assert.equal(summary.leadDays[5].count,1)
+  assert.equal(summary.leadDays[6].count,1)
+  assert.equal(summary.undatedLeads,1)
+  assert.equal(summary.paidLeads,1)
 })

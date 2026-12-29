@@ -2,369 +2,225 @@ import { NextResponse } from "next/server"
 import { adminDb, auth, admin } from "@/lib/firebaseAdmin"
 import { isAdminRequest } from "@/lib/adminServerVerify"
 import { Resend } from "resend"
-import { randomBytes } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import { generatePlansForAuthorizedUser } from "@/lib/server-plan-generation"
+import { isoDate } from "@/lib/admin-metrics"
 
 export const maxDuration = 120
+type RecordData = Record<string, any>
+class TrialConflict extends Error {}
+const clean = (value: unknown) => typeof value === "string" ? value.trim().toLowerCase() : ""
+const cleanUid = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 128 && !value.includes("/")
+const escapeHtml = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, char =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char] ?? char),
+)
+const paidHint = (record: RecordData) => record.hasPaid === true || record.isPremium === true ||
+  record.status === "customer" || record.stage === "cliente" ||
+  Boolean(record.stripeCustomerId || record.asaasPaymentId ||
+    [record.planType, record.plan, record.planName].some(value =>
+      typeof value === "string" && value.trim() && !["trial", "free", "gratis", "gratuito", "teste", "none", "sem plano"].includes(clean(value))))
+const trialHint = (record: RecordData) => record.hasTrialActivated === true ||
+  Boolean(record.trialActivatedAt) || clean(record.plan) === "trial" || clean(record.planType) === "trial"
+const currentExpiry = (record: RecordData) =>
+  isoDate(record.subscriptionExpiresAt) ?? isoDate(record.expirationDate) ?? isoDate(record.planExpiresAt)
+const blocked = (record: RecordData) => record.blocked === true || record.isBlocked === true
+const priorEntitlement = (record: RecordData) => paidHint(record) || trialHint(record) ||
+  Boolean(currentExpiry(record)) || clean(record.subscriptionStatus) === "active"
+const eligibleExtension = (record: RecordData) => !blocked(record) &&
+  ["active", "expired"].includes(clean(record.subscriptionStatus)) &&
+  Boolean(currentExpiry(record)) && (paidHint(record) || trialHint(record))
+const hasPlans = (record: RecordData) =>
+  [record.dietPlan, record.plans?.dietPlan].some(plan => Array.isArray(plan?.meals) && plan.meals.length > 0) &&
+  [record.workoutPlan, record.plans?.workoutPlan].some(plan => Array.isArray(plan?.days) && plan.days.length > 0)
+const quizKeys = ["goal", "weight", "height", "age", "gender", "activityLevel", "workoutTime", "workoutDays", "workoutLocation", "dietaryRestrictions", "targetWeight", "fitnessLevel"]
 
-
-const resend = new Resend(process.env.RESEND_API_KEY)
-
-async function getUserByEmailSafe(email: string) {
-        try {
-                  return await auth.getUserByEmail(email)
-        } catch {
-                  return null
-        }
-}
-
-async function getUserByUidSafe(uid: string) {
-        try {
-                  return await auth.getUser(uid)
-        } catch {
-                  return null
-        }
-}
-
-async function getFirestoreUserByEmail(email: string) {
-        const usersSnap = await adminDb.collection("users").where("email", "==", email).limit(1).get()
-        if (usersSnap.empty) {
-                  return null
-        }
-        const doc = usersSnap.docs[0]
-        return { id: doc.id, data: doc.data() }
-}
-
-export async function POST(request: Request) {
-        const isAdmin = await isAdminRequest()
-        if (!isAdmin) {
-                  return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
-        }
-
-  try {
-            const { email, action, userId: userIdParam, userName: userNameParam, days } = await request.json()
-
-          if (!email) {
-                      return NextResponse.json({ error: "Email é obrigatório" }, { status: 400 })
-          }
-
-          const trialDays = Number.isInteger(Number(days)) && Number(days) > 0 ? Number(days) : 15
-            const cleanEmail = email.toLowerCase().trim()
-
-          // ── Envio de email de acesso (ação separada) ──────────────────────────────
-          if (action === "send-email") {
-                      if (!userIdParam) {
-                                    return NextResponse.json({ error: "userId é obrigatório para envio de email" }, { status: 400 })
-                      }
-
-              const appUrl = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || ""
-                      const loginUrl = `${appUrl}/auth`
-
-              const userDoc = await adminDb.collection("users").doc(userIdParam).get()
-                      const userData = userDoc.data()
-                      const expirationDate = userData?.expirationDate
-                        ? new Date(userData.expirationDate).toLocaleDateString("pt-BR")
-                                    : null
-                      const displayName = userNameParam || userData?.name || null
-
-              const emailHtml = `
-                      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #0f172a; color: #ffffff; padding: 40px; border-radius: 12px;">
-                                <div style="text-align: center; margin-bottom: 32px;">
-                                            <h1 style="color: #84cc16; font-size: 28px; margin: 0;">FitGoal</h1>
-                                                        <p style="color: #94a3b8; margin: 8px 0 0;">Plano de Dieta e Treino 100% Personalizado</p>
-                                                                  </div>
-                                                                            <h2 style="color: #ffffff; font-size: 22px;">Olá${displayName ? ", " + displayName : ""}! 👋</h2>
-                                                                                      <p style="color: #cbd5e1; line-height: 1.6;">
-                                                                                                  Seu acesso de <strong style="color: #84cc16;">trial de 15 dias</strong> ao FitGoal foi ativado com sucesso!
-                                                                                                              ${expirationDate ? `Você tem acesso completo ao plano até <strong style="color: #84cc16;">${expirationDate}</strong>.` : ""}
-                                                                                                                        </p>
-                                                                                                                                  <div style="background-color: #1e293b; border-radius: 8px; padding: 20px; margin: 24px 0;">
-                                                                                                                                              <p style="color: #94a3b8; margin: 0 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">Seus dados de acesso</p>
-                                                                                                                                                          <p style="margin: 4px 0; color: #cbd5e1;"><strong>Email:</strong> ${cleanEmail}</p>
-                                                                                                                                                                      <p style="margin: 4px 0; color: #cbd5e1;">Use sua senha pessoal. Caso ainda não tenha uma, use “Esqueceu a senha?” na tela de login para cadastrá-la.</p>
-                                                                                                                                                                                </div>
-                                                                                                                                                                                          <p style="color: #94a3b8; font-size: 14px;">Não enviamos senhas por email.</p>
-                                                                                                                                                                                                    <div style="text-align: center; margin: 32px 0;">
-                                                                                                                                                                                                                <a href="${loginUrl}" style="background-color: #84cc16; color: #000000; padding: 14px 32px; text-decoration: none; border-radius: 8px; display: inline-block; font-weight: bold; font-size: 16px;">
-                                                                                                                                                                                                                              Acessar Minha Conta
-                                                                                                                                                                                                                                          </a>
-                                                                                                                                                                                                                                                    </div>
-                                                                                                                                                                                                                                                              <hr style="border: none; border-top: 1px solid #1e293b; margin: 32px 0;" />
-                                                                                                                                                                                                                                                                        <p style="color: #64748b; font-size: 13px; text-align: center;">
-                                                                                                                                                                                                                                                                                    Equipe FitGoal · <a href="mailto:suporte@fitgoal.com.br" style="color: #84cc16;">suporte@fitgoal.com.br</a>
-                                                                                                                                                                                                                                                                                              </p>
-                                                                                                                                                                                                                                                                                                      </div>
-                                                                                                                                                                                                                                                                                                            `
-
-              const emailRes = await resend.emails.send({
-                            from: "FitGoal <noreply@fitgoal.com.br>",
-                            replyTo: "suporte@fitgoal.com.br",
-                            to: cleanEmail,
-                            subject: "Seu acesso trial ao FitGoal está pronto! 🎉",
-                            html: emailHtml,
-              })
-
-              if (emailRes.error) {
-                            return NextResponse.json({ error: emailRes.error.message || "Erro ao enviar email" }, { status: 500 })
-              }
-
-              return NextResponse.json({ success: true, emailId: emailRes.data?.id })
-          }
-
-          // ── Buscar lead pelo email ─────────────────────────────────────────────────
-          const leadsSnap = await adminDb
-              .collection("leads")
-              .where("email", "==", cleanEmail)
-              .limit(1)
-              .get()
-
-          const leadDoc = leadsSnap.empty ? null : leadsSnap.docs[0]
-            const leadId = leadDoc?.id || null
-            const leadData = leadDoc?.data() || {}
-
-                      const existingUser = await getFirestoreUserByEmail(cleanEmail)
-            const existingUserId = existingUser?.id || null
-
-          const subscriptionExpiresAt = existingUser?.data?.subscriptionExpiresAt
-            const existingUserExpirationDate = subscriptionExpiresAt?.toDate
-              ? subscriptionExpiresAt.toDate().toISOString()
-                        : subscriptionExpiresAt || existingUser?.data?.expirationDate || null
-
-          if (action === "lookup") {
-                      if (leadDoc) {
-                                    return NextResponse.json({
-                                                    found: true,
-                                                    leadId,
-                                                    userId: existingUserId,
-                                                    email: leadData.email || cleanEmail,
-                                                    name: leadData.name || leadData.firstName || null,
-                                                    quizData: {
-                                                                      goal: leadData.goal,
-                                                                      weight: leadData.weight,
-                                                                      height: leadData.height,
-                                                                      age: leadData.age,
-                                                                      gender: leadData.gender,
-                                                                      activityLevel: leadData.activityLevel,
-                                                                      workoutTime: leadData.workoutTime,
-                                                                      workoutDays: leadData.workoutDays,
-                                                                      workoutLocation: leadData.workoutLocation,
-                                                                      dietaryRestrictions: leadData.dietaryRestrictions,
-                                                                      targetWeight: leadData.targetWeight,
-                                                                      fitnessLevel: leadData.fitnessLevel,
-                                                    },
-                                                    hasPaid: leadData.hasPaid || false,
-                                                    hasTrialActivated: leadData.hasTrialActivated || false,
-                                                    expirationDate: existingUserExpirationDate,
-                                    })
-                      } else {
-                                    return NextResponse.json({
-                                                    found: false,
-                                                    leadId: null,
-                                                    userId: existingUserId,
-                                                    email: cleanEmail,
-                                                    name: null,
-                                                    quizData: {},
-                                                    hasPaid: false,
-                                                    hasTrialActivated: false,
-                                                    expirationDate: existingUserExpirationDate,
-                                    })
-                      }
-          }
-
-          if (action !== "activate" && action !== "extend") {
-                      return NextResponse.json({ error: "Ação inválida" }, { status: 400 })
-          }
-
-          const trialExpirationDate = new Date()
-            trialExpirationDate.setDate(trialExpirationDate.getDate() + trialDays)
-
-          const newPrivatePassword = randomBytes(32).toString("base64url")
-
-          // Buscar usuário no Firebase Auth pelo email
-          let firebaseUser = await getUserByEmailSafe(cleanEmail)
-
-          // Se não encontrou no Auth, tentar pelo UID do lead
-          if (!firebaseUser && leadId) {
-                      firebaseUser = await getUserByUidSafe(leadId)
-          }
-
-          // Se ainda não encontrou, buscar no Firestore users pelo email para pegar o UID
-          if (!firebaseUser) {
-                      const usersSnap = await adminDb
-                        .collection("users")
-                        .where("email", "==", cleanEmail)
-                        .limit(1)
-                        .get()
-
-              if (!usersSnap.empty) {
-                            const existingUid = usersSnap.docs[0].id
-                            firebaseUser = await getUserByUidSafe(existingUid)
-
-                        // Se o documento existe no Firestore mas não no Auth, criar no Auth com esse UID
-                        if (!firebaseUser) {
-                                        const existingData = usersSnap.docs[0].data()
-                                        const createParams: any = {
-                                                          uid: existingUid,
-                                                          email: cleanEmail,
-                                                          password: newPrivatePassword,
-                                                          displayName: existingData.name || leadData.name || cleanEmail.split("@")[0],
-                                                          emailVerified: false,
-                                        }
-                                        const newUser = await auth.createUser(createParams)
-                                        firebaseUser = newUser
-                        }
-              }
-          }
-
-          let userId: string
-            let isNewUser = false
-
-          if (firebaseUser) {
-                      userId = firebaseUser.uid
-                      isNewUser = false
-                      if (firebaseUser.email && firebaseUser.email.toLowerCase() !== cleanEmail) {
-                        return NextResponse.json({ error: "O UID está vinculado a outro email." }, { status: 409 })
-                      }
-                      if (existingUserId && existingUserId !== userId) {
-                        return NextResponse.json({ error: "Dados antigos com UID divergente. Revise a vinculação antes de ativar." }, { status: 409 })
-                      }
-                      if (!firebaseUser.email) {
-                        await auth.updateUser(userId, { email: cleanEmail, password: newPrivatePassword, emailVerified: false })
-                      }
-          } else {
-                      // Criar usuário novo do zero
-              const createParams: any = {
-                            email: cleanEmail,
-                            password: newPrivatePassword,
-                            displayName: leadData.name || leadData.firstName || cleanEmail.split("@")[0],
-                            emailVerified: false,
-              }
-                      if (leadId) {
-                                    createParams.uid = leadId
-                      }
-                      const newUser = await auth.createUser(createParams)
-                      userId = newUser.uid
-                      isNewUser = true
-          }
-
-          const userName = leadData.name || leadData.firstName || null
-
-          // FIX: usar o docId correto — se já existe documento no Firestore com outro UID,
-          // atualizar ESSE documento para evitar duplicidade e garantir que o usuário
-          // ao fazer login carregue os dados corretos.
-          if (existingUserId && existingUserId !== userId) {
-                        return NextResponse.json({ error: "Dados antigos com UID divergente. Revise a vinculação antes de ativar." }, { status: 409 })
-                      }
-                      const firestoreDocId = userId
-
-          // Se for apenas extensão de dias e o usuário já existe no Firestore, manter o plano atual.
-          if (action === "extend" && existingUserId) {
-                      const existingUserDoc = await adminDb.collection("users").doc(existingUserId).get()
-                      const currentExpiration = existingUserDoc.data()?.expirationDate
-                      const baseExpiration = currentExpiration ? new Date(currentExpiration) : new Date()
-                      const extendedDate = new Date(baseExpiration)
-                      extendedDate.setDate(extendedDate.getDate() + trialDays)
-
-              await adminDb.collection("users").doc(existingUserId).update({
-                            expirationDate: extendedDate.toISOString(),
-                            subscriptionExpiresAt: admin.firestore.Timestamp.fromDate(extendedDate),
-                            subscriptionStatus: "active",
-              })
-
-              if (leadId && !leadData.hasPaid) {
-                            await adminDb.collection("leads").doc(leadId).update({
-                                            hasTrialActivated: true,
-                                            trialActivatedAt: new Date().toISOString(),
-                                            linkedUserId: existingUserId,
-                            })
-              }
-
-              return NextResponse.json({
-                            success: true,
-                            userId: existingUserId,
-                            email: cleanEmail,
-                            name: userName,
-                            isNewUser: false,
-                            tempPassword: null,
-                            expirationDate: extendedDate.toISOString(),
-                            plansGenerated: true,
-                            plansError: null,
-              })
-          }
-
-          await adminDb.collection("users").doc(firestoreDocId).set(
-                {
-                              uid: userId,
-                              email: cleanEmail,
-                              name: userName,
-                              subscriptionStatus: "active",
-                              plan: "trial",
-                              expirationDate: trialExpirationDate.toISOString(),
-                              subscriptionExpiresAt: admin.firestore.Timestamp.fromDate(trialExpirationDate),
-                              hasPaid: false,
-                              trialActivatedBy: "admin",
-                              trialActivatedAt: new Date().toISOString(),
-                              leadId: leadId,
-                              goal: leadData.goal || null,
-                              weight: leadData.weight || null,
-                              height: leadData.height || null,
-                              age: leadData.age || null,
-                              gender: leadData.gender || null,
-                              activityLevel: leadData.activityLevel || null,
-                              workoutTime: leadData.workoutTime || null,
-                              workoutDays: leadData.workoutDays || null,
-                              workoutLocation: leadData.workoutLocation || null,
-                              dietaryRestrictions: leadData.dietaryRestrictions || null,
-                              targetWeight: leadData.targetWeight || null,
-                              fitnessLevel: leadData.fitnessLevel || null,
-                },
-                { merge: true }
-                    )
-
-          if (leadId) {
-                      await adminDb.collection("leads").doc(leadId).update({
-                                    hasTrialActivated: true,
-                                    trialActivatedAt: new Date().toISOString(),
-                                    linkedUserId: firestoreDocId,
-                      })
-          }
-
-          let plansGenerated = false
-          let plansError: string | null = null
-          const controller = new AbortController()
-          const abort = () => controller.abort()
-          request.signal.addEventListener("abort", abort, { once: true })
-          const timeoutId = setTimeout(abort, 90_000)
-          try {
-            if (request.signal.aborted) abort()
-            const plansRes = await generatePlansForAuthorizedUser(firestoreDocId, controller.signal)
-            const data = await plansRes.json().catch(() => null)
-            plansGenerated = data?.plansReady === true
-            if (!plansGenerated) plansError = "Assinatura ativa; geração dos planos ainda não concluída."
-          } catch {
-            plansError = "Não foi possível concluir a geração dos planos."
-          } finally {
-            clearTimeout(timeoutId)
-            request.signal.removeEventListener("abort", abort)
-          }
-
-          return NextResponse.json({
-                      success: true,
-                      userId: firestoreDocId,
-                      email: cleanEmail,
-                      name: userName,
-                      isNewUser,
-                      tempPassword: null,
-                      expirationDate: trialExpirationDate.toISOString(),
-                      plansGenerated,
-                      plansError,
-          })
-  } catch (error: any) {
-            console.error("[admin] Error activating trial:", error)
-            return NextResponse.json(
-                  { error: "Erro interno ao ativar trial" },
-                  { status: 500 }
-                      )
+async function getAuthByEmail(email: string) {
+  try { return await auth.getUserByEmail(email) }
+  catch (error: any) {
+    if (error?.code === "auth/user-not-found") return null
+    throw error
   }
 }
 
+export async function POST(request: Request) {
+  if (!(await isAdminRequest())) return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
+  if (!adminDb || !auth) return NextResponse.json({ error: "Serviço indisponível" }, { status: 503 })
+  try {
+    const body = await request.json()
+    const { action, userId: requestedUid, days } = body || {}
+    const email = clean(body?.email)
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return NextResponse.json({ error: "Email inválido" }, { status: 400 })
+    }
+    if (requestedUid != null && !cleanUid(requestedUid)) {
+      return NextResponse.json({ error: "Identificador inválido" }, { status: 400 })
+    }
+    if (!["lookup", "send-email", "activate", "extend"].includes(action)) {
+      return NextResponse.json({ error: "Ação inválida" }, { status: 400 })
+    }
+    const trialDays = days === undefined ? 15 : typeof days === "number" ? days : typeof days === "string" && /^\d+$/.test(days) ? Number(days) : NaN
+    if (["activate", "extend"].includes(action) && (!Number.isInteger(trialDays) || trialDays < 1 || trialDays > 90)) {
+      return NextResponse.json({ error: "Informe de 1 a 90 dias." }, { status: 400 })
+    }
+    const users = adminDb.collection("users")
+    const leads = adminDb.collection("leads")
+    const userQuery = users.where("email", "==", email).limit(2)
+    const leadQuery = leads.where("email", "==", email).limit(51)
+    const claimId = createHash("sha256").update("fitgoal-trial-v1:" + email).digest("hex")
+    const claimRef = adminDb.collection("trialClaims").doc(claimId)
+    const [authUser, userMatches, leadMatches, claim] = await Promise.all([
+      getAuthByEmail(email), userQuery.get(), leadQuery.get(), claimRef.get(),
+    ])
+    if (userMatches.size > 1 || leadMatches.size > 50) throw new TrialConflict("Há registros duplicados ou indeterminados para o email; revise a vinculação.")
+    const matchedUserId = userMatches.docs[0]?.id || null
+    if (matchedUserId && authUser && matchedUserId !== authUser.uid) throw new TrialConflict("UID divergente; revise a vinculação antes de alterar o acesso.")
+    const userId = authUser?.uid || matchedUserId || null
+    if (requestedUid && requestedUid !== userId) throw new TrialConflict("O UID informado não pertence ao email consultado.")
+    const userDoc = userId ? await users.doc(userId).get() : null
+    const current = userDoc?.data() || {}
+    if ((current.uid && current.uid !== userId) || (current.email && clean(current.email) !== email)) {
+      throw new TrialConflict("Dados da conta divergentes; revise a vinculação.")
+    }
+    const leadDoc = leadMatches.docs[0]
+    const lead = leadDoc?.data() || {}
+    const paid = paidHint(current) || leadMatches.docs.some(doc => paidHint(doc.data()))
+    const previouslyTrial = claim.exists || trialHint(current) || leadMatches.docs.some(doc => trialHint(doc.data()))
+    const name = current.name || lead.name || lead.firstName || authUser?.displayName || null
+    const quiz = current.quizData || lead.quizData || lead.quizAnswers || Object.fromEntries(quizKeys.filter(key => lead[key] != null).map(key => [key, lead[key]]))
+
+    if (action === "lookup") {
+      return NextResponse.json({
+        found: Boolean(leadDoc || userId), leadId: leadDoc?.id || null, userId,
+        email, name, quizData: quiz, hasPaid: paid,
+        hasTrialActivated: previouslyTrial || (!paid && priorEntitlement(current)),
+        expirationDate: currentExpiry(current),
+      })
+    }
+
+    if (action === "send-email") {
+      if (!requestedUid || !authUser || authUser.uid !== requestedUid ||
+          !userDoc?.exists || clean(current.email) !== email || authUser.disabled ||
+          !eligibleExtension(current) || Date.parse(currentExpiry(current)!) <= Date.now()) {
+        throw new TrialConflict("Envio permitido apenas ao titular de uma conta com acesso ativo e vínculo confirmado.")
+      }
+      const appUrl = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "https://fitgoal.com.br"
+      const loginUrl = new URL("/auth", appUrl)
+      if (loginUrl.protocol !== "https:") throw new TrialConflict("URL de login inválida.")
+      const expiryLabel = new Date(currentExpiry(current)!).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })
+      const emailHtml = `
+        <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;background:#0f172a;color:#fff;padding:32px;border-radius:12px">
+          <h1 style="color:#84cc16">FitGoal</h1>
+          <h2>Olá${name ? ", " + escapeHtml(name) : ""}!</h2>
+          <p>Seu acesso ao FitGoal está ativo até <strong style="color:#84cc16">${escapeHtml(expiryLabel)}</strong>.</p>
+          <p>Email: ${escapeHtml(email)}</p>
+          <p>Use sua senha pessoal. Se não tiver uma, utilize “Esqueceu a senha?” na tela de login. Não enviamos senhas por email.</p>
+          <p><a href="${escapeHtml(loginUrl.toString())}" style="display:inline-block;padding:14px 32px;background:#84cc16;color:#111827;font-weight:bold;border-radius:8px">Acessar Minha Conta</a></p>
+          <p style="color:#94a3b8">Equipe FitGoal · suporte@fitgoal.com.br</p>
+        </div>`
+      const emailRes = await new Resend(process.env.RESEND_API_KEY).emails.send({
+        from: "FitGoal <noreply@fitgoal.com.br>", replyTo: "suporte@fitgoal.com.br",
+        to: email, subject: "Seu acesso ao FitGoal está ativo!", html: emailHtml,
+      })
+      if (emailRes.error) return NextResponse.json({ error: "Não foi possível enviar o email." }, { status: 502 })
+      return NextResponse.json({ success: true, emailId: emailRes.data?.id })
+    }
+
+    if (authUser?.disabled || blocked(current)) throw new TrialConflict("Conta bloqueada; revise o acesso antes de continuar.")
+    if (action === "activate" && (paid || previouslyTrial || priorEntitlement(current))) {
+      throw new TrialConflict("Já existe histórico de assinatura ou trial. Utilize a extensão quando elegível.")
+    }
+    if (action === "extend" && (!authUser || !userDoc?.exists || !eligibleExtension(current))) {
+      throw new TrialConflict("A conta não tem um plano elegível para extensão; revise os registros.")
+    }
+    // Never adopt an anonymous or unrelated UID or recreate an orphan user by email.
+    if (!authUser && matchedUserId) throw new TrialConflict("A conta não possui um vínculo válido no Firebase Auth; revise com o suporte.")
+    if (leadMatches.docs.some(doc => doc.data().linkedUserId && doc.data().linkedUserId !== authUser?.uid)) {
+      throw new TrialConflict("O lead está vinculado a outro usuário; revise o cadastro.")
+    }
+
+    const firebaseUser = authUser || await auth.createUser({
+      email, password: randomBytes(32).toString("base64url"), emailVerified: false,
+      displayName: typeof name === "string" ? name.slice(0, 120) : email.split("@")[0],
+    })
+    const uid = firebaseUser.uid
+    const ref = users.doc(uid)
+    // All eligibility checks and entitlement writes repeat inside the transaction,
+    // so an intervening checkout on the same user cannot be overwritten with trial.
+    const activation = await adminDb.runTransaction(async tx => {
+      const snap = await tx.get(ref)
+      const matches = await tx.get(userQuery)
+      const latestLeads = await tx.get(leadQuery)
+      const latestClaim = await tx.get(claimRef)
+      const latest = snap.data() || {}
+      const actualLead = latestLeads.docs.find(doc => doc.id === leadDoc?.id)
+      const leadRecord = actualLead?.data() || {}
+      if ((latest.uid && latest.uid !== uid) || (latest.email && clean(latest.email) !== email) ||
+          matches.docs.some(doc => doc.id !== uid) || latestLeads.size > 50 ||
+          latestLeads.docs.some(doc => doc.data().linkedUserId && doc.data().linkedUserId !== uid) ||
+          blocked(latest)) throw new TrialConflict("O cadastro foi alterado ou está bloqueado; revise antes de continuar.")
+
+      const now = Date.now()
+      if (action === "extend") {
+        if (!snap.exists || !eligibleExtension(latest)) throw new TrialConflict("Plano não elegível para extensão.")
+        const expiry = new Date(Math.max(now, Date.parse(currentExpiry(latest)!)) + trialDays * 86400000)
+        // Do not change plan, payment evidence, or other entitlement fields.
+        tx.update(ref, { expirationDate: expiry.toISOString(), subscriptionExpiresAt: admin.firestore.Timestamp.fromDate(expiry), planExpiresAt: expiry.toISOString(), subscriptionStatus: "active" })
+        return { expiry: expiry.toISOString(), plansReady: hasPlans(latest), completeQuiz: false, name: latest.name || name }
+      }
+
+      if (priorEntitlement(latest) || latestClaim.exists ||
+          latestLeads.docs.some(doc => paidHint(doc.data()) || trialHint(doc.data()))) {
+        throw new TrialConflict("Já existe histórico de assinatura ou trial; nenhuma alteração foi efetuada.")
+      }
+      const expiry = new Date(now + trialDays * 86400000)
+      const activatedAt = new Date(now).toISOString()
+      const profile = Object.fromEntries(quizKeys.filter(key => leadRecord[key] != null && latest[key] == null).map(key => [key, leadRecord[key]]))
+      const savedQuiz = [latest.quizData, leadRecord.quizData, leadRecord.quizAnswers].find(value =>
+        value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length > 0
+      )
+      const currentQuiz = savedQuiz || Object.fromEntries(quizKeys.filter(key => leadRecord[key] != null).map(key => [key, leadRecord[key]]))
+      tx.set(ref, {
+        ...profile, uid, email, ...(latest.name ? {} : { name }),
+        ...(Object.keys(currentQuiz || {}).length ? { quizData: currentQuiz } : {}),
+        subscriptionStatus: "active", plan: "trial", hasPaid: false,
+        expirationDate: expiry.toISOString(), subscriptionExpiresAt: admin.firestore.Timestamp.fromDate(expiry),
+        planExpiresAt: expiry.toISOString(), trialActivatedBy: "admin", trialActivatedAt: activatedAt,
+        leadId: actualLead?.id || latest.leadId || null,
+      }, { merge: true })
+      tx.create(claimRef, { activatedAt })
+      if (actualLead) tx.update(actualLead.ref, { hasTrialActivated: true, trialActivatedAt: activatedAt, linkedUserId: uid })
+      return { expiry: expiry.toISOString(), plansReady: hasPlans(latest), completeQuiz: Boolean(savedQuiz), name: latest.name || name }
+    })
+
+    let plansGenerated = activation.plansReady
+    let plansError: string | null = plansGenerated ? null : "Acesso ativo; os planos ainda não estão completos."
+    if (!plansGenerated && action === "activate" && !activation.completeQuiz) {
+      plansError = "Acesso ativo; o cliente precisa concluir ou revisar o quiz antes de gerar os planos."
+    }
+    if (!plansGenerated && action === "activate" && activation.completeQuiz) {
+      const controller = new AbortController()
+      const abort = () => controller.abort()
+      request.signal.addEventListener("abort", abort, { once: true })
+      const timer = setTimeout(abort, 90_000)
+      try {
+        if (request.signal.aborted) abort()
+        const res = await generatePlansForAuthorizedUser(uid, controller.signal)
+        const payload = await res.json().catch(() => null)
+        plansGenerated = payload?.plansReady === true
+        plansError = plansGenerated ? null : "Acesso ativo; geração dos planos ainda não concluída."
+      } catch { plansError = "Não foi possível concluir a geração dos planos." }
+      finally {
+        clearTimeout(timer)
+        request.signal.removeEventListener("abort", abort)
+      }
+    }
+
+    return NextResponse.json({
+      success: true, userId: uid, email, name: activation.name, isNewUser: !authUser,
+      tempPassword: null, expirationDate: activation.expiry, plansGenerated, plansError,
+    })
+  } catch (error) {
+    if (error instanceof TrialConflict) return NextResponse.json({ error: error.message }, { status: 409 })
+    return NextResponse.json({ error: "Erro interno ao ativar ou estender acesso." }, { status: 500 })
+  }
+}

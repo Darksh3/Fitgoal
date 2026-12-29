@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Search, MoreVertical } from "lucide-react"
+import { Search, RefreshCw } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 
@@ -82,41 +82,43 @@ export default function PaymentsPage() {
   }
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-4 sm:p-6 space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-3xl font-bold text-white mb-2">Pagamentos</h1>
-        <p className="text-slate-400">Transações registradas de Stripe e Asaas · últimos 30 dias (por atividade)</p>
+      <div className="flex flex-wrap gap-4 items-center justify-between">
+        <div><h1 className="text-3xl font-semibold tracking-tight text-white mb-2">Pagamentos</h1>
+        <p className="text-slate-400">Registros Stripe e Asaas · últimos 30 dias por atividade</p></div>
+        <button onClick={fetchPayments} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2 text-sm text-white hover:bg-white/[0.08] disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Atualizar</button>
       </div>
 
+      <p className="text-xs text-slate-400 leading-relaxed">Valores e estados conforme registros internos. A conciliação independente com os gateways ainda está pendente; não utilize estes números como receita liquidada.</p>
       {error && <p className="text-red-300" role="alert">{error}</p>}
       {notice && <p className="text-amber-300">{notice}</p>}
       {/* Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-        <Card className="bg-slate-900 border-slate-800 p-6">
+      <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-5 gap-4">
+        <Card className="bg-[#111521] border-white/[0.07] p-4 sm:p-5">
           <p className="text-slate-400 text-sm mb-2">Total de Transações</p>
           <p className="text-3xl font-bold text-white">{error || loading ? "—" : stats.total}</p>
         </Card>
-        <Card className="bg-slate-900 border-slate-800 p-6">
-          <p className="text-slate-400 text-sm mb-2">Confirmadas</p>
+        <Card className="bg-[#111521] border-white/[0.07] p-4 sm:p-5">
+          <p className="text-slate-400 text-sm mb-2">Marcadas como confirmadas</p>
           <p className="text-3xl font-bold text-green-400">{error || loading ? "—" : stats.confirmed}</p>
         </Card>
-        <Card className="bg-slate-900 border-slate-800 p-6">
+        <Card className="bg-[#111521] border-white/[0.07] p-4 sm:p-5">
           <p className="text-slate-400 text-sm mb-2">Pendentes</p>
           <p className="text-3xl font-bold text-yellow-400">{error || loading ? "—" : stats.pending}</p>
         </Card>
-        <Card className="bg-slate-900 border-slate-800 p-6">
+        <Card className="bg-[#111521] border-white/[0.07] p-4 sm:p-5">
           <p className="text-slate-400 text-sm mb-2">Falhadas</p>
           <p className="text-3xl font-bold text-red-400">{error || loading ? "—" : stats.failed}</p>
         </Card>
-        <Card className="bg-slate-900 border-slate-800 p-6">
-          <p className="text-slate-400 text-sm mb-2">Receita Confirmada</p>
+        <Card className="bg-[#111521] border-white/[0.07] p-4 sm:p-5">
+          <p className="text-slate-400 text-sm mb-2">Valor bruto registrado</p>
           <p className="text-2xl font-bold text-lime-400">{error || loading || stats.totalValue === null ? "—" : stats.totalValue.toLocaleString("pt-BR", {style:"currency",currency:"BRL"})}</p>
         </Card>
       </div>
 
       {/* Filters */}
-      <Card className="bg-slate-900 border-slate-800 p-4">
+      <Card className="bg-[#111521] border-white/[0.07] p-4">
         <div className="flex flex-col md:flex-row gap-4">
           {/* Search */}
           <div className="flex-1 relative">
@@ -146,7 +148,7 @@ export default function PaymentsPage() {
       </Card>
 
       {/* Table */}
-      <Card className="bg-slate-900 border-slate-800 overflow-hidden">
+      <Card className="bg-[#111521] border-white/[0.07] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="border-b border-slate-800 bg-slate-800/50">

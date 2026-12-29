@@ -7,6 +7,13 @@ function hashEmail(email: string): string {
   return crypto.createHash("sha256").update(email.toLowerCase()).digest("hex")
 }
 
+// Escape every cell; neutralize spreadsheet formula prefixes even after whitespace.
+function csvCell(value: unknown): string {
+  const text = String(value ?? "")
+  const safe = /^[\s\u0000-\u001f]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text) ? "'" + text : text
+  return '"' + safe.replace(/"/g, '""') + '"'
+}
+
 function convertToCSV(leads: any[], hashed: boolean = false): string {
   const headers = [
     "Email",
@@ -32,7 +39,7 @@ function convertToCSV(leads: any[], hashed: boolean = false): string {
     lead.createdAt ? new Date(lead.createdAt).toLocaleDateString("pt-BR") : "",
   ])
 
-  return [headers, ...rows].map((row) => row.map((cell) => `"${cell}"`).join(",")).join("\n")
+  return [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\n")
 }
 
 export async function POST(request: NextRequest) {
@@ -82,6 +89,20 @@ export async function GET(request: NextRequest) {
     const isAdmin = await isAdminRequest()
     if (!isAdmin) {
       return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
+    }
+
+    if (request.nextUrl.searchParams.get("format") === "json") {
+      // Bounded preview for the export screen; do not send whole quiz records.
+      const snap = await adminDb.collection("leads").limit(501).get()
+      const rows = snap.docs.slice(0, 500).map(doc => {
+        const data = doc.data()
+        return {
+          uid: doc.id, email: data.email || "", name: data.name || data.firstName || "",
+          age: data.age || "", gender: data.gender || "", currentWeight: data.currentWeight || data.weight || "",
+          targetWeight: data.targetWeight || "", goal: data.goal || "", status: data.status || data.stage || "",
+        }
+      })
+      return NextResponse.json({ leads: rows, partial: snap.size > 500 })
     }
 
     const snapshot = await adminDb.collection("leads").get()

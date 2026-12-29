@@ -255,38 +255,15 @@ export async function POST(request: NextRequest) {
         .replace(/```json\n?/g, "")
         .replace(/```\n?/g, "")
       analysis = JSON.parse(cleanedText)
+      if (!analysis || typeof analysis !== "object" || Array.isArray(analysis) ||
+          !Object.keys(analysis).length) throw new Error("Invalid analysis")
       console.log("[v0] API: Response parsed successfully")
-    } catch (parseError) {
-      console.error("[v0] API: Error parsing AI response:", parseError)
-      console.log("[v0] API: Raw AI response:", text)
-
-      analysis = {
-        pontosForts: [
-          "Comprometimento em acompanhar o progresso com fotos",
-          "Postura adequada para análise",
-          "Iniciativa de buscar feedback profissional",
-        ],
-        areasParaMelhorar: [
-          "Aguardando análise mais detalhada",
-          "Foco na consistência do plano atual",
-          "Monitoramento regular do progresso",
-        ],
-        dicasEspecificas: [
-          `Mantenha o foco no seu objetivo: ${userQuizData?.goal || "evolução física"}`,
-          "Continue seguindo seu plano de treino atual",
-          "Tire fotos semanais para acompanhar mudanças",
-        ],
-        motivacao: `Ótimo trabalho em acompanhar seu progresso! Com seu objetivo de ${userQuizData?.goal || "evolução"} e dedicação, você está no caminho certo.`,
-        focoPrincipal: "Consistência no plano atual",
-        progressoGeral: "Análise em andamento - continue o bom trabalho",
-        recomendacoesTreino: ["Manter frequência atual", "Foco na execução correta"],
-        recomendacoesDieta: ["Seguir plano nutricional atual", "Hidratação adequada"],
-        otimizacaoNecessaria: false,
-        otimizacoesSugeridas: {
-          dieta: { necessaria: false, mudancas: [], justificativa: "Aguardando análise completa" },
-          treino: { necessaria: false, mudancas: [], justificativa: "Aguardando análise completa" },
-        },
-      }
+    } catch {
+      console.error("[v0] API: Error parsing AI response")
+      return NextResponse.json({
+        error: "Não foi possível interpretar a análise. Tente novamente.",
+        parseError: true,
+      }, { status: 502 })
     }
 
     console.log("[v0] API: Saving to Firebase")
@@ -316,11 +293,10 @@ export async function POST(request: NextRequest) {
       photoId: docRef.id,
     })
   } catch (error) {
-    console.error("[v0] API: Error analyzing photo:", error)
+    console.error("[v0] API: Error analyzing photo")
     return NextResponse.json(
       {
-        error: "Failed to analyze photo",
-        details: error instanceof Error ? error.message : "Unknown error",
+        error: "Não foi possível analisar a foto. Tente novamente.",
       },
       { status: 500 },
     )

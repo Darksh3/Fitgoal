@@ -81,19 +81,24 @@ export async function POST(request: NextRequest) {
 
     let comparison
     try {
-      comparison = JSON.parse(text || "{}")
-    } catch (parseError) {
-      console.error("Error parsing comparison response:", parseError)
-      comparison = {
-        evolucaoGeral: "Progresso consistente observado",
-        melhorias: ["Maior definição", "Melhor postura", "Mais confiança"],
-        areasQueProgrediriam: ["Continue focando na consistência"],
-        motivacao: "Você está evoluindo! Continue assim!",
-        proximosPassos: ["Manter rotina atual", "Ajustar intensidade"],
-        notaProgresso: "7",
-        tempoDecorrido: `${Math.floor((new Date().getTime() - new Date(previousPhoto.createdAt).getTime()) / (1000 * 60 * 60 * 24))} dias`,
-        recomendacoes: ["Continue o bom trabalho", "Seja paciente com o processo"],
+      const cleanedText = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")
+      comparison = JSON.parse(cleanedText)
+      const isText = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0
+      const isTextArray = (value: unknown) => Array.isArray(value) && value.every(isText)
+      const score = Number(comparison?.notaProgresso)
+      if (!comparison || typeof comparison !== "object" || Array.isArray(comparison) ||
+        !isText(comparison.evolucaoGeral) || !isText(comparison.motivacao) ||
+        !isTextArray(comparison.melhorias) || !isTextArray(comparison.areasQueProgrediriam) ||
+        !isTextArray(comparison.proximosPassos) || !isTextArray(comparison.recomendacoes) ||
+        !Number.isFinite(score) || score < 1 || score > 10) {
+        throw new Error("Incomplete comparison")
       }
+    } catch {
+      console.error("Error parsing comparison response")
+      return NextResponse.json({
+        success: false,
+        error: "Não foi possível interpretar a comparação. Nenhum resultado foi estimado.",
+      }, { status: 502 })
     }
 
     return NextResponse.json({
@@ -102,7 +107,7 @@ export async function POST(request: NextRequest) {
       previousPhotoDate: previousPhoto.createdAt,
     })
   } catch (error) {
-    console.error("Error comparing progress:", error)
-    return NextResponse.json({ error: "Failed to compare progress" }, { status: 500 })
+    console.error("Error comparing progress")
+    return NextResponse.json({ error: "Não foi possível comparar o progresso. Tente novamente." }, { status: 500 })
   }
 }

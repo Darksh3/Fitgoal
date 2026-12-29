@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
     const userDoc = await userDocRef.get()
 
     if (!userDoc.exists) {
-      console.error("[v0] API: User not found:", userId)
+      console.error("[v0] API: User not found")
       return NextResponse.json({ error: "User not found" }, { status: 404 })
     }
 
@@ -124,6 +124,9 @@ export async function POST(request: NextRequest) {
       photoUrl: string
       photoType: string
     }> = []
+    // Reuse the same decrypted bytes that passed the owner check. Keep images
+    // in request memory only; never include bytes in the stored analysis.
+    const previousImages = new Map<string, NonNullable<Awaited<ReturnType<typeof readProgressPhoto>>>>()
 
     try {
       const previousAnalysisSnapshot = await adminDb
@@ -146,14 +149,20 @@ export async function POST(request: NextRequest) {
             .filter((type: unknown) => type === "front" || type === "back" || type === "side-left" || type === "side-right")
         )
 
+        const currentPhotoRefs = new Set(photos.map((photo: any) => photo.photoUrl))
+        const seenPreviousAngles = new Set<string>()
         const comparablePhotos = Array.isArray(prevData.photos)
           ? prevData.photos
               .filter(
                 (photo: any) =>
                   typeof photo?.photoUrl === "string" &&
                   !!progressPhotoId(photo.photoUrl) &&
-                  currentPhotoTypes.has(photo.photoType)
+                  currentPhotoTypes.has(photo.photoType) &&
+                  !currentPhotoRefs.has(photo.photoUrl) &&
+                  !seenPreviousAngles.has(photo.photoType) &&
+                  !!seenPreviousAngles.add(photo.photoType)
               )
+              .slice(0, 4)
               .map((photo: any) => ({
                 photoUrl: photo.photoUrl,
                 photoType: photo.photoType,
@@ -161,8 +170,12 @@ export async function POST(request: NextRequest) {
           : []
 
         const verifiedPrevious = await Promise.all(comparablePhotos.map(async photo => {
-          try { return await readProgressPhoto(identity.uid, photo.photoUrl) ? photo : null }
-          catch { return null }
+          try {
+            const image = await readProgressPhoto(identity.uid, photo.photoUrl)
+            if (!image) return null
+            previousImages.set(photo.photoUrl, image)
+            return photo
+          } catch { return null }
         }))
         const ownedPhotos = verifiedPrevious.filter((p): p is NonNullable<typeof p> => p !== null)
         if (
@@ -181,11 +194,8 @@ export async function POST(request: NextRequest) {
           }
         }
       }
-    } catch (error) {
-      console.error(
-        "[v0] API: Error fetching previous analysis:",
-        error
-      )
+    } catch {
+      console.error("[v0] API: Error fetching previous analysis")
     }
 
     const daysSincePrevious = previousAnalysis
@@ -507,7 +517,7 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
     const content: any[] = [{ type: "text", text: systemPrompt + nutritionStrategyPrompt(quiz, currentPlans.scientificCalculations) + "\nPara ajustes concretos de quantidade ou novos alimentos, use foodsAvailableForQuantityChanges e confira a preparação; porções fora da lista podem ser mantidas ou redistribuídas integralmente, sem inventar composição.\n" + workoutFeedbackPrompt(workoutPlan) }]
 
     for (const photo of previousPhotos) {
-      const image = await readProgressPhoto(identity.uid, photo.photoUrl)
+      const image = previousImages.get(photo.photoUrl)
       if (!image) continue
       content.push({ type: "text", text: `Foto anterior — ${describePhotoAngle(photo.photoType)}` })
       content.push({ type: "image", image: image.bytes })
@@ -534,11 +544,11 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
       text = response.text
       console.log("[v0] API: ✅ AI call successful, response length:", text.length)
     } catch (aiError) {
-      console.error("[v0] API: ❌ AI call failed:", aiError)
+      console.error("[v0] API: AI call failed")
       return NextResponse.json(
         {
           error: "Erro na chamada da IA",
-          details: aiError instanceof Error ? aiError.message : "Erro desconhecido ao chamar a IA",
+          details: "O serviço de análise está indisponível. Tente novamente em instantes.",
           aiError: true,
         },
         { status: 500 },
@@ -546,7 +556,6 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
     }
 
     console.log("[v0] API: AI analysis completed, parsing response")
-    console.log("[v0] API: Raw AI response preview:", text.substring(0, 200))
 
     const policyRefusalPatterns = [
       "I'm sorry, I can't assist with that",
@@ -567,7 +576,6 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
 
     if (isRefusal) {
       console.error("[v0] API: ❌ OpenAI refused to analyze content due to policy violation")
-      console.error("[v0] API: Refusal message:", text)
       return NextResponse.json(
         {
           error: "Política de Conteúdo Violada",
@@ -579,10 +587,8 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
             "Sugestões:\n" +
             "• Tire fotos com roupas de treino (shorts e top/camiseta)\n" +
             "• Certifique-se de que as fotos são apenas para acompanhamento fitness\n" +
-            "• Evite fotos muito próximas ou em ângulos inadequados\n\n" +
-            `Resposta da IA: ${text}`,
+            "• Evite fotos muito próximas ou em ângulos inadequados",
           policyViolation: true,
-          rawResponse: text,
         },
         { status: 400 },
       )
@@ -600,7 +606,6 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
         .replace(/^[^{]*/, "")
         .replace(/[^}]*$/, "")
 
-      console.log("[v0] API: Cleaned text preview:", cleanedText.substring(0, 200))
       const extracted = extractWorkoutFeedback(JSON.parse(cleanedText), workoutPlan)
       const { nutritionStrategy: rawStrategy, ...visibleAnalysis } = extracted.analysis
       analysis = visibleAnalysis
@@ -645,20 +650,14 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
         }}
       }
       console.log("[v0] API: ✅ Response parsed successfully")
-      console.log("[v0] API: Analysis keys:", Object.keys(analysis))
     } catch (parseError) {
-      console.error("[v0] API: ❌ Error parsing AI response:", parseError)
-      console.log("[v0] API: Full raw AI response:", text)
+      console.error("[v0] API: Error parsing AI response")
 
       return NextResponse.json(
         {
           error: "Erro ao processar resposta da IA",
-          details:
-            "A IA retornou uma resposta que não pôde ser processada corretamente.\n\n" +
-            `Erro: ${parseError instanceof Error ? parseError.message : "Erro desconhecido"}\n\n` +
-            `Resposta completa da IA:\n${text}`,
+          details: "A IA retornou uma resposta que não pôde ser processada. Nenhuma análise foi registrada. Tente novamente.",
           parseError: true,
-          rawResponse: text,
         },
         { status: 500 },
       )
@@ -724,7 +723,7 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
     }
 
     const docRef = await adminDb.collection("progressPhotos").add(batchPhotoData)
-    console.log("[v0] API: Batch analysis saved with ID:", docRef.id)
+    console.log("[v0] API: Batch analysis saved")
 
     console.log("[v0] API: Batch photo analysis completed and saved successfully")
 
@@ -737,11 +736,10 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
       previousAnalysis,
     })
   } catch (error) {
-    console.error("[v0] API: ❌ Unexpected error analyzing photos:", error)
+    console.error("[v0] API: Unexpected error analyzing photos")
     return NextResponse.json(
       {
-        error: "Failed to analyze photos",
-        details: error instanceof Error ? error.message : "Unknown error",
+        error: "Não foi possível analisar as fotos. Tente novamente.",
       },
       { status: 500 },
     )

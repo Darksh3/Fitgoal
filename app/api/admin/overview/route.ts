@@ -10,9 +10,9 @@ export async function GET() {
   if (!adminDb) return NextResponse.json({ error: "Banco de dados indisponível" }, { status: 503, headers })
   try {
     const [leads, users, payments] = await Promise.all([
-      adminDb.collection("leads").select("hasPaid", "status", "stage").limit(METRIC_SCAN_LIMIT + 1).get(),
-      adminDb.collection("users").select("plan", "planType", "hasPaid", "subscriptionStatus", "subscriptionExpiresAt", "expirationDate", "planExpiresAt", "blocked", "isBlocked").limit(METRIC_SCAN_LIMIT + 1).get(),
-      adminDb.collection("payments").select("status", "value", "amount", "currency", "gateway", "asaasPaymentId", "confirmedDate", "confirmedAt", "paymentDate", "updatedAt", "createdAt", "test").limit(METRIC_SCAN_LIMIT + 1).get(),
+      adminDb.collection("leads").select("hasPaid", "status", "stage", "createdAt", "test", "isTest", "plan", "planType","planName","livemode").limit(METRIC_SCAN_LIMIT + 1).get(),
+      adminDb.collection("users").select("plan", "planType", "planName", "test", "isTest","livemode", "hasPaid", "subscriptionStatus", "subscriptionExpiresAt", "expirationDate", "planExpiresAt", "blocked", "isBlocked").limit(METRIC_SCAN_LIMIT + 1).get(),
+      adminDb.collection("payments").select("status", "value", "amount", "currency", "gateway", "asaasPaymentId", "confirmedDate", "confirmedAt", "paymentDate", "updatedAt", "createdAt", "test","isTest","planType","plan","planName","livemode").limit(METRIC_SCAN_LIMIT + 1).get(),
     ])
     const limited = [leads, users, payments].some(s => s.size > METRIC_SCAN_LIMIT)
     // Do not silently treat a limited sample as business-wide totals.

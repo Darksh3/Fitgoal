@@ -10,7 +10,8 @@ export async function GET(request: NextRequest) {
     }
 
     const { searchParams } = new URL(request.url)
-    const type = searchParams.get("type") || "leads" // "leads" ou "users"
+    const type = searchParams.get("type") || "leads"
+    if (type !== "leads" && type !== "users") return NextResponse.json({ error: "Tipo inválido" }, { status: 400 })
     const format = searchParams.get("format") || "list" // "list" ou "csv"
 
     console.log("[v0] EXPORT_EMAILS - Fetching emails for:", type)
@@ -38,7 +39,10 @@ export async function GET(request: NextRequest) {
 
     if (format === "csv") {
       // Return as CSV
-      const csv = emails.join("\n")
+      const csv = emails.map(email => {
+        const safe = /^[\s\u0000-\u001f]*[=+\-@]/.test(email) || /^[\t\r\n]/.test(email) ? "'" + email : email
+        return '"' + safe.replace(/"/g, '""') + '"'
+      }).join("\r\n")
       return new NextResponse(csv, {
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
@@ -56,8 +60,9 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error("[v0] Error exporting emails:", error)
     return NextResponse.json(
-      { error: "Erro ao exportar emails", details: String(error) },
+      { error: "Erro ao exportar emails" },
       { status: 500 }
     )
   }
 }
+

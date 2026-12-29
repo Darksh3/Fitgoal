@@ -74,7 +74,8 @@ export default function TrialPage() {
     setActivationError(null)
     setActivationResult(null)
     try {
-      const safeDays = Number.isInteger(Number(trialDays)) && Number(trialDays) > 0 ? Number(trialDays) : 15
+      const safeDays = Number(trialDays)
+      if (!Number.isInteger(safeDays) || safeDays < 1 || safeDays > 90) { setActivationError("Informe de 1 a 90 dias."); return }
       const action = leadInfo.hasPaid || leadInfo.hasTrialActivated ? "extend" : "activate"
       const res = await fetch("/api/admin/activate-trial", {
         method: "POST",
@@ -221,6 +222,8 @@ export default function TrialPage() {
                 <input
                   type="number"
                   min={1}
+                  max={90}
+                  step={1}
                   value={trialDays}
                   onChange={(e) => setTrialDays(e.target.value)}
                   className="bg-slate-900 border border-slate-600 rounded-lg px-4 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-lime-500"
@@ -266,7 +269,7 @@ export default function TrialPage() {
 
               {activationResult.plansError && (
                 <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-3">
-                  <p className="text-yellow-400 text-sm">Planos não gerados automaticamente — gere manualmente na página do usuário.</p>
+                  <p className="text-yellow-400 text-sm">{activationResult.plansError}</p>
                 </div>
               )}
 

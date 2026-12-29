@@ -1,10 +1,11 @@
 "use client"
 
 import { useState } from "react"
-import { useRouter } from "next/navigation"
-import { LogOut, Bell, User, Menu } from "lucide-react"
+import { usePathname, useRouter } from "next/navigation"
+import { LogOut, ShieldCheck, Menu, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { clearAdminToken } from "@/lib/adminAuth"
+import { getAdminPageLabel } from "@/components/admin/admin-sidebar"
 
 interface AdminTopbarProps {
   onToggleSidebar: () => void
@@ -13,7 +14,7 @@ interface AdminTopbarProps {
 
 export function AdminTopbar({ onToggleSidebar, sidebarOpen }: AdminTopbarProps) {
   const router = useRouter()
-
+  const pathname = usePathname()
   const [logoutError, setLogoutError] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
   const handleLogout = async () => {
@@ -23,50 +24,45 @@ export function AdminTopbar({ onToggleSidebar, sidebarOpen }: AdminTopbarProps) 
   }
 
   return (
-    <header className="bg-slate-900 border-b border-slate-800 sticky top-0 z-40">
-      <div className="px-6 py-4 flex items-center justify-between">
-        {/* Left Side - Toggle Button */}
-        <div className="flex items-center gap-4">
+    <header className="sticky top-0 z-30 border-b border-white/[0.065] bg-[#0e1019]/90 backdrop-blur-xl">
+      <div className="mx-auto flex min-h-[72px] max-w-[1600px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+        <div className="flex min-w-0 items-center gap-3">
           <button
+            type="button"
             onClick={onToggleSidebar}
-            aria-label="Abrir menu"
-            className="md:hidden p-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
+            aria-label={sidebarOpen ? "Fechar menu" : "Abrir menu"}
+            aria-expanded={sidebarOpen}
+            aria-controls="admin-sidebar"
+            className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-white/[0.07] bg-white/[0.035] text-slate-200 transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-lime-300 lg:hidden"
           >
-            <Menu className="w-5 h-5" />
+            <Menu className="size-5" aria-hidden="true" />
           </button>
-          <p className="text-sm text-slate-500">Dashboard</p>
+          <p className="truncate text-sm font-semibold text-slate-100 sm:text-[15px]">{getAdminPageLabel(pathname)}</p>
         </div>
 
-        {/* Right Side Actions */}
-        <div className="flex items-center gap-4">
-          {/* Notifications */}
-
-
-          {/* User Menu */}
-          <div className="flex items-center gap-3 pl-4 border-l border-slate-800">
-            <div className="text-right">
-              <p className="text-sm font-medium text-white">Admin</p>
-              <p className="text-xs text-slate-500">Administrador</p>
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex size-9 items-center justify-center rounded-full border border-indigo-300/15 bg-indigo-400/10">
+              <ShieldCheck className="size-[17px] text-indigo-200" aria-hidden="true" />
             </div>
-            <div className="w-8 h-8 bg-gradient-to-br from-lime-400 to-lime-600 rounded-full flex items-center justify-center">
-              <User className="w-4 h-4 text-slate-900" />
-            </div>
+            <span className="hidden text-xs font-medium text-slate-300 sm:block">Administrador</span>
           </div>
-
-          {/* Logout */}
+          <span className="mx-1 hidden h-6 w-px bg-white/10 sm:block" aria-hidden="true" />
           <Button
+            type="button"
             onClick={handleLogout}
             disabled={loggingOut}
             aria-label="Sair da conta administrativa"
             variant="ghost"
             size="sm"
-            className="ml-4 text-slate-400 hover:text-red-400 hover:bg-red-500/10"
+            className="h-9 gap-2 rounded-lg px-2.5 text-slate-400 hover:bg-rose-500/10 hover:text-rose-300 focus-visible:ring-lime-300 sm:px-3"
           >
-            <LogOut className="w-4 h-4" />
+            {loggingOut ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <LogOut className="size-4" aria-hidden="true" />}
+            <span className="hidden sm:inline">{loggingOut ? "Saindo..." : "Sair"}</span>
           </Button>
         </div>
       </div>
-      {logoutError && <p role="alert" className="px-6 pb-3 text-sm text-red-400">Não foi possível sair. Tente novamente.</p>}
+      {logoutError && <p role="alert" className="mx-auto max-w-[1600px] px-4 pb-3 text-sm text-rose-300 sm:px-6 lg:px-8">Não foi possível sair. Tente novamente.</p>}
     </header>
   )
 }

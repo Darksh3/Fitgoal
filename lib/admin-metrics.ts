@@ -28,15 +28,26 @@ export function isoDate(value: unknown): string | null {
 export function expirationDate(data: AdminRecord): string | null {
   return isoDate(data.subscriptionExpiresAt) ?? isoDate(data.expirationDate) ?? isoDate(data.planExpiresAt)
 }
+const paidPlans = new Set(["mensal", "trimestral", "semestral", "anual", "monthly", "quarterly", "semiannual", "annual", "yearly", "6months", "3months"])
+function planKey(value: unknown): string { return typeof value === "string" ? value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"") : "" }
+export function isTestRecord(data: AdminRecord): boolean {
+  return data.test === true || data.isTest === true || data.livemode === false || [data.plan, data.planType, data.planName].some(value => /(?:^|[-_ ])(?:test|teste|sandbox|diagnostic)(?:$|[-_ ])/i.test(planKey(value)))
+}
+export function registeredPaidLead(data: AdminRecord): boolean {
+  return !isTestRecord(data) && (data.hasPaid === true || data.status === "customer" || data.stage === "cliente")
+}
 export function accessStatus(data: AdminRecord, now: number) {
   if (data.blocked === true || data.isBlocked === true) return "blocked"
   const expiry = expirationDate(data)
   if (data.subscriptionStatus !== "active") return "inactive"
   if (!expiry) return "unknown"
   if (Date.parse(expiry) <= now) return "expired"
-  // A later paid activation may retain the previous trial marker.
-  if (data.hasPaid === true || (data.planType && data.planType !== "trial" && data.planType !== "free" && data.planType !== "gratis")) return "paid"
-  if (data.plan === "trial" || data.planType === "trial") return "trial"
+  // These are registered entitlement states, not proof of gateway settlement.
+  if (isTestRecord(data)) return "unknown"
+  const plan = planKey(data.planType) || planKey(data.plan) || planKey(data.planName)
+  if (plan === "trial") return "trial"
+  if (paidPlans.has(plan) && data.hasPaid !== false) return "paid"
+  if (!plan && data.hasPaid === true) return "paid"
   return "unknown"
 }
 export function paymentStatus(raw: unknown) {
@@ -61,7 +72,7 @@ export function normalizePayment(id: string, data: AdminRecord) {
     billingType: data.billingType || gateway, customerEmail: data.customerEmail ?? null,
     customerName: data.customerName ?? null, asaasPaymentId: data.asaasPaymentId ?? null,
     leadId: data.leadId ?? null, userId: data.userId ?? null,
-    test: data.test === true,
+    test: isTestRecord(data),
   }
 }
 export type NormalizedPayment = ReturnType<typeof normalizePayment>
@@ -83,10 +94,22 @@ export function summarizeOverview(leads: AdminRecord[], users: AdminRecord[], pa
   const undated = confirmed.filter(p => !p.confirmedDate).length
   const inPeriod = confirmed.filter(p => p.confirmedDate && Date.parse(p.confirmedDate) >= start && Date.parse(p.confirmedDate) <= now)
   const stats = paymentStats(inPeriod)
-  const paidLeads = leads.filter(l => l.hasPaid === true || l.status === "customer" || l.stage === "cliente").length
+  const paidLeads = leads.filter(registeredPaidLead).length
+  const toLocalDay = (time: number) => new Intl.DateTimeFormat("en-CA", {timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(time))
+  const leadDays = Array.from({length:7}, (_,i)=>({day:toLocalDay(now-(6-i)*86400000), count:0}))
+  const byDay = new Map(leadDays.map(d=>[d.day,d]))
+  let undatedLeads = 0
+  for (const lead of leads) {
+    const date = isoDate(lead.createdAt)
+    if (!date) { undatedLeads++; continue }
+    const time = Date.parse(date)
+    if (time > now) continue
+    const row = byDay.get(toLocalDay(time))
+    if (row) row.count++
+  }
   const statuses = users.map(u => accessStatus(u, now))
   return {
-    totalLeads: leads.length, paidLeads, conversionRate: leads.length ? paidLeads / leads.length * 100 : null,
+    totalLeads: leads.length, paidLeads, leadDays, undatedLeads, conversionRate: leads.length ? paidLeads / leads.length * 100 : null,
     totalUsers: users.length, activePaid: statuses.filter(s => s === "paid").length,
     activeTrials: statuses.filter(s => s === "trial").length, accessUnknown: statuses.filter(s => s === "unknown").length,
     revenue7d: undated ? null : stats.totalValue, paymentDataIssues: undated + stats.incompleteValues,

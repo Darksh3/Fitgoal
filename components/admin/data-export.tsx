@@ -26,6 +26,8 @@ export function AdminDataExport() {
   const [users, setUsers] = useState<UserExportData[]>([])
   const [leads, setLeads] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState("")
+  const [leadsPartial, setLeadsPartial] = useState(false)
   const [activeTab, setActiveTab] = useState<"users" | "leads">("users")
   const [searchTerm, setSearchTerm] = useState("")
   const [filteredData, setFilteredData] = useState<any[]>([])
@@ -37,8 +39,8 @@ export function AdminDataExport() {
   useEffect(() => {
     const data = activeTab === "users" ? users : leads
     const filtered = data.filter(item =>
-      item.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.name.toLowerCase().includes(searchTerm.toLowerCase())
+      String(item.email ?? "").toLowerCase().includes(searchTerm.toLowerCase()) ||
+      String(item.name ?? "").toLowerCase().includes(searchTerm.toLowerCase())
     )
     setFilteredData(filtered)
   }, [searchTerm, activeTab, users, leads])
@@ -46,42 +48,42 @@ export function AdminDataExport() {
   const fetchData = async () => {
     setLoading(true)
     try {
-      const token = localStorage.getItem("adminToken")
-      
+      setError("")
       const [usersRes, leadsRes] = await Promise.all([
-        fetch("/api/admin/export-users", {
-          headers: { Authorization: `Bearer ${token}` }
-        }),
-        fetch("/api/admin/export-leads", {
-          headers: { Authorization: `Bearer ${token}` }
-        })
+        fetch("/api/admin/export-users", { cache: "no-store" }),
+        fetch("/api/admin/export-leads?format=json", { cache: "no-store" }),
       ])
-
-      if (usersRes.ok) setUsers(await usersRes.json())
-      if (leadsRes.ok) setLeads(await leadsRes.json())
-    } catch (error) {
-      console.error("[v0] Error fetching export data:", error)
+      if (!usersRes.ok || !leadsRes.ok) throw new Error("Não foi possível carregar os dados.")
+      const usersData = await usersRes.json()
+      const leadsPayload = await leadsRes.json()
+      const leadsData = Array.isArray(leadsPayload) ? leadsPayload : leadsPayload.leads
+      if (!Array.isArray(usersData) || !Array.isArray(leadsData)) throw new Error("Resposta de exportação inválida.")
+      setUsers(usersData)
+      setLeads(leadsData)
+      setLeadsPartial(leadsPayload.partial === true)
+    } catch {
+      setError("Não foi possível carregar os dados; tente novamente.")
+      setUsers([])
+      setLeads([])
+      setLeadsPartial(false)
     } finally {
       setLoading(false)
     }
   }
 
   const exportToCSV = () => {
-    const data = activeTab === "users" ? filteredData : filteredData
+    const data = filteredData
     if (!data.length) return
-
     const headers = Object.keys(data[0])
+    const csvCell = (value: unknown) => {
+      const text = String(value ?? "")
+      const safe = /^[\s\u0000-\u001f]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text) ? "'" + text : text
+      return '"' + safe.replace(/"/g, '""') + '"'
+    }
     const csv = [
-      headers.join(","),
-      ...data.map(row =>
-        headers.map(header => {
-          const value = row[header]
-          return typeof value === "string" && value.includes(",") 
-            ? `"${value}"` 
-            : value
-        }).join(",")
-      )
-    ].join("\n")
+      headers.map(csvCell).join(","),
+      ...data.map(row => headers.map(header => csvCell(row[header])).join(","))
+    ].join("\r\n")
 
     const blob = new Blob([csv], { type: "text/csv" })
     const url = window.URL.createObjectURL(blob)
@@ -89,10 +91,13 @@ export function AdminDataExport() {
     a.href = url
     a.download = `${activeTab}-${new Date().toISOString().split("T")[0]}.csv`
     a.click()
+    window.URL.revokeObjectURL(url)
   }
 
   return (
     <div className="space-y-6">
+      {error && <p role="alert" className="text-red-400">{error}</p>}
+      {activeTab === "leads" && leadsPartial && <p className="text-slate-400">Mostrando até 500 leads; exportação desta tela limitada à lista exibida.</p>}
       {/* Tabs */}
       <div className="flex gap-4 border-b border-slate-700">
         <button
@@ -179,7 +184,7 @@ export function AdminDataExport() {
           <tbody className="divide-y divide-slate-700">
             {filteredData.length > 0 ? (
               filteredData.map((item) => (
-                <tr key={item.uid} className="hover:bg-slate-700/50 transition-colors">
+                <tr key={item.uid || item.id} className="hover:bg-slate-700/50 transition-colors">
                   {activeTab === "users" ? (
                     <>
                       <td className="px-4 py-3 text-slate-200">{item.email}</td>
@@ -234,7 +239,7 @@ export function AdminDataExport() {
       {/* Stats */}
       <div className="grid grid-cols-3 gap-4">
         <Card className="bg-slate-800 border-slate-700 p-4">
-          <p className="text-slate-400 text-sm">Total {activeTab === "users" ? "Usuários" : "Leads"}</p>
+          <p className="text-slate-400 text-sm">{activeTab === "users" ? "Usuários na lista" : "Leads na lista"}</p>
           <p className="text-2xl font-bold text-green-500 mt-2">
             {activeTab === "users" ? users.length : leads.length}
           </p>

@@ -248,9 +248,9 @@ export default function AnaliseCorporalPage() {
         if (!result.ok && result.status !== 404) throw new Error("Não foi possível remover todas as fotos.")
       }
       await deleteDoc(doc(db, "progressPhotos", id))
-      console.log("[v0] Photo deleted successfully:", id)
+      console.log("[v0] Photo deleted successfully")
     } catch (error) {
-      console.error("[v0] Error deleting photo:", error)
+      console.error("[v0] Error deleting photo")
     }
   }
 
@@ -258,7 +258,6 @@ export default function AnaliseCorporalPage() {
   const loadHistory = async () => {
     if (!user) return
 
-    console.log("[v0] Loading history for user:", user.uid)
 
     const photosQuery = query(
       collection(db, "progressPhotos"),
@@ -272,7 +271,6 @@ export default function AnaliseCorporalPage() {
         console.log("[v0] History snapshot received, documents:", snapshot.docs.length)
         const photosData = snapshot.docs.map((doc) => {
           const data = doc.data()
-          console.log("[v0] Document data:", doc.id, data)
           return {
             id: doc.id,
             ...data,
@@ -283,7 +281,7 @@ export default function AnaliseCorporalPage() {
         setPhotos(photosData)
       },
       (error) => {
-        console.error("[v0] Error loading history:", error)
+        console.error("[v0] Error loading history")
       },
     )
 
@@ -300,7 +298,7 @@ export default function AnaliseCorporalPage() {
           setQuizData(userDoc.data().quizData || {})
         }
       } catch (error) {
-        console.error("Error loading quiz data:", error)
+        console.error("Error loading quiz data")
       }
     }
 
@@ -595,7 +593,6 @@ export default function AnaliseCorporalPage() {
       if (!analysisResponse.ok) {
         const errorData = await analysisResponse.json()
         console.error("[v0] ❌ Analysis FAILED with status:", analysisResponse.status)
-        console.error("[v0] Error details:", errorData)
 
         if (errorData.policyViolation) {
           alert(`❌ ${errorData.error}\n\n${errorData.details}\n\n` + "Por favor, ajuste as fotos e tente novamente.")
@@ -612,7 +609,6 @@ export default function AnaliseCorporalPage() {
 
       const analysisData = await analysisResponse.json()
       console.log("[v0] ✅ Analysis completed successfully")
-      console.log("[v0] Real diet totals used:", analysisData.realDietTotals)
 
       setCurrentAnalysis(analysisData.analysis)
       pendingPhotos.forEach((photo) => URL.revokeObjectURL(photo.preview))
@@ -624,7 +620,7 @@ export default function AnaliseCorporalPage() {
         alert("Análise profissional concluída! Verifique o histórico para ver os resultados detalhados.")
       }, 1000)
     } catch (error) {
-      console.error("[v0] ❌ Error in analysis process:", error)
+      console.error("[v0] ❌ Error in analysis process")
       alert(error instanceof Error ? error.message : "Erro ao analisar fotos. Tente novamente.")
     } finally {
       setIsAnalyzing(false)
@@ -655,13 +651,6 @@ export default function AnaliseCorporalPage() {
       const { photoUrl } = await uploadResponse.json()
       console.log("[v0] Photo uploaded")
 
-      console.log("[v0] Starting analysis with data:", {
-        photoUrl,
-        photoType: selectedPhotoType,
-        userId: user.uid,
-        userQuizData: quizData,
-      })
-
       const analysisResponse = await fetch("/api/analyze-photo", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + photoToken },
@@ -674,7 +663,6 @@ export default function AnaliseCorporalPage() {
       })
 
       const analysisResult = await analysisResponse.json()
-      console.log("[v0] Analysis result:", analysisResult)
 
       if (analysisResult.success) {
         setCurrentAnalysis({
@@ -684,7 +672,6 @@ export default function AnaliseCorporalPage() {
           createdAt: new Date().toISOString(),
         })
 
-        console.log("[v0] Dispatching photoAnalysisComplete event with:", analysisResult.analysis)
         const analysisEvent = new CustomEvent("photoAnalysisComplete", {
           detail: analysisResult.analysis,
         })
@@ -694,7 +681,7 @@ export default function AnaliseCorporalPage() {
         const comparisonResponse = await fetch("/api/compare-progress", {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + photoToken },
-          body: JSON.JSON.stringify({
+          body: JSON.stringify({
             userId: user.uid,
             currentPhotoUrl: photoUrl,
             photoType: selectedPhotoType,
@@ -702,39 +689,18 @@ export default function AnaliseCorporalPage() {
         })
 
         const comparisonResult = await comparisonResponse.json()
-        console.log("[v0] Comparison result:", comparisonResult)
+        if (!comparisonResponse.ok || !comparisonResult.success) {
+          console.warn("[v0] Comparison unavailable")
+        }
       } else {
-        console.log("[v0] Analysis failed:", analysisResult)
+        alert("Não foi possível concluir a análise. Tente novamente.")
       }
     } catch (error) {
-      console.error("[v0] Error during photo upload/analysis:", error)
+      console.error("[v0] Error during photo upload/analysis")
     } finally {
       setIsAnalyzing(false)
       setIsComparing(false)
     }
-  }
-
-  const generateAIAnalysis = (type: string) => {
-    const analyses = {
-      front: [
-        "Excelente simetria muscular! Progresso notável nos músculos do peitoral e abdômen.",
-        "Boa definição muscular. Continue focando no treino de core para melhores resultados.",
-        "Postura melhorou significativamente. Músculos dos ombros mais desenvolvidos.",
-      ],
-      back: [
-        "Desenvolvimento impressionante dos músculos das costas. Latíssimo bem definido.",
-        "Boa progressão na musculatura posterior. Continue com exercícios de puxada.",
-        "Postura das costas excelente. Músculos trapézio bem desenvolvidos.",
-      ],
-      side: [
-        "Redução visível de gordura abdominal. Perfil corporal mais atlético.",
-        "Boa definição lateral do core. Continue com exercícios funcionais.",
-        "Progresso notável na região do oblíquo. Cintura mais definida.",
-      ],
-    }
-
-    const typeAnalyses = analyses[type as keyof typeof analyses]
-    return typeAnalyses[Math.floor(Math.random() * typeAnalyses.length)]
   }
 
   const getPhotoTypeLabel = (type?: string) => {
@@ -1249,7 +1215,7 @@ export default function AnaliseCorporalPage() {
                       }
                     }
                   } catch (error) {
-                    console.error("[v0] Error formatting date:", error)
+                    console.error("[v0] Error formatting date")
                   }
 
                   const isExpanded = expandedAnalysis === photo.id

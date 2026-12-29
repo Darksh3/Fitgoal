@@ -88,23 +88,23 @@ export default function FunnelPage() {
       conversion: funnelData.conversions.checkout_rate === "—" ? "—" : funnelData.conversions.checkout_rate + "%",
     },
     {
-      label: "Pagamento Confirmado",
+      label: "Lead marcado como cliente",
       count: funnelData.funnel.payment_completed,
       conversion: funnelData.conversions.payment_rate === "—" ? "—" : funnelData.conversions.payment_rate + "%",
     },
   ]
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-4 sm:p-6 space-y-6">
       {/* Header */}
       <div>
-        <h1 className="text-3xl font-bold text-white mb-2">Funil de Vendas</h1>
-        <p className="text-slate-400">Coorte de leads pela data de cadastro; etapas reconstituídas dos estados registrados. Para sessões e abandono real do quiz, use Quiz Analytics.</p>
+        <h1 className="text-3xl font-semibold tracking-tight text-white mb-2">Funil de Vendas</h1>
+        <p className="text-slate-400">Coorte de leads pela data de cadastro; etapas reconstituídas dos estados registrados. Para sessões e abandono real do quiz, use Quiz Analytics. Conversões registradas ainda não foram conciliadas com os gateways.</p>
       </div>
 
       {!!funnelData.missingDates && <p className="text-amber-300">{funnelData.missingDates} registro(s) sem data de cadastro foram excluídos do período.</p>}
       {/* Filters */}
-      <Card className="bg-slate-900 border-slate-800 p-4">
+      <Card className="bg-[#111521] border-white/[0.07] p-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-sm text-slate-400 mb-2">Campanha</label>
@@ -139,7 +139,7 @@ export default function FunnelPage() {
       </Card>
 
       {/* Funnel Visualization */}
-      <Card className="bg-slate-900 border-slate-800 p-6">
+      <Card className="bg-[#111521] border-white/[0.07] p-6">
         <h2 className="text-lg font-bold text-white mb-6 flex items-center gap-2">
           <TrendingUp className="w-5 h-5 text-lime-400" />
           Etapas do Funil
@@ -162,7 +162,7 @@ export default function FunnelPage() {
                 </div>
                 <div className="w-full bg-slate-800 rounded-full h-3">
                   <div
-                    className="bg-gradient-to-r from-lime-500 to-lime-400 h-3 rounded-full transition-all"
+                    className="bg-gradient-to-r from-indigo-500 to-violet-400 h-3 rounded-full transition-all"
                     style={{ width: `${percentage}%` }}
                   />
                 </div>
@@ -174,8 +174,8 @@ export default function FunnelPage() {
 
       {/* Campaign Performance */}
       {funnelData.campaigns.length > 0 && (
-        <Card className="bg-slate-900 border-slate-800 p-6">
-          <h2 className="text-lg font-bold text-white mb-4">Performance por Campanha</h2>
+        <Card className="bg-[#111521] border-white/[0.07] p-6">
+          <h2 className="text-lg font-bold text-white mb-4">Registros por campanha</h2>
 
           <div className="overflow-x-auto">
             <table className="w-full">
@@ -185,8 +185,8 @@ export default function FunnelPage() {
                     Campanha
                   </th>
                   <th className="px-4 py-3 text-left text-sm font-semibold text-slate-300">Leads</th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-slate-300">Conversões</th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-slate-300">Taxa</th>
+                  <th className="px-4 py-3 text-left text-sm font-semibold text-slate-300">Marcados como clientes</th>
+                  <th className="px-4 py-3 text-left text-sm font-semibold text-slate-300">Taxa registrada</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800">
@@ -197,7 +197,7 @@ export default function FunnelPage() {
                     </td>
                     <td className="px-4 py-3 text-sm text-slate-300">{campaign.total}</td>
                     <td className="px-4 py-3 text-sm text-lime-400 font-semibold">{campaign.paid}</td>
-                    <td className="px-4 py-3 text-sm text-slate-300">{campaign.rate}%</td>
+                    <td className="px-4 py-3 text-sm text-slate-300">{campaign.rate === "—" ? "—" : campaign.rate + "%"}</td>
                   </tr>
                 ))}
               </tbody>

@@ -29,7 +29,7 @@ await transform("lib/plan-feedback-audit.ts", "audit.mts", [
   ["@/lib/calorieCalculator", "./calorie.mts"], ["@/lib/diet-feedback-receipt", "./receipt.mts"],
 ])
 await writeFile(join(temp, "mock.mjs"), `
-export const state = { records: new Map(), calls: [], writes: [], proposals: [], auditDecisions: [], auditCalls: [], analysis: null, previousPhoto: null, photoContents: [] }
+export const state = { records: new Map(), calls: [], writes: [], proposals: [], auditDecisions: [], auditCalls: [], analysis: null, previousPhoto: null, photoContents: [], photoReads: [], rawAnalysisText: null }
 export const NextResponse = Response
 export const FieldValue = { serverTimestamp: () => "2026-12-27T12:00:00.000Z", delete: () => null }
 export const adminAuth = { verifyIdToken: async token => {
@@ -39,7 +39,7 @@ export const adminAuth = { verifyIdToken: async token => {
 } }
 export const auth = adminAuth
 export const progressPhotoId = ref => typeof ref === "string" && ref.startsWith("https://example.invalid/") ? ref : null
-export const readProgressPhoto = async (uid, ref) => uid === "u1" && progressPhotoId(ref) && !ref.includes("other-owner") ? { bytes:ref, contentType:"image/png" } : null
+export const readProgressPhoto = async (uid, ref) => { state.photoReads.push(ref); return uid === "u1" && progressPhotoId(ref) && !ref.includes("other-owner") ? { bytes:ref, contentType:"image/png" } : null }
 const snap = key => ({ exists: state.records.has(key), data: () => structuredClone(state.records.get(key)) })
 const ref = key => ({
   key, get: async () => snap(key), collection: name => ({ doc: id => ref(key+"/"+name+"/"+id) })
@@ -74,7 +74,7 @@ export const openai = model => model
 export const generateText = async cfg => {
   state.calls.push(cfg.messages[0].content[0].text)
   state.photoContents.push(cfg.messages[0].content)
-  return { text: JSON.stringify(state.analysis) }
+  return { text: state.rawAnalysisText ?? JSON.stringify(state.analysis) }
 }
 export default class OpenAI {
   static APIConnectionTimeoutError = class extends Error {}
@@ -106,12 +106,14 @@ const replacements = [
 ]
 await transform("app/api/analyze-photos-batch/route.ts", "photo.mts", replacements)
 await transform("app/api/analyze-photo/route.ts", "single.mts", replacements)
+await transform("app/api/compare-progress/route.ts", "compare.mts", replacements)
 await transform("app/api/apply-optimization/route.ts", "optimize.mts", replacements)
 const load = file => import(pathToFileURL(join(temp, file)).href)
 const { state } = await load("mock.mjs")
 const { buildDietFeedbackAudit, buildWorkoutFeedbackAudit, hasActiveDietOverlay, parseNutritionStrategy, validateRecompositionMacroTarget, needsPhaseReview, activeReviewedPhase } = await load("audit.mts")
 const { POST: analyze } = await load("photo.mts")
 const { POST: analyzeSingle } = await load("single.mts")
+const { POST: compareProgress } = await load("compare.mts")
 const { POST: optimize } = await load("optimize.mts")
 
 const food = (name, calories, protein, carbs, fats) => ({ name, quantity: "100g", calories, protein, carbs, fats })
@@ -134,7 +136,7 @@ function reset(overrides = {}, photoOverrides = {}) {
     currentPlansSnapshot:{dietPlan:user.dietPlan, workoutPlan:user.workoutPlan, scientificCalculations:user.scientificCalculations, finalResults:user.finalResults},
     ...photoOverrides })
   state.records = new Map([["users/u1",user],["progressPhotos/p1",photo]])
-  state.calls = []; state.writes = []; state.proposals = []; state.auditDecisions=[];state.auditCalls=[]; state.analysis = analysis; state.previousPhoto = null; state.photoContents = []
+  state.calls = []; state.writes = []; state.proposals = []; state.auditDecisions=[];state.auditCalls=[]; state.analysis = analysis; state.previousPhoto = null; state.photoContents = []; state.photoReads = []; state.rawAnalysisText = null
 }
 const req = (body, token="test-user") => new Request("https://fitgoal.test/api", {method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify(body)})
 const preview = () => optimize(req({area:"dieta",action:"preview",photoId:"p1"}))
@@ -1242,4 +1244,54 @@ test("photo analysis rejects missing auth, another user's UID, unowned photos, e
   assert.deepEqual(rejected.map(r=>r.status), [401,403,404,400,400])
   assert.equal(state.calls.length,0)
   assert.equal(state.records.has("progressPhotos/new"),false)
+})
+
+test("malformed photo analysis returns failure without storing fabricated results or disclosing the model response", async () => {
+  reset()
+  state.rawAnalysisText = "invalid response containing sensitive synthetic material"
+  const photo = {photoType:"front", photoUrl:"https://example.invalid/test.png"}
+  const responses = [
+    await analyze(req({userId:"u1",photos:[photo]})),
+    await analyzeSingle(req({userId:"u1",...photo}))
+  ]
+  for (const response of responses) {
+    assert.ok(response.status>=400)
+    const payload = await response.json()
+    assert.notEqual(payload.success, true)
+    assert.equal(payload.parseError, true)
+    assert.doesNotMatch(JSON.stringify(payload), /sensitive synthetic material|rawResponse/)
+  }
+  assert.equal(state.records.has("progressPhotos/new"), false)
+})
+
+test("comparison fails honestly on invalid response and accepts a well-formed fenced JSON response", async () => {
+  reset()
+  state.previousPhoto = {userId:"u1", photoType:"front", photoUrl:"https://example.invalid/older.png", createdAt:"2026-11-01T10:00:00Z"}
+  const body = {userId:"u1", photoType:"front", currentPhotoUrl:"https://example.invalid/newer.png"}
+  for (const raw of ["invalid sensitive synthetic content","{}"]) {
+    state.rawAnalysisText=raw
+    const response=await compareProgress(req(body))
+    assert.equal(response.status,502)
+    const payload=await response.json()
+    assert.equal(payload.success,false)
+    assert.equal(payload.comparison,undefined)
+    assert.doesNotMatch(JSON.stringify(payload),/sensitive synthetic content/)
+  }
+  const sample={evolucaoGeral:"Comparação sintética", melhorias:[],areasQueProgrediriam:[],motivacao:"Mensagem sintética",proximosPassos:[],notaProgresso:"5",tempoDecorrido:"30 dias",recomendacoes:[]}
+  state.rawAnalysisText="```json\n"+JSON.stringify(sample)+"\n```"
+  const response=await compareProgress(req(body))
+  assert.equal(response.status,200)
+  assert.deepEqual((await response.json()).comparison,sample)
+})
+
+test("previous comparable photo is checked and read once; current reference is excluded from previous images", async () => {
+  reset()
+  const current={photoType:"front",photoUrl:"https://example.invalid/current.png"}
+  const prior={photoType:"front",photoUrl:"https://example.invalid/prior.png"}
+  state.previousPhoto={userId:"u1",createdAt:"2026-11-01T10:00:00Z",photos:[current,prior,prior],analysis:{}}
+  const response=await analyze(req({userId:"u1",photos:[current]}))
+  assert.equal(response.status,200,await response.clone().text())
+  assert.deepEqual(state.photoReads,[current.photoUrl,prior.photoUrl])
+  assert.deepEqual(state.photoContents[0].filter(c=>c.type==="image").map(c=>c.image),[prior.photoUrl,current.photoUrl])
+  assert.deepEqual(state.records.get("progressPhotos/new").previousAnalysis.photos,[prior])
 })

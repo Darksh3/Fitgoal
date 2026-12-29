@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { BarChart3, TrendingUp, Users, Wallet, AlertCircle, Gift, Layers, Lightbulb, RefreshCw } from "lucide-react"
+import Link from "next/link"
+import { ArrowUpRight, BarChart3, TrendingUp, Users, Wallet, AlertCircle, Gift, Layers, Lightbulb, RefreshCw, CreditCard, UserRound, ChevronRight } from "lucide-react"
 import { Card } from "@/components/ui/card"
 
 type Overview = {
@@ -9,8 +10,34 @@ type Overview = {
   totalUsers: number; activePaid: number; activeTrials: number; accessUnknown: number;
   revenue7d: number | null; failedPayments7d: number; paymentDataIssues: number;
   excludedTestPayments: number; undatedFailed: number; timestamp: string;
+  leadDays: { day: string; count: number }[]; undatedLeads: number;
 }
 const brl = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+const panel = "rounded-2xl border border-white/[0.08] bg-[#121521] shadow-[0_12px_36px_rgba(0,0,0,0.14)]"
+const number = (value: number) => value.toLocaleString("pt-BR")
+const dayLabel = (value: string) => new Date(value+"T12:00:00-03:00").toLocaleDateString("pt-BR", {day:"2-digit",month:"2-digit",timeZone:"America/Sao_Paulo"})
+
+function LeadActivity({ data }: { data: Overview }) {
+  const max = Math.max(1, ...data.leadDays.map(d=>d.count))
+  const total = data.leadDays.reduce((sum,d)=>sum+d.count,0)
+  return <Card className={panel+" p-5 sm:p-6 min-w-0"}>
+    <div className="flex items-start justify-between gap-3">
+      <div><h2 className="font-semibold text-white">Novos leads</h2><p className="text-sm text-slate-400 mt-1">Últimos 7 dias · hoje incluso</p></div>
+      <div className="text-right"><p className="text-3xl font-semibold tabular-nums text-white">{number(total)}</p><span className="text-xs text-slate-400">com data registrada</span></div>
+    </div>
+    <div className="relative mt-5 h-44 border-b border-white/10">
+      <div aria-hidden className="absolute inset-0 flex flex-col justify-between pointer-events-none"><div className="border-t border-dashed border-white/[0.075]"/><div className="border-t border-dashed border-white/[0.075]"/><div className="border-t border-dashed border-white/[0.075]"/></div>
+      <div className="relative h-full grid grid-cols-7 gap-3 px-2 items-end">
+        {data.leadDays.map(d=><div className="h-full flex flex-col justify-end items-center min-w-0" key={d.day} role="img" aria-label={dayLabel(d.day)+": "+number(d.count)+" leads"}>
+          <span className="text-xs text-slate-300 tabular-nums mb-1">{number(d.count)}</span>
+          <div title={dayLabel(d.day)+": "+d.count+" leads"} className="w-full max-w-11 rounded-t-md bg-gradient-to-t from-indigo-700 to-violet-400" style={{height:(d.count/max*80)+"%"}}/>
+        </div>)}
+      </div>
+    </div>
+    <div className="grid grid-cols-7 gap-3 px-2 mt-2 text-[10px] sm:text-xs text-slate-400 text-center">{data.leadDays.map(d=><span key={d.day}>{dayLabel(d.day)}</span>)}</div>
+    {data.undatedLeads>0 && <p className="mt-3 text-xs text-amber-200/90">{number(data.undatedLeads)} lead(s) sem data fora do gráfico.</p>}
+  </Card>
+}
 
 export function DashboardContent() {
   const [data, setData] = useState<Overview | null>(null)
@@ -28,47 +55,63 @@ export function DashboardContent() {
   }
   useEffect(() => { load() }, [])
   const metrics = data ? [
-    { label: "Receita confirmada · 7 dias", value: data.revenue7d === null ? "Indisponível" : brl(data.revenue7d), icon: Wallet },
-    { label: "Conversão acumulada de leads", value: data.conversionRate === null ? "—" : data.conversionRate.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%", icon: TrendingUp },
-    { label: "Leads registrados", value: data.totalLeads, icon: Users },
-    { label: "Contas cadastradas", value: data.totalUsers, icon: BarChart3 },
-    { label: "Planos pagos ativos", value: data.activePaid, icon: Users },
-    { label: "Testes ativos", value: data.activeTrials, icon: Gift },
-    { label: "Falhas registradas · 7 dias", value: data.undatedFailed ? "Indisponível" : data.failedPayments7d, icon: AlertCircle },
+    { label: "Leads registrados", value: number(data.totalLeads), icon: Users, href:"/admin/leads" },
+    { label: "Contas cadastradas", value: number(data.totalUsers), icon: UserRound, href:"/admin/users" },
+    { label: "Planos pagos registrados", value: number(data.activePaid), icon: CreditCard, href:"/admin/users" },
+    { label: "Trials ativos", value: number(data.activeTrials), icon: Gift, href:"/admin/trial" },
   ] : []
-  return <div className="p-4 sm:p-6 space-y-6">
+  return <div className="p-4 sm:p-6 lg:p-8 space-y-5 sm:space-y-6">
     <div className="flex items-center justify-between gap-3 flex-wrap">
-      <div><h1 className="text-3xl font-bold text-white">Visão geral</h1><p className="text-slate-400">Indicadores dos registros do FitGoal</p></div>
-      <button onClick={load} disabled={loading} className="rounded-lg border border-slate-700 px-4 py-2 flex gap-2 items-center text-sm text-white disabled:opacity-50"><RefreshCw className="w-4 h-4" /> Atualizar</button>
+      <div><h1 className="text-[28px] sm:text-4xl font-semibold tracking-tight text-white">Visão geral</h1><p className="text-sm text-slate-400 mt-1">Acompanhe a operação e o crescimento do FitGoal.</p></div>
+      <button onClick={load} disabled={loading} className="rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] px-4 py-2.5 flex gap-2 items-center text-sm text-white disabled:opacity-50"><RefreshCw className={"w-4 h-4 "+(loading?"animate-spin":"")}/> Atualizar</button>
     </div>
-    {loading && <Card role="status" className="bg-slate-900 border-slate-800 p-8 text-slate-300">Consultando registros...</Card>}
-    {error && <Card role="alert" className="bg-red-500/10 border-red-500/50 p-4 text-red-300">{error} Nenhuma métrica foi substituída por zero.</Card>}
+    {loading && <Card role="status" className={panel+" p-8 text-slate-300"}>Consultando registros...</Card>}
+    {error && <Card role="alert" className="rounded-2xl bg-red-500/10 border-red-500/30 p-4 text-red-300">{error} Nenhuma métrica foi substituída por zero.</Card>}
     {data && <>
-      <p className="text-xs text-slate-400">Consultado em {new Date(data.timestamp).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</p>
-      {(data.paymentDataIssues > 0 || data.accessUnknown > 0 || data.excludedTestPayments > 0 || data.undatedFailed > 0) && <Card className="bg-amber-500/10 border-amber-500/40 p-4 space-y-1 text-amber-200 text-sm">
-        {data.paymentDataIssues > 0 && <p>{data.paymentDataIssues} registro(s) confirmado(s) sem data ou valor compatível. Receita indisponível até conciliação.</p>}
-        {data.accessUnknown > 0 && <p>{data.accessUnknown} conta(s) ativa(s) com plano ou vencimento não identificado; fora das categorias pagas e teste.</p>}
-        {data.excludedTestPayments > 0 && <p>{data.excludedTestPayments} registro(s) de diagnóstico excluído(s).</p>}
-        {data.undatedFailed > 0 && <p>{data.undatedFailed} falha(s) sem data.</p>}
-      </Card>}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {metrics.map(({label,value,icon:Icon}) => <Card key={label} className="bg-slate-900 border-slate-800 p-5">
-          <Icon className="w-5 h-5 text-lime-400 mb-4"/><p className="text-slate-400 text-sm">{label}</p><p className="text-2xl font-bold text-white mt-1">{value}</p>
-        </Card>)}
+      <div className="flex flex-wrap items-center gap-2 justify-between text-xs text-slate-400">
+        <span>Fonte: registros internos · não conciliados com gateways</span>
+        <span>Atualizado em {new Date(data.timestamp).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</span>
       </div>
-      <p className="text-xs text-slate-400">Receita bruta confirmada em BRL, conforme registros; não representa receita líquida nem recorrente. Conversão de leads é acumulada, não de anúncios.</p>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card className="relative overflow-hidden rounded-2xl border border-indigo-400/20 bg-[radial-gradient(ellipse_at_top_right,rgba(99,102,241,0.30),transparent_68%),linear-gradient(145deg,#1b1d37,#141624_80%)] p-5 sm:p-6 flex flex-col justify-between min-h-[280px]">
+          <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-3"><div className="rounded-xl bg-indigo-400/15 text-indigo-200 p-2.5"><Wallet className="h-5 w-5"/></div><div><h2 className="text-sm font-medium text-slate-200">Valor bruto registrado</h2><p className="text-xs text-slate-400">Últimos 7 dias</p></div></div><Link href="/admin/payments" aria-label="Ver pagamentos" className="rounded-xl border border-white/10 bg-white/5 p-2 text-slate-300 hover:text-white"><ArrowUpRight className="h-5 w-5"/></Link></div>
+          <div className="py-5"><p className="text-4xl sm:text-5xl font-semibold tracking-tight text-white tabular-nums">{data.revenue7d === null ? "Indisponível" : brl(data.revenue7d)}</p><p className="text-xs text-slate-400 mt-2">BRL · valor marcado como confirmado, não receita liquidada.</p></div>
+          <div className="grid grid-cols-2 gap-3 pt-4 border-t border-white/10">
+            <div><p className="text-xs text-slate-400">Leads marcados como clientes</p><p className="text-xl font-semibold tabular-nums mt-1 text-white">{number(data.paidLeads)}</p></div>
+            <div><p className="text-xs text-slate-400">Conversão registrada</p><p className="text-xl font-semibold tabular-nums mt-1 text-white">{data.conversionRate === null ? "—" : data.conversionRate.toLocaleString("pt-BR", { maximumFractionDigits: 1 })+"%"}</p></div>
+          </div>
+        </Card>
+        <LeadActivity data={data}/>
+      </div>
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+        {metrics.map(({label,value,icon:Icon,href})=><Link key={label} href={href} className={panel+" p-4 sm:p-5 hover:border-indigo-300/30 transition-colors min-w-0"}>
+          <div className="flex justify-between items-center mb-4"><div className="rounded-xl p-2.5 bg-white/[0.05]"><Icon className="w-5 h-5 text-indigo-300"/></div><ChevronRight className="w-4 h-4 text-slate-500"/></div><p className="text-3xl font-semibold text-white tabular-nums">{value}</p><p className="text-xs sm:text-sm text-slate-400 mt-1">{label}</p>
+        </Link>)}
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card className={panel+" p-5"}>
+          <h2 className="text-white font-semibold mb-4">Acompanhamento de pagamentos</h2>
+          <div className="flex items-center justify-between">
+            <p className="flex items-center gap-2 text-sm text-slate-300"><AlertCircle className="w-4 h-4 text-amber-300"/> Falhas registradas · 7 dias</p>
+            <p className="font-semibold text-white tabular-nums">{data.undatedFailed ? "Indisponível" : number(data.failedPayments7d)}</p>
+          </div>
+          <p className="text-xs text-slate-400 mt-3">A validação de checkout e a conciliação ainda precisam ser concluídas antes do lançamento comercial.</p>
+        </Card>
+        <Card className={panel+" p-5"}>
+          <h2 className="text-white font-semibold mb-4">Qualidade dos registros</h2>
+          <div className="space-y-2 text-sm text-slate-300">
+            <div className="flex justify-between gap-2"><span>Contas ativas sem plano identificado</span><span className="font-semibold text-white">{number(data.accessUnknown)}</span></div>
+            <div className="flex justify-between gap-2"><span>Pagamentos com valor/data ausente</span><span className="font-semibold text-white">{number(data.paymentDataIssues)}</span></div>
+            <div className="flex justify-between gap-2"><span>Registros de teste excluídos</span><span className="font-semibold text-white">{number(data.excludedTestPayments)}</span></div>
+          </div>
+        </Card>
+      </div>
     </>}
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <Card className="bg-slate-900 border-slate-800 p-5 space-y-3">
-        <h2 className="text-white font-semibold">Operações</h2>
-        {[["Leads","/admin/leads"],["Pagamentos","/admin/payments"],["Usuários","/admin/users"],["Trial gratuito","/admin/trial"]].map(([label,href]) => <a key={href} href={href} className="block p-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm">{label} →</a>)}
-      </Card>
-      <Card className="bg-slate-900 border-slate-800 p-5 space-y-3">
-        <h2 className="text-white font-semibold">Produto</h2>
-        <a href="/admin/quiz-analytics" className="flex gap-2 p-3 rounded-lg bg-slate-800 text-slate-200 text-sm"><BarChart3 className="w-4 h-4"/> Análise do quiz</a>
-        <a href="/admin/quiz-builder" className="flex gap-2 p-3 rounded-lg bg-slate-800 text-slate-200 text-sm"><Layers className="w-4 h-4"/> Quiz Builder</a>
-        <a href="/admin/prompt-studio" className="flex gap-2 p-3 rounded-lg bg-slate-800 text-slate-200 text-sm"><Lightbulb className="w-4 h-4"/> Prompt Studio</a>
-      </Card>
-    </div>
+    <Card className={panel+" p-5 sm:p-6"}>
+      <h2 className="text-white font-semibold mb-4">Acesso rápido</h2>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+        {([{label:"Funil",href:"/admin/funnel",icon:TrendingUp},{label:"Análise do quiz",href:"/admin/quiz-analytics",icon:BarChart3},{label:"Quiz Builder",href:"/admin/quiz-builder",icon:Layers},{label:"Prompt Studio",href:"/admin/prompt-studio",icon:Lightbulb}]).map(({label,href,icon:Icon})=><Link key={href} href={href} className="flex items-center gap-2.5 px-3 py-3 rounded-xl border border-white/[0.07] bg-white/[0.025] hover:bg-white/[0.06] text-slate-200 text-sm"><Icon className="w-4 h-4 text-lime-300"/>{label}<ChevronRight className="ml-auto w-4 h-4 text-slate-500"/></Link>)}
+      </div>
+    </Card>
   </div>
 }

@@ -93,28 +93,28 @@ export default function UsersPage() {
 
   const stats = [
     { label: "Usuários na lista", value: loading ? "—" : users.length },
-    { label: "Pagos ativos na lista", value: loading ? "—" : users.filter((u) => u.accessStatus === "paid").length },
+    { label: "Planos pagos registrados", value: loading ? "—" : users.filter((u) => u.accessStatus === "paid").length },
     { label: "Testes ativos na lista", value: loading ? "—" : users.filter((u) => u.accessStatus === "trial").length },
   ]
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-4 sm:p-6 space-y-6">
       <div>
-        <h1 className="text-3xl font-bold text-white mb-2">Usuários</h1>
-        <p className="text-slate-400">Gerenciar usuários e suas assinaturas</p>
+        <h1 className="text-3xl font-semibold tracking-tight text-white mb-2">Usuários</h1>
+        <p className="text-slate-400">Gerenciar usuários e suas assinaturas · status registrado, sem conciliação de pagamentos</p>
       </div>
       {error && <p role="alert" className="text-red-300">{error}</p>}
       {partial && <p className="text-amber-300">A lista está limitada aos primeiros registros; consulte a visão geral para os totais.</p>}
       {!error && <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {stats.map((stat, idx) => (
-          <Card key={idx} className="bg-slate-900 border-slate-800 p-6">
+          <Card key={idx} className="bg-[#111521] border-white/[0.07] p-6">
             <p className="text-slate-400 text-sm mb-2">{stat.label}</p>
             <p className="text-3xl font-bold text-white">{stat.value}</p>
           </Card>
         ))}
       </div>}
       <div className="space-y-4">
-        <Card className="bg-slate-900 border-slate-800 p-4">
+        <Card className="bg-[#111521] border-white/[0.07] p-4">
           <div className="relative">
             <Search className="absolute left-3 top-3 w-4 h-4 text-slate-500" />
             <Input
@@ -136,7 +136,7 @@ export default function UsersPage() {
           </Button>
         </div>
       </div>
-      <Card className="bg-slate-900 border-slate-800 overflow-hidden">
+      <Card className="bg-[#111521] border-white/[0.07] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="border-b border-slate-800 bg-slate-800/50">

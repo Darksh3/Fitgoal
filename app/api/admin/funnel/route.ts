@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebaseAdmin"
 import { isAdminRequest } from "@/lib/adminServerVerify"
-import { isoDate, limitParam, METRIC_SCAN_LIMIT } from "@/lib/admin-metrics"
+import { isoDate, limitParam, METRIC_SCAN_LIMIT, registeredPaidLead } from "@/lib/admin-metrics"
 
 export async function GET(request: NextRequest) {
   if (!(await isAdminRequest())) return NextResponse.json({ error: "Não autorizado" }, { status: 401 })
@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url)
     const campaign = searchParams.get("campaign")
     const daysAgo = limitParam(searchParams.get("daysAgo"), 30, 365)
-    const snapshot = await adminDb.collection("leads").select("createdAt","stage","status","hasPaid","visitedCheckout","visitedResults","utm_campaign").limit(METRIC_SCAN_LIMIT+1).get()
+    const snapshot = await adminDb.collection("leads").select("createdAt","stage","status","hasPaid","visitedCheckout","visitedResults","utm_campaign","test","isTest","plan","planType","planName","livemode").limit(METRIC_SCAN_LIMIT+1).get()
     if (snapshot.size > METRIC_SCAN_LIMIT) return NextResponse.json({ error: "Limite de consolidação atingido." }, { status: 409 })
     const now = Date.now()
     const all = snapshot.docs.map(d => d.data())
@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
       const date = isoDate(l.createdAt)
       return date && Date.parse(date) >= now - daysAgo * 86400000 && Date.parse(date) <= now
     })
-    const paid = (l: any) => l.hasPaid === true || l.status === "customer" || l.stage === "cliente"
+    const paid = registeredPaidLead
     const checkout = (l: any) => paid(l) || l.visitedCheckout === true || l.stage === "proposta"
     const completed = (l: any) => checkout(l) || l.visitedResults === true || l.status === "quiz_completed" || l.stage === "qualified"
     const started = (l: any) => completed(l) || l.status === "quiz_started"
