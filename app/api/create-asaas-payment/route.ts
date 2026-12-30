@@ -1,283 +1,113 @@
-import { NextResponse } from "next/server"
-import { adminDb, admin } from "@/lib/firebaseAdmin"
+import {
+  asaasCall, asaasConfig, attachAsaasCustomer, attachGatewayPayment, cancelBeforePayment,
+  checkoutError, checkoutIdentity, checkoutResponse, gatewayIdFor, parseOrderBody,
+  pendingOrder, readAsaasPix, readCheckoutBody, requireUsableOrder, reserveCheckoutOrder, validateAsaasPayment,
+} from "@/lib/checkout-orders"
+import { CheckoutError, PLAN_CATALOG } from "@/lib/checkout-catalog"
 
-const ASAAS_API_KEY = process.env.ASAAS_API_KEY
-const ASAAS_ENVIRONMENT = process.env.ASAAS_ENVIRONMENT || "production"
-const ASAAS_API_URL = ASAAS_ENVIRONMENT === "sandbox" ? "https://sandbox.asaas.com/api/v3" : "https://api.asaas.com/v3"
+export const runtime = "nodejs"
+export const dynamic = "force-dynamic"
 
-export async function POST(req: Request) {
-  console.log("[v0] === API CREATE-ASAAS-PAYMENT STARTED ===")
+function validatedAsaasHostedUrl(value: unknown) {
+  if (typeof value !== "string") throw pendingOrder()
+  let url: URL
+  try { url = new URL(value) } catch { throw pendingOrder() }
+  if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443") ||
+    !(url.hostname === "asaas.com" || url.hostname.endsWith(".asaas.com"))) throw pendingOrder()
+  return url.href
+}
 
+function asaasDueDate() {
+  // São Paulo business date, plus three calendar days.
+  const local = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
+  const date = new Date(local + "T12:00:00Z")
+  date.setUTCDate(date.getUTCDate() + 3)
+  return date.toISOString().slice(0, 10)
+}
+
+export async function POST(request: Request) {
   try {
-    console.log("[v0] Step 1: Parsing request body...")
-    const body = await req.json()
-    console.log("[v0] Step 1 DONE - Body parsed:", JSON.stringify(body, null, 2))
+    const body = await readCheckoutBody(request)
+    const actor = await checkoutIdentity(request, body.clientUid)
+    if (actor instanceof Response) return actor
+    const config = asaasConfig()
+    const { orderId, order, contact } = parseOrderBody(body, actor, "asaas", config.mode)
+    const { isNew, record } = await reserveCheckoutOrder(orderId, order)
+    requireUsableOrder(record)
+    let payment: Record<string, any>
+    let customerId = record.gatewayCustomerId
 
-    const { email, name, cpf, phone, planType, paymentMethod, installments, clientUid, description, orderBumps, totalPrice } = body
-
-    console.log("[v0] Step 2: Validating required fields...")
-    console.log("[v0] clientUid received:", clientUid)
-    console.log("[v0] orderBumps received:", orderBumps)
-    console.log("[v0] isComplementosOnly:", !planType)
-    
-    // Se não tem planType, deve ter orderBumps (complementos-only)
-    if (!email || !name || !cpf || !paymentMethod) {
-      console.log("[v0] Step 2 FAILED - Missing fields:", {
-        email: !email ? "MISSING" : "OK",
-        name: !name ? "MISSING" : "OK",
-        cpf: !cpf ? "MISSING" : "OK",
-        paymentMethod: !paymentMethod ? "MISSING" : "OK",
+    if (record.gatewayId) {
+      payment = await asaasCall(config, "/payments/" + encodeURIComponent(record.gatewayId))
+    } else if (isNew) {
+      // Create a new payer for this immutable checkout. Never recover a payer
+      // from a lookup of arbitrary email/CPF supplied by the browser.
+      try {
+        const customer = await asaasCall(config, "/customers", {
+          name: order.name, email: order.email, cpfCnpj: contact.cpf,
+          phone: contact.phone, postalCode: contact.postalCode, addressNumber: contact.addressNumber,
+          externalReference: orderId,
+        })
+        if (typeof customer.id !== "string" || !/^cus_[a-zA-Z0-9_]+$/.test(customer.id)) throw pendingOrder()
+        customerId = customer.id
+        await attachAsaasCustomer(orderId, order, customerId)
+      } catch {
+        // No payment submission has happened. Allow a reviewed new request,
+        // unless persistence itself is uncertain.
+        if (!await cancelBeforePayment(orderId, order)) throw pendingOrder()
+        throw new CheckoutError(409, "ORDER_TERMINAL", "Não foi possível cadastrar o pagador. Revise os dados antes de iniciar outro pedido.", { retryNewOrder: true })
+      }
+      // Only the transaction's initial creator may call this POST. A network
+      // error or ambiguous response is NOT retried: use externalReference GET
+      // reconciliation below on subsequent calls.
+      payment = await asaasCall(config, "/payments", {
+        customer: customerId,
+        billingType: order.paymentMethod === "pix" ? "PIX" : order.paymentMethod === "boleto" ? "BOLETO" : "CREDIT_CARD",
+        value: order.amountCents / 100,
+        dueDate: asaasDueDate(),
+        description: order.planType ? PLAN_CATALOG[order.planType].name + " - FitGoal" : "Complementos - FitGoal",
+        externalReference: orderId,
       })
-      return NextResponse.json({ error: "Dados obrigatórios ausentes" }, { status: 400 })
-    }
-
-    // Valida que ou tem plano OU tem complementos
-    if (!planType && (!orderBumps || (!orderBumps.ebook && !orderBumps.protocolo))) {
-      console.log("[v0] Step 2 FAILED - Neither planType nor orderBumps provided")
-      return NextResponse.json({ error: "Plano ou complementos obrigatórios" }, { status: 400 })
-    }
-    
-    console.log("[v0] Step 2 DONE - All required fields present")
-
-    console.log("[v0] Step 3: Checking API Key...")
-    if (!ASAAS_API_KEY) {
-      console.error("[v0] Step 3 FAILED - ASAAS_API_KEY não configurada")
-      return NextResponse.json({ error: "Erro de configuração do servidor - API Key ausente" }, { status: 500 })
-    }
-    console.log("[v0] Step 3 DONE - API Key exists, length:", ASAAS_API_KEY.length)
-
-    console.log("[v0] Step 4: Getting payment amount...")
-    
-    // Se totalPrice foi enviado, use ele direto (já inclui plano + complementos calculado no frontend)
-    let amount: number
-    if (totalPrice) {
-      amount = parseFloat(totalPrice as string)
-      console.log("[v0] Step 4 - Using totalPrice from frontend:", amount)
-    } else if (planType) {
-      // Fallback para cálculo manual (compatibilidade)
-      const planPrices: Record<string, number> = {
-        mensal: 79.9,
-        trimestral: 199.8,
-        semestral: 359.7,
-      }
-      amount = planPrices[planType]
-      if (!amount) {
-        console.log("[v0] Step 4 FAILED - Invalid plan type:", planType)
-        return NextResponse.json({ error: "Plano inválido" }, { status: 400 })
-      }
-      // Add order bump amounts
-      if (orderBumps) {
-        const orderBumpAmount = (orderBumps.ebook ? 14.9 : 0) + (orderBumps.protocolo ? 14.9 : 0)
-        amount += orderBumpAmount
-        console.log("[v0] Step 4 - Order bumps total:", orderBumpAmount, "- Final amount:", amount)
-      }
     } else {
-      console.log("[v0] Step 4 FAILED - No totalPrice or planType provided")
-      return NextResponse.json({ error: "Valor ou plano obrigatório" }, { status: 400 })
+      // Recover only an exact single charge by immutable order reference. A
+      // negative result is not proof that a delayed POST failed to create it.
+      const result = await asaasCall(config, "/payments?limit=2&externalReference=" + encodeURIComponent(orderId))
+      if (!Array.isArray(result.data) || result.data.length !== 1 || result.hasMore === true) throw pendingOrder()
+      payment = result.data[0]
+      if (!payment || typeof payment !== "object") throw pendingOrder()
     }
 
-    console.log("[v0] Step 4 DONE - Final payment amount:", amount)
+    validateAsaasPayment(payment, orderId, order, customerId)
+    if (record.gatewayId && payment.id !== record.gatewayId) throw pendingOrder()
+    if (!gatewayIdFor("asaas", payment.id)) throw pendingOrder()
+    await attachGatewayPayment(orderId, order, payment.id)
 
-    console.log("[v0] Step 5: Cleaning CPF and phone...")
-    const cleanCpf = cpf.replace(/\D/g, "")
-    const cleanPhone = phone ? phone.replace(/\D/g, "") : ""
-    console.log("[v0] Step 5 DONE - Clean CPF:", cleanCpf, "Clean Phone:", cleanPhone)
-
-    // 1. Criar ou buscar cliente no Asaas
-    console.log("[v0] Step 6: Creating customer in Asaas...")
-    const customerData: any = {
-      name,
-      email,
-      cpfCnpj: cleanCpf,
+    const response: Record<string, unknown> = {
+      orderId, paymentId: payment.id, status: typeof payment.status === "string" ? payment.status : "PENDING",
+      mode: config.mode, amountCents: order.amountCents, value: order.amountCents / 100,
     }
-
-    if (cleanPhone) {
-      customerData.phone = cleanPhone
+    // An existing paid charge must never present a new payable QR / bank slip.
+    if (payment.status === "CONFIRMED" || payment.status === "RECEIVED") {
+      return checkoutResponse(response)
     }
-
-    if (clientUid) {
-      customerData.externalReference = clientUid
-    }
-
-    console.log("[v0] Step 6 - Customer data to send:", JSON.stringify(customerData, null, 2))
-    console.log("[v0] Step 6 - API URL:", `${ASAAS_API_URL}/customers`)
-
-    const customerResponse = await fetch(`${ASAAS_API_URL}/customers`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        access_token: ASAAS_API_KEY,
-      },
-      body: JSON.stringify(customerData),
-    })
-
-    console.log("[v0] Step 6 - Customer response status:", customerResponse.status)
-
-    const customerResult = await customerResponse.json()
-    console.log("[v0] Step 6 - Customer response body:", JSON.stringify(customerResult, null, 2))
-
-    let customerId = null
-
-    if (customerResponse.ok) {
-      customerId = customerResult.id
-      console.log("[v0] Step 6 DONE - Customer created with ID:", customerId)
-    } else if (customerResult.errors?.[0]?.code === "invalid_cpfCnpj") {
-      console.log("[v0] Step 6 FAILED - Invalid CPF/CNPJ")
-      return NextResponse.json({ error: "CPF inválido" }, { status: 400 })
-    } else if (
-      customerResult.errors?.some((e: any) => e.code === "invalid_cpfCnpj" || e.description?.includes("já existe"))
-    ) {
-      // Cliente já existe, buscar por CPF
-      console.log("[v0] Step 6b: Customer already exists, searching by CPF...")
-
-      const searchResponse = await fetch(`${ASAAS_API_URL}/customers?cpfCnpj=${cleanCpf}`, {
-        headers: {
-          access_token: ASAAS_API_KEY,
-        },
-      })
-
-      const searchResult = await searchResponse.json()
-      console.log("[v0] Step 6b - Search result:", JSON.stringify(searchResult, null, 2))
-
-      if (searchResponse.ok && searchResult.data?.[0]?.id) {
-        customerId = searchResult.data[0].id
-        console.log("[v0] Step 6b DONE - Customer found with ID:", customerId)
-      }
+    if (order.paymentMethod === "card") {
+      // Asaas collects card details on its own hosted invoice page. This API
+      // never ingests PAN, expiry or CVV and never submits a card for payment.
+      response.invoiceUrl = validatedAsaasHostedUrl(payment.invoiceUrl)
+    } else if (order.paymentMethod === "pix") {
+      const qr = await readAsaasPix(config, payment.id)
+      response.pixQrCode = qr.encodedImage
+      response.pixCopyPaste = qr.payload
     } else {
-      // Erro ao criar cliente
-      console.error("[v0] Step 6 FAILED - Error creating customer:", JSON.stringify(customerResult, null, 2))
-      return NextResponse.json(
-        {
-          error: `Erro ao processar cliente: ${customerResult.errors?.[0]?.description || customerResult.errors?.[0]?.code || "Erro desconhecido"}`,
-          details: customerResult.errors,
-        },
-        { status: 400 },
-      )
+      // Provider-hosted bank slip + official digitable line endpoint.
+      const bankSlipUrl = validatedAsaasHostedUrl(payment.bankSlipUrl)
+      const boleto = await asaasCall(config, "/payments/" + encodeURIComponent(payment.id) + "/identificationField")
+      if (typeof boleto.identificationField !== "string" || !boleto.identificationField || boleto.identificationField.length > 100) throw pendingOrder()
+      response.boletoUrl = bankSlipUrl
+      response.boletoBarCode = boleto.identificationField
     }
-
-    if (!customerId) {
-      console.error("[v0] Step 6 FINAL FAILED - Could not obtain customer ID")
-      return NextResponse.json({ error: "Erro ao obter ID do cliente" }, { status: 400 })
-    }
-
-    // 2. Criar cobrança
-    console.log("[v0] Step 7: Creating payment...")
-    const dueDate = new Date()
-    dueDate.setDate(dueDate.getDate() + 3)
-
-    const billingType = paymentMethod === "pix" ? "PIX" : paymentMethod === "boleto" ? "BOLETO" : "CREDIT_CARD"
-
-    const paymentData: any = {
-      customer: customerId,
-      billingType,
-      value: amount,
-      dueDate: dueDate.toISOString().split("T")[0],
-      description: description || `Plano ${planType} - Fitgoal Fitness`,
-    }
-
-    if (billingType === "CREDIT_CARD" && installments) {
-      paymentData.installmentCount = installments
-      paymentData.installmentValue = amount / installments
-    }
-
-    if (clientUid) {
-      paymentData.externalReference = clientUid
-    }
-
-    console.log("[v0] Step 7 - Payment data to send:", JSON.stringify(paymentData, null, 2))
-
-    const paymentResponse = await fetch(`${ASAAS_API_URL}/payments`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        access_token: ASAAS_API_KEY,
-      },
-      body: JSON.stringify(paymentData),
-    })
-
-    console.log("[v0] Step 7 - Payment response status:", paymentResponse.status)
-
-    const paymentResult = await paymentResponse.json()
-    console.log("[v0] Step 7 - Payment response body:", JSON.stringify(paymentResult, null, 2))
-
-    if (!paymentResponse.ok) {
-      console.error("[v0] Step 7 FAILED - Error creating payment:", JSON.stringify(paymentResult, null, 2))
-      return NextResponse.json(
-        {
-          error: paymentResult.errors?.[0]?.description || "Erro ao criar cobrança",
-          details: paymentResult.errors,
-        },
-        { status: 400 },
-      )
-    }
-
-    console.log("[v0] Step 7 DONE - Payment created with ID:", paymentResult.id)
-
-    // 3. SEGURO: Criar documento de pagamento no Firestore via Admin SDK
-    console.log("[v0] Step 7.5: Creating payment document in Firestore...")
-    try {
-      const db = admin.firestore()
-      const paymentDocData = {
-        asaasPaymentId: paymentResult.id,
-        paymentId: paymentResult.id,
-        userId: clientUid || null,
-        leadId: clientUid || null,
-        planType,
-        billingType,
-        amount,
-        value: amount,
-        status: "PENDING",
-        source: "checkout",
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      }
-
-      // Add order bumps to document if selected
-      if (orderBumps) {
-        (paymentDocData as any).orderBumps = {
-          ebook: orderBumps.ebook || false,
-          protocolo: orderBumps.protocolo || false,
-        }
-      }
-      
-      await db.collection("payments").doc(paymentResult.id).set(paymentDocData)
-      console.log("[v0] Step 7.5 DONE - Payment document created in Firestore with ID:", paymentResult.id)
-    } catch (firestoreErr) {
-      console.error("[v0] Step 7.5 WARNING - Could not create Firestore doc:", firestoreErr)
-      // Não falha o request, pois o webhook pode reparar depois
-    }
-
-    // 3. Retornar dados específicos do método de pagamento
-    console.log("[v0] Step 8: Preparing response...")
-    const response: any = {
-      paymentId: paymentResult.id,
-      customerId,
-      status: paymentResult.status,
-      value: amount,
-    }
-
-    if (billingType === "PIX") {
-      response.pixQrCode = paymentResult.encodedImage || paymentResult.qrCode
-      response.pixCopyPaste = paymentResult.payload
-    } else if (billingType === "BOLETO") {
-      response.boletoUrl = paymentResult.bankSlipUrl
-      response.boletoBarCode = paymentResult.identificationField
-    }
-
-    console.log("[v0] Step 8 DONE - Final response:", JSON.stringify(response, null, 2))
-    console.log("[v0] === API CREATE-ASAAS-PAYMENT COMPLETED SUCCESSFULLY ===")
-
-    return NextResponse.json(response)
-  } catch (error: any) {
-    console.error("[v0] === API CREATE-ASAAS-PAYMENT FATAL ERROR ===")
-    console.error("[v0] Error name:", error.name)
-    console.error("[v0] Error message:", error.message)
-    console.error("[v0] Error stack:", error.stack)
-    return NextResponse.json(
-      {
-        error: "Erro interno do servidor",
-        details: error.message,
-      },
-      { status: 500 },
-    )
+    return checkoutResponse(response)
+  } catch (error) {
+    return checkoutError(error)
   }
 }

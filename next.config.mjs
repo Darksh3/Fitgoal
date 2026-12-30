@@ -1,6 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-    outputFileTracingIncludes: { "/api/exercise-media": ["./private/exercises/*.enc"], "/api/zip-exercise-media": ["./private/zip-media/*.enc"] },
+    outputFileTracingIncludes: { "/api/exercise-media": ["./private/exercises/*.enc"], "/api/zip-exercise-media": ["./private/zip-media/*.enc"], "/api/downloads/*": ["./private/downloads/*.pdf"] },
     typescript: {
           ignoreBuildErrors: true,
     },
@@ -78,19 +78,18 @@ const nextConfig = {
       };
 
       // === CSP para CHECKOUT (mais restritiva — sem pixels de marketing) ===
-      const checkoutScriptSrc = [
-              "'self'",
-              // Sem 'unsafe-eval' e sem 'unsafe-inline'
-              // Sem Meta Pixel ou TikTok Pixel na página de checkout
-              // Apenas scripts estritamente necessários para a transação
-            ];
-
+      // Next.js requires inline hydration scripts. Stripe Elements is hosted
+      // directly by Stripe; do not load Meta/TikTok script domains on checkout.
       const checkoutCSP = Object.entries({
-              ...baseCSP,
-              'script-src': checkoutScriptSrc,
-      })
-            .map(([key, values]) => `${key} ${values.join(' ')}`)
-            .join('; ');
+        ...baseCSP,
+        'script-src': ["'self'", "'unsafe-inline'", ...(process.env.NEXT_PUBLIC_CHECKOUT_STRIPE_ENABLED==="true"?["https://js.stripe.com"]:[])],
+        'connect-src': ["'self'", "https://firestore.googleapis.com", "https://*.firebaseio.com",
+          "https://identitytoolkit.googleapis.com", "https://securetoken.googleapis.com",
+          ...(process.env.NEXT_PUBLIC_CHECKOUT_STRIPE_ENABLED==="true"?["https://api.stripe.com","https://r.stripe.com","https://m.stripe.network"]:[])],
+        'frame-src': process.env.NEXT_PUBLIC_CHECKOUT_STRIPE_ENABLED==="true"?["https://js.stripe.com", "https://hooks.stripe.com"]:["'none'"],
+        'img-src': ["'self'", "data:", "blob:", "https://*.stripe.com"],
+        'object-src': ["'none'"],
+      }).map(([key, values]) => `${key} ${values.join(' ')}`).join('; ');
 
       // === CSP para páginas gerais (com pixels de marketing) ===
       const generalScriptSrc = [
@@ -115,28 +114,13 @@ const nextConfig = {
             .join('; ');
 
       return [
-              // Checkout — CSP mais restritiva (sem pixels de marketing)
-        {
-                  source: '/checkout/:path*',
-                  headers: [
-                    { key: 'Content-Security-Policy', value: checkoutCSP },
-                            ],
-        },
-        {
-                  source: '/complementos-checkout/:path*',
-                  headers: [
-                    { key: 'Content-Security-Policy', value: checkoutCSP },
-                            ],
-        },
-              // Todas as outras páginas (com pixels de marketing)
-        {
-                  source: '/:path*',
-                  headers: [
-                    { key: 'Content-Security-Policy', value: generalCSP },
-                            ],
-        },
-            ];
+        { source: '/:path*', headers: [{ key: 'Content-Security-Policy', value: generalCSP }] },
+        // A later matching header overrides the general policy.
+        { source: '/checkout/:path*', headers: [{ key: 'Content-Security-Policy', value: checkoutCSP }] },
+        { source: '/complementos-checkout/:path*', headers: [{ key: 'Content-Security-Policy', value: checkoutCSP }] },
+      ];
     },
 };
 
 export default nextConfig;
+

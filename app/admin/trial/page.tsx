@@ -1,12 +1,12 @@
 "use client"
 
 import { useState } from "react"
-import { ProtectedAdminRoute } from "@/components/admin/protected-admin-route"
-import { Card } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { useRouter } from "next/navigation"
+import Link from "next/link"
+import { ArrowRight, CalendarDays, CheckCircle2, Gift, Mail, Search, UserRound } from "lucide-react"
+import { AdminPage, AdminDialog, AdminNotice, AdminLoading, AdminMetric, adminDate, adminPanel, adminInput, adminPrimary, adminSecondary } from "@/components/admin/admin-ui"
 
 interface LeadInfo {
+  found: boolean
   leadId: string | null
   userId?: string | null
   email: string
@@ -14,293 +14,112 @@ interface LeadInfo {
   hasPaid: boolean
   hasTrialActivated: boolean
   expirationDate?: string | null
-  quizData: Record<string, any>
+  quizData: Record<string, unknown>
 }
-
 interface ActivationResult {
+  success: boolean
   userId: string
   email: string
   name: string | null
   isNewUser: boolean
-  tempPassword: string | null
   expirationDate: string
   plansGenerated: boolean
   plansError: string | null
 }
-
-export default function TrialPage() {
-  const router = useRouter()
-  const [email, setEmail] = useState("")
-  const [trialDays, setTrialDays] = useState("15")
-  const [loading, setLoading] = useState(false)
-  const [lookupLoading, setLookupLoading] = useState(false)
-  const [leadInfo, setLeadInfo] = useState<LeadInfo | null>(null)
-  const [lookupError, setLookupError] = useState<string | null>(null)
-  const [activationResult, setActivationResult] = useState<ActivationResult | null>(null)
-  const [activationError, setActivationError] = useState<string | null>(null)
-  const [emailSending, setEmailSending] = useState(false)
-  const [emailSent, setEmailSent] = useState(false)
-  const [emailError, setEmailError] = useState<string | null>(null)
-
-  const handleLookup = async () => {
-    if (!email.trim()) return
-    setLookupLoading(true)
-    setLookupError(null)
-    setLeadInfo(null)
-    setActivationResult(null)
-    setActivationError(null)
-    try {
-      const res = await fetch("/api/admin/activate-trial", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), action: "lookup" }),
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        setLookupError(data.error || "Erro ao buscar lead")
-      } else {
-        setLeadInfo(data)
-      }
-    } catch {
-      setLookupError("Erro de conexao")
-    } finally {
-      setLookupLoading(false)
-    }
-  }
-
-  const handleActivate = async () => {
-    if (!leadInfo) return
-    setLoading(true)
-    setActivationError(null)
-    setActivationResult(null)
-    try {
-      const safeDays = Number(trialDays)
-      if (!Number.isInteger(safeDays) || safeDays < 1 || safeDays > 90) { setActivationError("Informe de 1 a 90 dias."); return }
-      const action = leadInfo.hasPaid || leadInfo.hasTrialActivated ? "extend" : "activate"
-      const res = await fetch("/api/admin/activate-trial", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: leadInfo.email,
-          action,
-          userId: leadInfo.userId,
-          days: safeDays,
-        }),
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        setActivationError(data.error || "Erro ao ativar trial")
-      } else {
-        setActivationResult(data)
-      }
-    } catch {
-      setActivationError("Erro de conexao")
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleSendEmail = async () => {
-    if (!activationResult) return
-    setEmailSending(true)
-    setEmailError(null)
-    try {
-      const res = await fetch("/api/admin/activate-trial", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: activationResult.email,
-          action: "send-email",
-          userId: activationResult.userId,
-          userName: activationResult.name,
-        }),
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        setEmailError(data.error || "Erro ao enviar email")
-      } else {
-        setEmailSent(true)
-      }
-    } catch {
-      setEmailError("Erro de conexao")
-    } finally {
-      setEmailSending(false)
-    }
-  }
-
-  const quizLabels: Record<string, string> = {
-    goal: "Objetivo",
-    weight: "Peso atual (kg)",
-    targetWeight: "Peso alvo (kg)",
-    height: "Altura (cm)",
-    age: "Idade",
-    gender: "Genero",
-    activityLevel: "Nivel de atividade",
-    workoutTime: "Tempo de treino",
-    workoutDays: "Dias de treino/semana",
-    workoutLocation: "Local de treino",
-    fitnessLevel: "Nivel fitness",
-    dietaryRestrictions: "Restricoes alimentares",
-  }
-
-  return (
-    <ProtectedAdminRoute>
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-6">
-        <div className="max-w-2xl mx-auto space-y-6">
-          <div className="flex items-center gap-3">
-            <Button onClick={() => router.back()} className="bg-slate-700 hover:bg-slate-600 text-white">Voltar</Button>
-            <div>
-              <h1 className="text-2xl font-bold text-white">Trial Gratuito</h1>
-              <p className="text-slate-400 text-sm">Ative 15 dias de acesso para qualquer cliente</p>
-            </div>
-          </div>
-
-          <Card className="bg-slate-800 border-slate-700 p-6">
-            <h2 className="text-white font-semibold mb-4">Buscar Lead pelo Email</h2>
-            <div className="flex gap-3">
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleLookup()}
-                placeholder="email@exemplo.com"
-                className="flex-1 bg-slate-900 border border-slate-600 rounded-lg px-4 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-lime-500"
-              />
-              <Button onClick={handleLookup} disabled={lookupLoading || !email.trim()} className="bg-lime-600 hover:bg-lime-500 text-white">
-                {lookupLoading ? "Buscando..." : "Buscar"}
-              </Button>
-            </div>
-            {lookupError && <p className="mt-3 text-red-400 text-sm">{lookupError}</p>}
-          </Card>
-
-          {leadInfo && !activationResult && (
-            <Card className="bg-slate-800 border-slate-700 p-6 space-y-5">
-              <div className="flex items-start justify-between">
-                <div>
-                  <h2 className="text-white font-semibold text-lg">{leadInfo.name || "Sem nome"}</h2>
-                  <p className="text-slate-400 text-sm">{leadInfo.email}</p>
-                </div>
-                <div className="flex flex-col items-end gap-1">
-                  {leadInfo.hasPaid && <span className="text-xs bg-green-500/20 text-green-400 px-2 py-1 rounded-full">Ja pagou</span>}
-                  {leadInfo.hasTrialActivated && <span className="text-xs bg-yellow-500/20 text-yellow-400 px-2 py-1 rounded-full">Trial ja ativado</span>}
-                </div>
-              </div>
-
-              {Object.keys(leadInfo.quizData).length > 0 && (
-                <div>
-                  <h3 className="text-slate-300 font-medium mb-3 text-sm uppercase tracking-wider">Dados do Quiz</h3>
-                  <div className="grid grid-cols-2 gap-2">
-                    {Object.entries(leadInfo.quizData).map(([key, value]) => {
-                      if (value === undefined || value === null) return null
-                      return (
-                        <div key={key} className="bg-slate-900 rounded-lg p-3">
-                          <p className="text-slate-400 text-xs mb-1">{quizLabels[key] || key}</p>
-                          <p className="text-white text-sm font-medium">{Array.isArray(value) ? value.join(", ") || "Nenhuma" : String(value)}</p>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {leadInfo.expirationDate && (
-                <div className="bg-slate-900 rounded-lg p-4">
-                  <p className="text-slate-400 text-sm mb-2">Expiração atual do usuário:</p>
-                  <p className="text-white text-sm font-medium">{new Date(leadInfo.expirationDate).toLocaleDateString("pt-BR")}</p>
-                </div>
-              )}
-
-              {(leadInfo.hasPaid || leadInfo.hasTrialActivated) && (
-                <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-4">
-                  <p className="text-yellow-400 text-sm">
-                    {leadInfo.hasPaid ? "Este lead ja realizou um pagamento." : "Este lead ja teve um trial ativado anteriormente."}
-                  </p>
-                </div>
-              )}
-
-              <div className="grid gap-3 sm:grid-cols-[1fr_160px]">
-                <input
-                  type="number"
-                  min={1}
-                  max={90}
-                  step={1}
-                  value={trialDays}
-                  onChange={(e) => setTrialDays(e.target.value)}
-                  className="bg-slate-900 border border-slate-600 rounded-lg px-4 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-lime-500"
-                  placeholder="Dias de acesso"
-                />
-                <Button onClick={handleActivate} disabled={loading} className="w-full bg-lime-600 hover:bg-lime-500 text-white font-semibold py-3">
-                  {loading
-                    ? "Processando..."
-                    : leadInfo.hasPaid
-                      ? `Conceder ${trialDays || 15} dias`
-                      : leadInfo.hasTrialActivated
-                        ? `Estender ${trialDays || 15} dias`
-                        : `Ativar Trial de ${trialDays || 15} dias`}
-                </Button>
-              </div>
-
-              {activationError && (
-                <div className="bg-red-500/10 border border-red-500/30 rounded-lg p-4">
-                  <p className="text-red-400 text-sm">Erro: {activationError}</p>
-                </div>
-              )}
-            </Card>
-          )}
-
-          {activationResult && (
-            <Card className="bg-slate-800 border-slate-700 p-6 space-y-4">
-              <h2 className="text-green-400 font-semibold text-lg">Trial Ativado com Sucesso!</h2>
-
-              <div className="bg-slate-900 rounded-lg p-4 space-y-2">
-                <div className="flex justify-between"><span className="text-slate-400 text-sm">Email</span><span className="text-white text-sm">{activationResult.email}</span></div>
-                <div className="flex justify-between"><span className="text-slate-400 text-sm">User ID</span><span className="text-white text-xs font-mono">{activationResult.userId}</span></div>
-                <div className="flex justify-between"><span className="text-slate-400 text-sm">Expira em</span><span className="text-white text-sm">{new Date(activationResult.expirationDate).toLocaleDateString("pt-BR")}</span></div>
-                <div className="flex justify-between"><span className="text-slate-400 text-sm">Planos gerados</span><span className={activationResult.plansGenerated ? "text-green-400 text-sm" : "text-yellow-400 text-sm"}>{activationResult.plansGenerated ? "Sim" : "Pendente"}</span></div>
-              </div>
-
-              <div className="bg-lime-500/10 border border-lime-500/30 rounded-lg p-4">
-                <p className="text-lime-400 text-sm font-semibold mb-1">Acesso individual:</p>
-                <div className="flex items-center justify-between bg-slate-900 rounded p-3">
-                  <p className="text-slate-200 text-sm">O usuário usa sua senha pessoal ou a opção “Esqueceu a senha?” para criá-la. Senhas não são exibidas no painel.</p>
-                </div>
-                <p className="text-slate-400 text-xs mt-2">Acesse a conta do cliente antes de enviar o email para verificar se está tudo certo.</p>
-              </div>
-
-              {activationResult.plansError && (
-                <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-3">
-                  <p className="text-yellow-400 text-sm">{activationResult.plansError}</p>
-                </div>
-              )}
-
-              {/* Envio de email */}
-              <div className="border border-slate-600 rounded-lg p-4 space-y-3">
-                <p className="text-slate-300 text-sm font-medium">Depois de verificar a conta, envie o acesso para o cliente:</p>
-                {emailSent ? (
-                  <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3">
-                    <p className="text-green-400 text-sm">✓ Email de acesso enviado com sucesso!</p>
-                  </div>
-                ) : (
-                  <Button
-                    onClick={handleSendEmail}
-                    disabled={emailSending}
-                    className="w-full bg-blue-600 hover:bg-blue-500 text-white font-semibold"
-                  >
-                    {emailSending ? "Enviando..." : "Enviar Email de Acesso"}
-                  </Button>
-                )}
-                {emailError && <p className="text-red-400 text-sm">Erro: {emailError}</p>}
-              </div>
-
-              <div className="flex gap-3 pt-2">
-                <Button onClick={() => router.push("/admin/users/" + activationResult.userId)} className="flex-1 bg-slate-700 hover:bg-slate-600 text-white">Ver Conta do Usuario</Button>
-                <Button onClick={() => { setEmail(""); setLeadInfo(null); setActivationResult(null); setActivationError(null); setEmailSent(false); setEmailError(null) }} className="flex-1 bg-lime-600 hover:bg-lime-500 text-white">Ativar Outro</Button>
-              </div>
-            </Card>
-          )}
-        </div>
-      </div>
-    </ProtectedAdminRoute>
-  )
+const quizLabels: Record<string, string> = {
+  goal: "Objetivo", weight: "Peso atual (kg)", targetWeight: "Peso alvo (kg)", height: "Altura (cm)", age: "Idade", gender: "Gênero",
+  activityLevel: "Nível de atividade", workoutTime: "Tempo de treino", workoutDays: "Dias de treino/semana", workoutLocation: "Local de treino",
+  fitnessLevel: "Experiência", dietaryRestrictions: "Restrições alimentares",
+}
+function displayValue(value: unknown): string {
+  if (Array.isArray(value)) return value.map(displayValue).filter(Boolean).join(", ") || "Nenhuma"
+  if (value == null) return "—"
+  if (typeof value === "object") return JSON.stringify(value)
+  if (typeof value === "boolean") return value ? "Sim" : "Não"
+  return String(value)
+}
+async function requestTrial(body: Record<string, unknown>) {
+  const response = await fetch("/api/admin/activate-trial", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body), cache:"no-store" })
+  const data = await response.json().catch(()=>null)
+  if (!response.ok || !data) throw new Error(data?.error || "Não foi possível concluir a operação.")
+  return data
 }
 
+export default function TrialPage() {
+  const [email, setEmail] = useState("")
+  const [days, setDays] = useState("15")
+  const [lead, setLead] = useState<LeadInfo | null>(null)
+  const [result, setResult] = useState<ActivationResult | null>(null)
+  const [pending, setPending] = useState<"lookup" | "activate" | "email" | null>(null)
+  const [error, setError] = useState("")
+  const [emailSent,setEmailSent] = useState(false)
+  const [confirm,setConfirm] = useState<"activate" | "email" | null>(null)
+  const safeDays = Number(days)
+  const validDays = Number.isInteger(safeDays) && safeDays >= 1 && safeDays <= 90
+  const isExtension = Boolean(lead?.hasPaid || lead?.hasTrialActivated)
+  const actionLabel = isExtension ? "Estender acesso" : "Conceder trial gratuito"
+
+  function clearLookup() { setLead(null); setResult(null); setError(""); setEmailSent(false) }
+  async function lookup() {
+    if (!email.trim() || pending) return
+    clearLookup(); setPending("lookup")
+    try { setLead(await requestTrial({ email:email.trim(), action:"lookup" })) }
+    catch(e) { setError(e instanceof Error ? e.message : "Falha ao consultar conta.") }
+    finally { setPending(null) }
+  }
+  async function activate() {
+    if (!lead || !validDays || pending) return
+    setPending("activate"); setError(""); setEmailSent(false)
+    try {
+      const data: ActivationResult = await requestTrial({ email:lead.email, action:isExtension?"extend":"activate", userId:lead.userId, days:safeDays })
+      if (!data.success || !data.userId) throw new Error("A confirmação não foi recebida. Consulte a conta antes de tentar novamente.")
+      setResult(data)
+    } catch(e) { setError(e instanceof Error ? e.message : "Não foi possível confirmar a operação. Consulte novamente antes de repetir.") }
+    finally { setPending(null); setConfirm(null) }
+  }
+  async function sendEmail() {
+    if (!result || pending || emailSent) return
+    setPending("email"); setError("")
+    try {
+      const data = await requestTrial({ email:result.email, userId:result.userId, action:"send-email" })
+      if (!data.success) throw new Error("Não foi possível confirmar o envio.")
+      setEmailSent(true)
+    } catch(e) { setError(e instanceof Error? e.message : "Não foi possível enviar o email.") }
+    finally { setPending(null);setConfirm(null) }
+  }
+
+  return <AdminPage title="Trial gratuito" description="Consulte a conta, conceda dias de acesso ou estenda um plano elegível.">
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
+      <div className="min-w-0 space-y-5">
+        <form onSubmit={e=>{e.preventDefault();void lookup()}} className={adminPanel+" space-y-4 p-5 sm:p-6"}>
+          <div className="flex items-center gap-3"><div className="rounded-xl bg-indigo-400/10 p-3"><Search className="h-5 w-5 text-indigo-300"/></div><div><h2 className="font-semibold text-white">Localizar conta</h2><p className="text-sm text-slate-400">Busque pelo email exato do cliente.</p></div></div>
+          <label htmlFor="trial-email" className="block text-sm font-medium text-slate-300">Email cadastrado</label>
+          <div className="flex flex-col gap-2 sm:flex-row"><input id="trial-email" type="email" required maxLength={254} value={email} autoComplete="off" onChange={e=>{setEmail(e.target.value);clearLookup()}} disabled={!!pending} placeholder="cliente@exemplo.com" className={adminInput}/><button type="submit" disabled={!!pending||!email.trim()} className={adminPrimary+" shrink-0 inline-flex items-center justify-center gap-2"}><Search className="h-4 w-4"/>{pending==="lookup"?"Buscando...":"Buscar"}</button></div>
+        </form>
+        {error&&<AdminNotice>{error}{pending===null&&!result&&<p className="mt-1">Se a operação anterior ficou sem confirmação, consulte a conta novamente antes de conceder mais dias.</p>}</AdminNotice>}
+        {pending==="lookup"&&<AdminLoading label="Consultando cadastro e histórico..."/>}
+        {lead&&!result&&<div className={adminPanel+" space-y-5 p-5 sm:p-6"}>
+          <div className="flex flex-wrap items-start gap-3 justify-between"><div className="flex items-center gap-3 min-w-0"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-400/10 text-indigo-200"><UserRound className="h-5 w-5"/></span><div className="min-w-0"><h2 className="text-lg font-semibold break-words text-white">{lead.name||(!lead.found?"Novo cadastro":"Conta sem nome")}</h2><p className="break-all text-sm text-slate-400">{lead.email}</p></div></div><div className="flex flex-wrap gap-2">{lead.hasPaid&&<span className="rounded-full bg-lime-400/10 px-3 py-1 text-xs text-lime-200">Histórico de assinatura</span>}{lead.hasTrialActivated&&<span className="rounded-full bg-amber-400/10 px-3 py-1 text-xs text-amber-200">Trial anterior</span>}{!lead.found&&<span className="rounded-full bg-white/[0.06] px-3 py-1 text-xs text-slate-300">Sem cadastro</span>}</div></div>
+          {!lead.found&&<AdminNotice tone="warning">Não existe cadastro ou lead desse email. Conceder o trial criará uma conta de acesso; o cliente ainda precisará concluir o quiz.</AdminNotice>}
+          {lead.expirationDate&&<div className="rounded-xl bg-white/[0.035] p-4"><p className="text-xs text-slate-400">Vencimento registrado</p><p className="mt-1 font-medium text-white">{adminDate(lead.expirationDate)}</p></div>}
+          {Object.entries(lead.quizData||{}).some(([key,value])=>key in quizLabels&&value!=null)&&<details className="rounded-xl border border-white/[0.08] p-4"><summary className="cursor-pointer text-sm font-medium text-slate-200">Informações registradas do quiz</summary><div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2">{Object.entries(lead.quizData).filter(([key,value])=>key in quizLabels&&value!=null).map(([key,value])=><div key={key} className="rounded-xl bg-white/[0.035] p-3 min-w-0"><p className="text-xs text-slate-400">{quizLabels[key]}</p><p className="mt-1 break-words text-sm text-white">{displayValue(value)}</p></div>)}</div></details>}
+          {isExtension&&<AdminNotice tone="warning">Existe histórico de acesso. O servidor só permitirá extensão de um plano elegível; ela não cria uma nova assinatura nem registra uma venda.</AdminNotice>}
+          <div className="border-t border-white/[0.08] pt-5 space-y-3"><label htmlFor="trial-days" className="block font-medium text-sm text-slate-300">Dias de acesso</label><div className="flex flex-wrap gap-2">{[7,15,30,60,90].map(n=><button key={n} type="button" aria-pressed={days===String(n)} onClick={()=>setDays(String(n))} disabled={!!pending} className={days===String(n)?adminPrimary:adminSecondary}>{n} dias</button>)}</div><input id="trial-days" type="number" min={1} max={90} step={1} value={days} onChange={e=>setDays(e.target.value)} disabled={!!pending} className={adminInput+" max-w-[180px]"}/><p className="text-xs text-slate-400">Entre 1 e 90 dias.</p><button type="button" disabled={!validDays||!!pending} onClick={()=>setConfirm("activate")} className={adminPrimary+" w-full flex items-center justify-center gap-2"}><Gift className="h-4 w-4"/>{pending==="activate"?"Processando...":actionLabel}</button></div>
+        </div>}
+        {result&&<div className={adminPanel+" p-5 sm:p-6 space-y-5"}>
+          <div className="flex gap-3 items-start"><span className="rounded-xl bg-lime-400/10 p-3 text-lime-300"><CheckCircle2 className="h-6 w-6"/></span><div><h2 className="font-semibold text-xl text-white">Acesso confirmado</h2><p className="text-slate-400 text-sm mt-1 break-all">{result.email}</p></div></div>
+          <div className="grid gap-3 sm:grid-cols-2"><AdminMetric label="Válido até" value={adminDate(result.expirationDate)} icon={CalendarDays}/><AdminMetric label="Treino e dieta" value={result.plansGenerated?"Disponíveis":"Pendentes"} icon={CheckCircle2}/></div>
+          {result.plansError&&<AdminNotice tone="warning">{result.plansError}</AdminNotice>}
+          <p className="text-sm leading-relaxed text-slate-300">O cliente entra com a senha pessoal. Se ainda não tiver uma, deve usar "Esqueceu a senha?" no login. Senhas não são exibidas nem enviadas pelo painel.</p>
+          {emailSent?<AdminNotice tone="success">Envio de email aceito pelo provedor.</AdminNotice>:<button type="button" onClick={()=>setConfirm("email")} disabled={!!pending} className={adminPrimary+" flex w-full items-center justify-center gap-2"}><Mail className="h-4 w-4"/>{pending==="email"?"Enviando...":"Enviar email de acesso"}</button>}
+          <div className="grid gap-2 sm:grid-cols-2"><Link className={adminSecondary+" flex justify-center items-center gap-2"} href={"/admin/users/"+encodeURIComponent(result.userId)}>Ver conta <ArrowRight className="h-4 w-4"/></Link><button disabled={!!pending} onClick={()=>{setEmail("");clearLookup()}} className={adminSecondary}>Consultar outra conta</button></div>
+        </div>}
+      </div>
+      <aside className={adminPanel+" h-fit space-y-4 p-5 sm:p-6"}>
+        <div className="flex items-center gap-3"><span className="rounded-xl bg-lime-400/10 p-3"><Gift className="h-5 w-5 text-lime-300"/></span><h2 className="font-semibold text-white">Controle de acesso</h2></div>
+        <ul className="space-y-3 text-sm text-slate-300 list-disc pl-4 leading-relaxed"><li>O trial não conta como receita ou assinatura paga.</li><li>Extensões preservam o tipo do plano e os registros de pagamento.</li><li>A conta é validada pelo servidor antes de qualquer alteração.</li><li>O envio de email é uma ação separada; confirme após revisar o acesso.</li></ul>
+      </aside>
+    </div>
+    {confirm&&<AdminDialog title={confirm==="activate"?actionLabel+"?":"Enviar email de acesso?"} onClose={()=>{if(!pending)setConfirm(null)}}><p className="text-sm text-slate-300 leading-relaxed">{confirm==="activate"?`Confirme ${safeDays} dias de acesso para ${lead?.email}. Esta ação altera o cadastro no banco de dados.`:`O email será enviado a ${result?.email}.`}</p><div className="flex justify-end gap-2 mt-6"><button className={adminSecondary} onClick={()=>setConfirm(null)} disabled={!!pending}>Cancelar</button><button className={adminPrimary} onClick={confirm==="activate"?activate:sendEmail} disabled={!!pending}>{pending?"Processando...":"Confirmar"}</button></div></AdminDialog>}
+  </AdminPage>
+}

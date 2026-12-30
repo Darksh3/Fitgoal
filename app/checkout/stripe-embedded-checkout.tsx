@@ -36,10 +36,14 @@ import { useRouter } from "next/navigation"
 import { StripeCardForm } from "@/components/stripe-card-form"
 import { Button } from "@/components/ui/button"
 import { Loader2, CreditCard } from "lucide-react"
+import { auth } from "@/lib/firebaseClient"
+import { recordCheckoutPayment } from "@/lib/checkout-attempt"
 
 interface StripeEmbeddedCheckoutProps {
   amount: number
-  planType: string
+  planType: string | null
+  clientRequestId: string
+  attempt: string
   clientUid: string
   customerEmail: string
   customerName: string
@@ -53,6 +57,7 @@ export function StripeEmbeddedCheckout({
   amount,
   planType,
   clientUid,
+  clientRequestId, attempt,
   customerEmail,
   customerName,
   orderBumps,
@@ -76,13 +81,17 @@ export function StripeEmbeddedCheckout({
     setError(null)
 
     try {
+      const account=auth?.currentUser
+      if(!account || account.uid!==clientUid || account.isAnonymous || !account.emailVerified)throw new Error("Confirme sua conta antes de pagar.")
+      const token=await account.getIdToken(true)
       const res = await fetch("/api/create-stripe-payment-intent", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization:"Bearer "+token },
         body: JSON.stringify({
           amount,
           planType,
           clientUid,
+          clientRequestId,
           customerEmail,
           customerName,
           orderBumps: orderBumps || {},
@@ -93,14 +102,19 @@ export function StripeEmbeddedCheckout({
       const data = await res.json()
 
       if (!res.ok || data.error) {
+        if(auth?.currentUser?.uid===clientUid&&typeof data.existingOrderId==="string"){router.push("/success?orderId="+encodeURIComponent(data.existingOrderId));return}
         setError(data.error || "Erro ao inicializar pagamento")
         return
       }
 
+      if(auth?.currentUser?.uid!==clientUid)return
+      if(["succeeded","CONFIRMED","RECEIVED"].includes(data.status)&&typeof data.paymentIntentId==="string"){router.push("/success?paymentId="+encodeURIComponent(data.paymentIntentId));return}
+      if(typeof data.paymentIntentId!=="string"||typeof data.clientSecret!=="string"||data.amountCents!==Math.round(amount*100)){setError("Não foi possível validar o pedido. Verifique novamente antes de pagar.");return}
+      recordCheckoutPayment(attempt,data.paymentIntentId)
       setClientSecret(data.clientSecret)
       setPaymentIntentId(data.paymentIntentId)
     } catch (err: any) {
-      setError("Erro de conexão. Tente novamente.")
+      setError("Não foi possível preparar o pagamento. Tente novamente usando o mesmo pedido.")
     } finally {
       setIsCreating(false)
       onProcessingChange?.(false)
@@ -114,7 +128,7 @@ export function StripeEmbeddedCheckout({
     if (onSuccess) {
       onSuccess(intentId)
     } else {
-      router.push(`/success?payment_intent=${intentId}&gateway=stripe`)
+      router.push(`/success?paymentId=${encodeURIComponent(intentId)}&gateway=stripe`)
     }
   }
 
@@ -137,7 +151,7 @@ export function StripeEmbeddedCheckout({
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
           </svg>
         </div>
-        <h3 className="text-xl font-bold text-white mb-2">Pagamento confirmado</h3>
+        <h3 className="text-xl font-bold text-white mb-2">Pagamento enviado para verificação</h3>
         <p className="text-gray-400">Aguarde a verificação do acesso.</p>
       </div>
     )
@@ -220,4 +234,5 @@ export function StripeEmbeddedCheckout({
     </div>
   )
 }
+
 

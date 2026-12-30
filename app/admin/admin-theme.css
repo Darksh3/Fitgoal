@@ -1,0 +1,49 @@
+/* The administrative shell is intentionally isolated from the customer app. */
+[data-admin-shell] {
+  color-scheme: dark;
+  --admin-panel: #121521;
+  --admin-raised: #191d2b;
+  --admin-outline: rgba(255, 255, 255, .085);
+  --admin-focus: #a5b4fc;
+}
+[data-admin-shell] main :is(button, a, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--admin-focus);
+  outline-offset: 2px;
+}
+[data-admin-shell] main :is([data-slot="card"], .admin-card) {
+  border-radius: 1rem;
+  border-color: var(--admin-outline);
+}
+[data-admin-shell] main :is([data-slot="card"], .admin-card):is(.bg-slate-900, .bg-slate-800) {
+  background: var(--admin-panel);
+}
+[data-admin-shell] main table {
+  font-variant-numeric: tabular-nums;
+}
+[data-admin-shell] main th {
+  white-space: nowrap;
+}
+[data-admin-shell] main :is(td, th) {
+  border-color: var(--admin-outline);
+}
+[data-admin-shell] main input[type="checkbox"] {
+  accent-color: #bef264;
+}
+[data-admin-shell] main :is(button, a) {
+  touch-action: manipulation;
+}
+[data-admin-shell] main :is(input, textarea, select):disabled {
+  opacity: .65;
+}
+[data-admin-shell] main .overflow-x-auto {
+  scrollbar-color: #353a53 transparent;
+  scrollbar-width: thin;
+}
+@media (max-width: 639px) {
+  [data-admin-shell] main table :is(th, td) {
+    padding-inline: .875rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-admin-shell] :is(button, a) { transition: none !important; }
+}

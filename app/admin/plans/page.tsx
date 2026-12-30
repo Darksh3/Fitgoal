@@ -1,10 +1,9 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Search, Eye, AlertCircle, Check } from "lucide-react"
-import { Card } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
-import { Button } from "@/components/ui/button"
+import Link from "next/link"
+import { Search, Eye, RefreshCw, ClipboardList, CheckCircle, AlertCircle, Layers } from "lucide-react"
+import { AdminPage, AdminMetric, AdminNotice, AdminEmpty, AdminDialog, adminPanel, adminInput, adminSecondary, adminDate } from "@/components/admin/admin-ui"
 
 interface Plan {
   id: string
@@ -18,271 +17,79 @@ interface Plan {
   adminNotes?: string
   weekDays?: number
   calorias?: number
-  macros?: {
-    proteina: number
-    carboidratos: number
-    gordura: number
-  }
+  macros?: {proteina:number;carboidratos:number;gordura:number}
 }
-
-export default function PlansPage() {
-  const [plans, setPlans] = useState<Plan[]>([])
-  const [loading, setLoading] = useState(true)
-  const [searchQuery, setSearchQuery] = useState("")
-  const [statusFilter, setStatusFilter] = useState("all")
-  const [typeFilter, setTypeFilter] = useState("all")
-  const [selectedPlan, setSelectedPlan] = useState<Plan | null>(null)
-  const [showDetails, setShowDetails] = useState(false)
-
-  useEffect(() => {
-    fetchPlans()
-  }, [])
-
-  const fetchPlans = async () => {
-    try {
-      setLoading(true)
-      const response = await fetch("/api/admin/plans?limit=500")
-      const data = await response.json()
-      setPlans(data.plans || [])
-    } catch (error) {
-      console.error("[v0] Error fetching plans:", error)
-    } finally {
-      setLoading(false)
-    }
+const typeLabels:Record<string,string>={diet:"Dieta",workout:"Treino",complete:"Completo"}
+const statusLabels:Record<string,string>={good:"Aprovado",bad:"Reprovado",review:"Para revisar"}
+function Status({status}:{status?:string}) {
+  const tone=status==="good"?"bg-lime-400/10 text-lime-200":status==="bad"?"bg-red-400/10 text-red-200":"bg-amber-400/10 text-amber-200"
+  return <span className={"whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium "+tone}>{statusLabels[status||""]||"Sem avaliação"}</span>
+}
+export default function PlansPage(){
+  const [plans,setPlans]=useState<Plan[]>([])
+  const [loading,setLoading]=useState(true)
+  const [error,setError]=useState("")
+  const [searchQuery,setSearchQuery]=useState("")
+  const [statusFilter,setStatusFilter]=useState("all")
+  const [typeFilter,setTypeFilter]=useState("all")
+  const [selectedPlan,setSelectedPlan]=useState<Plan|null>(null)
+  const fetchPlans=async()=>{
+    setLoading(true);setError("")
+    try{
+      const response=await fetch("/api/admin/plans?limit=500",{cache:"no-store"})
+      const data=await response.json()
+      if(!response.ok||!Array.isArray(data.plans))throw new Error(data.error||"Não foi possível carregar os planos.")
+      setPlans(data.plans)
+    }catch(err){setPlans([]);setError(err instanceof Error?err.message:"Não foi possível carregar os planos.")}
+    finally{setLoading(false)}
   }
-
-  const filteredPlans = plans.filter((plan) => {
-    const matchesSearch =
-      !searchQuery ||
-      plan.userEmail?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      plan.userName?.toLowerCase().includes(searchQuery.toLowerCase())
-
-    const matchesStatus = statusFilter === "all" || plan.adminStatus === statusFilter
-    const matchesType = typeFilter === "all" || plan.type === typeFilter
-
-    return matchesSearch && matchesStatus && matchesType
-  })
-
-  const stats = [
-    {
-      label: "Total de Planos",
-      value: plans.length,
-    },
-    {
-      label: "Bons",
-      value: plans.filter((p) => p.adminStatus === "good").length,
-    },
-    {
-      label: "Para Revisar",
-      value: plans.filter((p) => !p.adminStatus || p.adminStatus === "review").length,
-    },
-    {
-      label: "Ruim",
-      value: plans.filter((p) => p.adminStatus === "bad").length,
-    },
-  ]
-
-  const getStatusBadge = (status?: string) => {
-    switch (status) {
-      case "good":
-        return "bg-green-500/10 text-green-400 border-green-500"
-      case "bad":
-        return "bg-red-500/10 text-red-400 border-red-500"
-      case "review":
-        return "bg-yellow-500/10 text-yellow-400 border-yellow-500"
-      default:
-        return "bg-slate-700/50 text-slate-400 border-slate-600"
-    }
-  }
-
-  return (
-    <div className="p-6 space-y-6">
-      {/* Header */}
-      <div>
-        <h1 className="text-3xl font-bold text-white mb-2">Planos</h1>
-        <p className="text-slate-400">Gerenciar planos de treino e dieta gerados</p>
-      </div>
-
-      {/* Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {stats.map((stat, idx) => (
-          <Card key={idx} className="bg-slate-900 border-slate-800 p-6">
-            <p className="text-slate-400 text-sm mb-2">{stat.label}</p>
-            <p className="text-3xl font-bold text-white">{stat.value}</p>
-          </Card>
-        ))}
-      </div>
-
-      {/* Filters */}
-      <Card className="bg-slate-900 border-slate-800 p-4">
-        <div className="flex flex-col md:flex-row gap-4">
-          {/* Search */}
-          <div className="flex-1 relative">
-            <Search className="absolute left-3 top-3 w-4 h-4 text-slate-500" />
-            <Input
-              placeholder="Buscar por email ou nome..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-10 bg-slate-800 border-slate-700 text-white"
-            />
-          </div>
-
-          {/* Type Filter */}
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="px-4 py-2 bg-slate-800 border border-slate-700 text-white rounded-lg text-sm"
-          >
-            <option value="all">Todos os Tipos</option>
-            <option value="diet">Dieta</option>
-            <option value="workout">Treino</option>
-            <option value="complete">Completo</option>
-          </select>
-
-          {/* Status Filter */}
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-4 py-2 bg-slate-800 border border-slate-700 text-white rounded-lg text-sm"
-          >
-            <option value="all">Todos os Status</option>
-            <option value="good">Bom</option>
-            <option value="review">Para Revisar</option>
-            <option value="bad">Ruim</option>
-          </select>
-        </div>
-      </Card>
-
-      {/* Table */}
-      <Card className="bg-slate-900 border-slate-800 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="border-b border-slate-800 bg-slate-800/50">
-              <tr>
-                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-300">Email</th>
-                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-300">Tipo</th>
-                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-300">Status</th>
-                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-300">Dias</th>
-                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-300">Data</th>
-                <th className="px-6 py-3 text-center text-sm font-semibold text-slate-300">Ações</th>
-              </tr>
-            </thead>
-
-            <tbody className="divide-y divide-slate-800">
-              {loading ? (
-                <tr>
-                  <td colSpan={6} className="px-6 py-8 text-center text-slate-400">
-                    Carregando planos...
-                  </td>
-                </tr>
-              ) : filteredPlans.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-6 py-8 text-center text-slate-400">
-                    Nenhum plano encontrado
-                  </td>
-                </tr>
-              ) : (
-                filteredPlans.map((plan) => (
-                  <tr key={plan.id} className="hover:bg-slate-800/50 transition-colors">
-                    <td className="px-6 py-4 text-sm text-white font-medium">{plan.userEmail || "-"}</td>
-                    <td className="px-6 py-4 text-sm text-slate-300">
-                      <span className="capitalize px-2 py-1 rounded bg-slate-800">
-                        {plan.type === "diet" ? "Dieta" : plan.type === "workout" ? "Treino" : "Completo"}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4">
-                      <span className={`text-xs font-semibold px-2 py-1 rounded-full border ${getStatusBadge(plan.adminStatus)}`}>
-                        {plan.adminStatus === "good"
-                          ? "Bom"
-                          : plan.adminStatus === "bad"
-                            ? "Ruim"
-                            : plan.adminStatus === "review"
-                              ? "Revisar"
-                              : "Novo"}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-sm text-slate-300">{plan.weekDays || "-"}</td>
-                    <td className="px-6 py-4 text-sm text-slate-400">
-                      {new Date(plan.createdAt).toLocaleDateString("pt-BR")}
-                    </td>
-                    <td className="px-6 py-4 text-center">
-                      <Button
-                        onClick={() => {
-                          setSelectedPlan(plan)
-                          setShowDetails(true)
-                        }}
-                        size="sm"
-                        variant="ghost"
-                        className="text-slate-400 hover:text-white"
-                      >
-                        <Eye className="w-4 h-4" />
-                      </Button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="px-6 py-4 border-t border-slate-800 bg-slate-800/50 flex items-center justify-between">
-          <p className="text-sm text-slate-400">{filteredPlans.length} planos exibidos</p>
-          <p className="text-sm text-slate-500">Total: {plans.length} planos</p>
-        </div>
-      </Card>
-
-      {/* Plan Details Modal */}
-      {showDetails && selectedPlan && (
-        <Card className="bg-slate-900 border-slate-800 p-6 fixed inset-4 z-50 overflow-auto max-h-screen">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-bold text-white">Detalhes do Plano</h2>
-            <button
-              onClick={() => setShowDetails(false)}
-              className="text-slate-400 hover:text-white"
-            >
-              ✕
-            </button>
-          </div>
-
-          <div className="space-y-4">
-            <div>
-              <p className="text-slate-400 text-sm">Email do Usuário</p>
-              <p className="text-white font-medium">{selectedPlan.userEmail}</p>
-            </div>
-            <div>
-              <p className="text-slate-400 text-sm">Tipo de Plano</p>
-              <p className="text-white font-medium capitalize">
-                {selectedPlan.type === "diet" ? "Dieta" : selectedPlan.type === "workout" ? "Treino" : "Completo"}
-              </p>
-            </div>
-            <div>
-              <p className="text-slate-400 text-sm">Status Atual</p>
-              <p className="text-white font-medium">{selectedPlan.adminStatus || "Novo"}</p>
-            </div>
-            {selectedPlan.calorias && (
-              <div>
-                <p className="text-slate-400 text-sm">Calorias</p>
-                <p className="text-white font-medium">{selectedPlan.calorias} kcal/dia</p>
-              </div>
-            )}
-            {selectedPlan.adminNotes && (
-              <div>
-                <p className="text-slate-400 text-sm">Notas do Admin</p>
-                <p className="text-white font-medium">{selectedPlan.adminNotes}</p>
-              </div>
-            )}
-          </div>
-
-          <div className="mt-6 flex gap-3">
-            <Button
-              onClick={() => setShowDetails(false)}
-              className="flex-1 bg-slate-800 hover:bg-slate-700 text-white"
-            >
-              Fechar
-            </Button>
-          </div>
-        </Card>
-      )}
+  useEffect(()=>{void fetchPlans()},[])
+  const search=searchQuery.toLowerCase().trim()
+  const filteredPlans=plans.filter(plan=>
+    (!search||plan.userEmail?.toLowerCase().includes(search)||plan.userName?.toLowerCase().includes(search)) &&
+    (statusFilter==="all"||(statusFilter==="review"?(!plan.adminStatus||plan.adminStatus==="review"):plan.adminStatus===statusFilter)) &&
+    (typeFilter==="all"||plan.type===typeFilter))
+  const count=(status:string)=>plans.filter(plan=>status==="review"?(!plan.adminStatus||plan.adminStatus==="review"):plan.adminStatus===status).length
+  const value=(n:number)=>loading||error?"—":n
+  const reset=()=>{setSearchQuery("");setStatusFilter("all");setTypeFilter("all")}
+  return <AdminPage title="Planos gerados" description="Revise os registros de planos de treino e alimentação." actions={<button onClick={fetchPlans} disabled={loading} className={adminSecondary+" inline-flex gap-2 items-center"}><RefreshCw className={"h-4 w-4 "+(loading?"animate-spin":"")}/>Atualizar</button>}>
+    <p className="text-xs text-slate-400">Indicadores sobre os até 500 planos retornados pela consulta.</p>
+    <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+      <AdminMetric label="Planos na amostra" value={value(plans.length)} icon={ClipboardList}/>
+      <AdminMetric label="Aprovados" value={value(count("good"))} icon={CheckCircle}/>
+      <AdminMetric label="Para revisar" value={value(count("review"))} icon={Layers}/>
+      <AdminMetric label="Reprovados" value={value(count("bad"))} icon={AlertCircle}/>
     </div>
-  )
+    {error&&<AdminNotice onRetry={fetchPlans}>{error}</AdminNotice>}
+    <div className={adminPanel+" p-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_180px_180px]"}>
+      <label className="relative"><span className="sr-only">Buscar plano por nome ou email</span><Search className="absolute left-3 top-3 h-4 w-4 text-slate-500"/><input className={adminInput+" pl-10"} placeholder="Buscar por nome ou email" value={searchQuery} onChange={e=>setSearchQuery(e.target.value)}/></label>
+      <label><span className="sr-only">Tipo de plano</span><select className={adminInput} value={typeFilter} onChange={e=>setTypeFilter(e.target.value)}><option value="all">Todos os tipos</option>{Object.entries(typeLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+      <label><span className="sr-only">Status da revisão</span><select className={adminInput} value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="all">Todos os status</option>{Object.entries(statusLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+    </div>
+    <div className={adminPanel+" overflow-hidden"}>
+      <div className="overflow-x-auto" tabIndex={0} aria-label="Tabela de planos, rolagem horizontal">
+        <table className="w-full min-w-[680px] text-sm"><thead className="bg-white/[0.025] border-b border-white/[0.07] text-xs text-slate-400"><tr>{["Usuário","Tipo","Revisão","Dias","Criado em","Detalhes"].map(v=><th scope="col" key={v} className="px-4 py-3 text-left font-medium">{v}</th>)}</tr></thead>
+          <tbody className="divide-y divide-white/[0.055]">
+            {loading?<tr><td colSpan={6} role="status" className="p-10 text-center text-slate-400">Consultando planos...</td></tr>
+            :filteredPlans.length===0?<tr><td colSpan={6}><AdminEmpty title={error?"Dados indisponíveis":"Nenhum plano encontrado"} description={error?"Tente atualizar a consulta.":"Planos gerados aparecerão nesta lista."} action={!error&&(search||statusFilter!=="all"||typeFilter!=="all")?<button className={adminSecondary} onClick={reset}>Limpar filtros</button>:undefined}/></td></tr>
+            :filteredPlans.map(plan=><tr key={plan.id} className="hover:bg-white/[0.025]">
+              <td className="px-4 py-4"><p className="font-medium text-white">{plan.userName||plan.userEmail||"Usuário"}</p>{plan.userName&&<p className="text-xs break-all text-slate-400">{plan.userEmail||"—"}</p>}</td>
+              <td className="px-4 py-4 text-slate-300">{typeLabels[plan.type]||plan.type||"—"}</td><td className="px-4 py-4"><Status status={plan.adminStatus}/></td><td className="px-4 py-4 text-slate-300">{plan.weekDays??"—"}</td><td className="px-4 py-4 text-slate-400">{adminDate(plan.createdAt)}</td>
+              <td className="px-4 py-4"><button className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white" aria-label={"Detalhes do plano de "+(plan.userName||plan.userEmail||plan.id)} onClick={()=>setSelectedPlan(plan)}><Eye className="h-4 w-4"/></button></td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex justify-between gap-2 border-t border-white/[0.07] px-4 py-3 text-xs text-slate-400"><span>{loading?"Consultando...":filteredPlans.length+" plano(s) exibido(s)"}</span><span>Amostra: {loading?"—":plans.length} de até 500</span></div>
+    </div>
+    {selectedPlan&&<AdminDialog title="Detalhes do plano" onClose={()=>setSelectedPlan(null)}>
+      <div className="mb-4 flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-lg font-semibold break-words">{selectedPlan.userName||"Usuário"}</p><p className="text-sm break-all text-slate-400">{selectedPlan.userEmail||"—"}</p></div><Status status={selectedPlan.adminStatus}/></div>
+      <dl className="grid gap-3 sm:grid-cols-2">
+        {[["Tipo",typeLabels[selectedPlan.type]||selectedPlan.type],["Dias de treino",selectedPlan.weekDays??"—"],["Calorias registradas",selectedPlan.calorias!=null?selectedPlan.calorias+" kcal/dia":"—"],["Criado em",adminDate(selectedPlan.createdAt,true)],["Atualizado em",adminDate(selectedPlan.updatedAt,true)]].map(([label,val])=><div key={label} className="rounded-xl bg-white/[0.025] border border-white/[0.06] p-3"><dt className="text-xs text-slate-400">{label}</dt><dd className="mt-1 text-sm">{val}</dd></div>)}
+      </dl>
+      {selectedPlan.macros&&<div className="mt-4"><h3 className="mb-2 text-sm font-medium text-slate-300">Macronutrientes registrados</h3><div className="grid grid-cols-3 gap-2">{[["Proteína",selectedPlan.macros.proteina],["Carboidratos",selectedPlan.macros.carboidratos],["Gorduras",selectedPlan.macros.gordura]].map(([label,val])=><div key={label} className="rounded-xl bg-white/[0.025] p-3 min-w-0"><p className="text-xs break-words text-slate-400">{label}</p><p className="text-white font-semibold mt-1">{typeof val==="number"?val+" g":"—"}</p></div>)}</div></div>}
+      {selectedPlan.adminNotes&&<div className="rounded-xl border border-white/[0.06] bg-white/[0.025] mt-4 p-3"><p className="text-xs text-slate-400">Notas administrativas</p><p className="mt-1 whitespace-pre-wrap break-words text-sm">{selectedPlan.adminNotes}</p></div>}
+      {selectedPlan.userId&&<Link href={"/admin/users/"+encodeURIComponent(selectedPlan.userId)} className={adminSecondary+" mt-5 inline-block"}>Abrir usuário</Link>}
+    </AdminDialog>}
+  </AdminPage>
 }

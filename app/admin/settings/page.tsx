@@ -1,66 +1,23 @@
 "use client"
 
-import { Card } from "@/components/ui/card"
-import { Settings as SettingsIcon, Bell, Lock, Database } from "lucide-react"
+import Link from "next/link"
+import { ArrowUpRight, CreditCard, Database, Lock, MessageSquare, Zap } from "lucide-react"
+import { AdminPage, adminPanel } from "@/components/admin/admin-ui"
 
-export default function SettingsPage() {
-  const sections = [
-    {
-      title: "Permissões & Segurança",
-      icon: <Lock className="w-5 h-5" />,
-      items: ["Gerenciar admins", "Roles e permissões", "Audit trail"],
-    },
-    {
-      title: "Integrações",
-      icon: <Database className="w-5 h-5" />,
-      items: ["Asaas (Pagamentos)", "Meta Ads", "TikTok", "Resend (Email)"],
-    },
-    {
-      title: "Notificações",
-      icon: <Bell className="w-5 h-5" />,
-      items: ["Alertas de pagamento", "Notificações de lead", "Email de relatórios"],
-    },
-  ]
-
-  return (
-    <div className="p-6 space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-white mb-2">Configurações</h1>
-        <p className="text-slate-400">Gerenciar configurações do admin</p>
-      </div>
-
-      <div className="space-y-4">
-        {sections.map((section, idx) => (
-          <Card key={idx} className="bg-slate-900 border-slate-800 p-6">
-            <div className="flex items-start gap-4">
-              <div className="p-3 bg-lime-500/10 rounded-lg text-lime-400">{section.icon}</div>
-              <div className="flex-1">
-                <h3 className="text-lg font-bold text-white mb-3">{section.title}</h3>
-                <ul className="space-y-2">
-                  {section.items.map((item, itemIdx) => (
-                    <li key={itemIdx} className="flex items-center gap-2 text-slate-300">
-                      <div className="w-1.5 h-1.5 rounded-full bg-lime-400" />
-                      {item}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <button className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg font-medium transition-colors">
-                Configurar
-              </button>
-            </div>
-          </Card>
-        ))}
-      </div>
-
-      <Card className="bg-blue-500/10 border border-blue-500/30 p-6">
-        <h3 className="text-lg font-bold text-blue-400 mb-2">Informações do Sistema</h3>
-        <div className="space-y-2 text-blue-300 text-sm">
-          <p>Versão: 1.0.0</p>
-          <p>Ambiente: Produção</p>
-          <p>Última atualização: {new Date().toLocaleDateString("pt-BR")}</p>
-        </div>
-      </Card>
+const sections=[
+  {title:"Sessão administrativa",icon:Lock,description:"Acesso por credenciais administrativas e sessão protegida. A troca de credenciais é feita pela configuração segura do projeto.",links:[{label:"Visão geral",href:"/admin"}]},
+  {title:"Pagamentos e acessos",icon:CreditCard,description:"Consulte os registros de pagamentos e gerencie os períodos de acesso. Registros não substituem a conciliação do gateway.",links:[{label:"Pagamentos",href:"/admin/payments"},{label:"Trial gratuito",href:"/admin/trial"}]},
+  {title:"Dados e aquisição",icon:Database,description:"Acesse os contatos, exportações e a análise de segmentos. Não há configuração de campanhas de anúncios disponível nesta tela.",links:[{label:"Leads",href:"/admin/leads"},{label:"Segmentos",href:"/admin/segments"}]},
+  {title:"Conteúdo e automação",icon:Zap,description:"Consulte a jornada ativa e gerencie registros de prompts no estúdio.",links:[{label:"Prompt Studio",href:"/admin/prompt-studio"},{label:"Jornada do quiz",href:"/admin/quiz-builder"}]},
+  {title:"Suporte",icon:MessageSquare,description:"Acompanhe os feedbacks enviados pelos clientes.",links:[{label:"Feedback",href:"/admin/feedback"}]},
+]
+export default function SettingsPage(){
+  return <AdminPage title="Configurações" description="Central de acesso às ferramentas e configurações operacionais.">
+    <div className="grid gap-4 xl:grid-cols-2">
+      {sections.map(section=><section key={section.title} className={adminPanel+" p-5 sm:p-6"}>
+        <div className="flex items-start gap-3"><div className="rounded-xl bg-indigo-400/10 p-3 text-indigo-300"><section.icon className="h-5 w-5"/></div><div><h2 className="font-semibold text-white">{section.title}</h2><p className="mt-2 text-sm leading-relaxed text-slate-400">{section.description}</p></div></div>
+        <div className="mt-5 flex flex-wrap gap-2">{section.links.map(link=><Link key={link.href} href={link.href} className="inline-flex items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.025] px-3 py-2 text-sm text-slate-200 hover:bg-white/[0.06]">{link.label}<ArrowUpRight className="h-4 w-4"/></Link>)}</div>
+      </section>)}
     </div>
-  )
+  </AdminPage>
 }

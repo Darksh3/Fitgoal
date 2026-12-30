@@ -18,14 +18,19 @@ import {
   Shield,
   Clock,
 } from "lucide-react"
-import { doc, onSnapshot, getDoc } from "firebase/firestore"
+import { doc, getDoc, setDoc } from "firebase/firestore"
 import { onAuthStateChanged } from "firebase/auth"
 import { db, auth } from "@/lib/firebaseClient"
 import Link from "next/link"
 import Image from "next/image"
-import { usePixel } from "@/components/pixel-tracker"
-import { StripeEmbeddedCheckout } from "./stripe-embedded-checkout"
+import { PLAN_CATALOG, ADDON_PRICE_CENTS } from "@/lib/checkout-catalog"
+import dynamic from "next/dynamic"
+import { CheckoutIdentity } from "./checkout-identity"
+import { attemptKey, getCheckoutRequestId, recordCheckoutPayment, discardUnsubmittedAttempt } from "@/lib/checkout-attempt"
 import styles from "../premium-activation.module.css"
+
+const StripeEmbeddedCheckout = dynamic(() => import("./stripe-embedded-checkout").then(m=>m.StripeEmbeddedCheckout),{ssr:false})
+const stripeEnabled=process.env.NEXT_PUBLIC_CHECKOUT_STRIPE_ENABLED==="true"
 
 interface PaymentFormData {
   email: string
@@ -39,24 +44,24 @@ interface AddressData {
   addressNumber: string
 }
 
-type PaymentMethod = "pix" | "boleto" | "apple" | "google" | "card" | "trial"
+type PaymentMethod = "pix" | "boleto" | "card" | "trial"
 
 export default function CheckoutPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const { trackInitiateCheckout } = usePixel()
 
   const [user, setUser] = useState<any>(null)
   const [checkoutAuthResolved, setCheckoutAuthResolved] = useState(false)
+  const [verifiedUid, setVerifiedUid] = useState<string | null>(null)
+  const [identityError, setIdentityError] = useState("")
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null)
   const [processing, setProcessing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
-  const [redirectCountdown, setRedirectCountdown] = useState(90)
   const [selectedPlan, setSelectedPlan] = useState<"mensal" | "trimestral" | "semestral">("semestral")
   const [prefillLoading, setPrefillLoading] = useState(false)
   const [cardRequest, setCardRequest] = useState<{
-    amount: number; planType: string; clientUid: string; customerEmail: string; customerName: string;
+    amount: number; planType: string | null; clientUid: string; customerEmail: string; customerName: string; clientRequestId:string; attempt: string;
     orderBumps: { ebook: boolean; protocolo: boolean }
   } | null>(null)
   const cardPrepared = cardRequest !== null
@@ -66,39 +71,6 @@ export default function CheckoutPage() {
 
   // ========== TRIAL STATE ==========
   // ==================================
-
-  // Rastrear InitiateCheckout apenas uma vez por sessão (quando a página de checkout carrega)
-  useEffect(() => {
-    // Verificar se já foi rastreado nesta sessão
-    const initiateCheckoutTracked = typeof window !== 'undefined'
-      ? sessionStorage.getItem('initiateCheckout_tracked')
-      : null
-
-    if (initiateCheckoutTracked) {
-      console.log("[v0] InitiateCheckout already tracked this session")
-      return
-    }
-
-    const planMap: { [key: string]: { name: string; price: number } } = {
-      mensal: { name: 'Plano Mensal', price: 59.90 },
-      trimestral: { name: 'Plano Trimestral', price: 179.90 },
-      semestral: { name: 'Plano Semestral', price: 239.90 },
-    }
-
-    const requestedPlan = searchParams.get("planKey") || selectedPlan
-    const plan = planMap[requestedPlan] || planMap.semestral
-    trackInitiateCheckout({
-      value: plan.price,
-      currency: 'BRL',
-      content_name: plan.name,
-    })
-
-    // Marcar como rastreado para evitar duplicação se o usuário mudar de plano
-    if (typeof window !== 'undefined') {
-      sessionStorage.setItem('initiateCheckout_tracked', 'true')
-      console.log("[v0] InitiateCheckout tracked (checkout page)")
-    }
-  }, [trackInitiateCheckout])
 
   const [formData, setFormData] = useState<PaymentFormData>({
     email: "",
@@ -112,9 +84,9 @@ export default function CheckoutPage() {
     addressNumber: "",
   })
 
-  const [installments, setInstallments] = useState(1)
-  const [pixData, setPixData] = useState<{ qrCode: string; copyPaste: string; paymentId: string } | null>(null)
-  const [boletoData, setBoletoData] = useState<{ url: string; barCode: string } | null>(null)
+    const [pixData, setPixData] = useState<{ qrCode: string; copyPaste: string; paymentId: string } | null>(null)
+  const [hostedCard,setHostedCard]=useState<{url:string;paymentId:string}|null>(null)
+  const [boletoData, setBoletoData] = useState<{ url: string; barCode: string; paymentId:string } | null>(null)
 
   // Order Bump state
   const [selectedOrderBumps, setSelectedOrderBumps] = useState<{
@@ -130,52 +102,11 @@ export default function CheckoutPage() {
     protocolo: boolean
   } | null>(null)
 
-  // Plan info
-  const getPlanName = (plan: string) => {
-    switch (plan) {
-      case "mensal":
-        return "Plano Mensal"
-      case "trimestral":
-        return "Plano Trimestral"
-      case "semestral":
-        return "Plano Semestral"
-      default:
-        return "Plano Semestral"
-    }
-  }
-
-  const getPlanPrice = (plan: string) => {
-    switch (plan) {
-      case "mensal":
-        return "59.90"
-      case "trimestral":
-        return "179.90"
-      case "semestral":
-        return "239.90"
-      default:
-        return "239.90"
-    }
-  }
-
-  const planName = getPlanName(selectedPlan)
-  const planPrice = getPlanPrice(selectedPlan)
-
-  // Calculate total with order bumps
-  const getTotalPrice = () => {
-    const orderBumpValue = (selectedOrderBumps.ebook ? 14.9 : 0) + (selectedOrderBumps.protocolo ? 14.9 : 0)
-
-    // Se é só complementos, retorna apenas o valor deles
-    if (isComplementosOnly) {
-      console.log("[v0] CHECKOUT - Calculando total APENAS complementos:", orderBumpValue)
-      return orderBumpValue.toFixed(2)
-    }
-
-    // Senão, adiciona o plano
-    const basePlanPrice = parseFloat(planPrice)
-    const total = (basePlanPrice + orderBumpValue).toFixed(2)
-    console.log("[v0] CHECKOUT - Calculando total COM plano:", { basePlanPrice, orderBumpValue, total })
-    return total
-  }
+  const planName = PLAN_CATALOG[selectedPlan].name
+  const planPrice = (PLAN_CATALOG[selectedPlan].amountCents / 100).toFixed(2)
+  const addonPrice = ADDON_PRICE_CENTS / 100
+  const getTotalPrice = () => (((isComplementosOnly ? 0 : PLAN_CATALOG[selectedPlan].amountCents) +
+    ADDON_PRICE_CENTS * (Number(selectedOrderBumps.ebook) + Number(selectedOrderBumps.protocolo))) / 100).toFixed(2)
 
   const totalPrice = getTotalPrice()
 
@@ -213,6 +144,26 @@ export default function CheckoutPage() {
     }
   }, [searchParams, router])
 
+  const prepareVerifiedIdentity = async (uid:string,address:string) => {
+    setIdentityError("")
+    if(!db || !auth?.currentUser || auth.currentUser.uid!==uid || !auth.currentUser.emailVerified) return
+    try {
+      const ref=doc(db,"users",uid)
+      const profile=await getDoc(ref)
+      if(auth.currentUser?.uid!==uid)return
+      if(!profile.exists()) {
+        setIdentityError("Não encontramos seu perfil. Conclua o quiz nesta conta antes de comprar.")
+        return
+      }
+      if(profile.data().email!==address)await setDoc(ref,{email:address},{merge:true})
+      if(auth.currentUser?.uid!==uid)return
+      setFormData(prev=>({...prev,email:address}))
+      setVerifiedUid(uid)
+    } catch {
+      setIdentityError("Não foi possível validar seu perfil. Atualize a página para tentar novamente.")
+    }
+  }
+
   useEffect(() => {
     if (!auth || !db) { setCheckoutAuthResolved(true); setError("Não foi possível conectar sua sessão. Atualize a página."); return }
     let loadedUid: string | null | undefined
@@ -226,6 +177,8 @@ export default function CheckoutPage() {
       setUser(currentUser)
       setCheckoutAuthResolved(true)
       if (accountChanged) {
+        setVerifiedUid(null)
+        setIdentityError("")
         setFormData({ email: currentUser?.email || "", name: "", cpf: "", phone: "" })
         setOrderBumpsStatus(null)
         setCardRequest(null)
@@ -233,6 +186,7 @@ export default function CheckoutPage() {
         if (hadAccount) {
           setPixData(null)
           setBoletoData(null)
+          setHostedCard(null)
           setSuccess(false)
           setPaymentMethod(null)
           setError(null)
@@ -242,6 +196,7 @@ export default function CheckoutPage() {
         }
       }
       if (!currentUser) return
+      if (!currentUser.isAnonymous && currentUser.emailVerified && currentUser.email) void prepareVerifiedIdentity(currentUser.uid,currentUser.email)
 
       // Buscar dados do usuário e pré-preencher formulário
       if (currentUser) {
@@ -277,7 +232,7 @@ export default function CheckoutPage() {
           try {
             const response = await fetch("/api/check-order-bumps-purchased", {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: { "Content-Type": "application/json", Authorization: "Bearer " + await currentUser.getIdToken() },
               body: JSON.stringify({ userId: currentUser.uid }),
             })
 
@@ -288,6 +243,7 @@ export default function CheckoutPage() {
                 ebook: data.ebook === true,
                 protocolo: data.protocolo === true,
               })
+              setSelectedOrderBumps(prev=>({ebook:prev.ebook&&data.ebook!==true,protocolo:prev.protocolo&&data.protocolo!==true}))
               console.log("[v0] CHECKOUT - Order bumps status:", data)
             }
           } catch (error) {
@@ -302,64 +258,28 @@ export default function CheckoutPage() {
 
 
 
-  // Real-time payment listener - PIX only
+  // Only the authenticated server's reconciliation can confirm a payment.
   useEffect(() => {
-    // Listen to PIX payment only
-    const currentPaymentId = pixData?.paymentId
-
-    if (!currentPaymentId) {
-      console.log("[v0] PAYMENT_LISTENER_SETUP - Nenhum paymentId PIX configurado ainda")
-      return
+    const id=pixData?.paymentId
+    const owner=auth?.currentUser?.uid
+    if(!id||!owner)return
+    let disposed=false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const poll=async()=>{
+      try{
+        const account=auth?.currentUser
+        if(!account||account.uid!==owner)return
+        const res=await fetch("/api/check-payment-status?paymentId="+encodeURIComponent(id),{headers:{Authorization:"Bearer "+await account.getIdToken()},cache:"no-store"})
+        const result=await res.json().catch(()=>null)
+        if(disposed||auth?.currentUser?.uid!==owner)return
+        if(res.ok&&["CONFIRMED","RECEIVED"].includes(result?.status)){setSuccess(true);return}
+        if(res.ok&&["DECLINED","FAILED","REFUNDED","CHARGEBACK","CANCELED","OVERDUE","REVIEW_REQUIRED"].includes(result?.status)){setError("A cobrança não foi confirmada. Confira o estado do pedido antes de tentar novamente.");return}
+      }catch{}
+      if(!disposed)timer=setTimeout(poll,6000)
     }
-
-    console.log("[v0] PAYMENT_LISTENER_SETUP - Configurando listener para PIX:", currentPaymentId)
-
-    const paymentRef = doc(db!, "payments", currentPaymentId)
-    let unsubscribeRef: any = null
-
-    const unsubscribe = onSnapshot(paymentRef, (snapshot) => {
-      console.log("[v0] PAYMENT_LISTENER - Snapshot recebido para:", currentPaymentId)
-
-      if (!snapshot.exists()) {
-        console.log("[v0] PAYMENT_LISTENER - Documento de pagamento não existe ainda")
-        return
-      }
-
-      const paymentData = snapshot.data()
-      console.log("[v0] PAYMENT_LISTENER - Status do pagamento:", paymentData?.status, "para:", currentPaymentId)
-
-      // Se pagamento foi confirmado pelo webhook da Asaas
-      if (paymentData?.status === "RECEIVED" || paymentData?.status === "CONFIRMED") {
-        console.log("[v0] PAYMENT_CONFIRMED - Pagamento confirmado! Acionando feedback visual")
-        setSuccess(true)
-        console.log("[v0] PAYMENT_CONFIRMED - Desinstalando listener")
-        if (unsubscribeRef) {
-          unsubscribeRef()
-        }
-      } else {
-        console.log("[v0] PAYMENT_LISTENER - Status não confirmado, aguardando webhook...")
-      }
-    }, (error) => {
-      console.error("[v0] PAYMENT_LISTENER - Erro ao escutar:", error)
-    })
-
-    unsubscribeRef = unsubscribe
-
-    return () => {
-      console.log("[v0] PAYMENT_LISTENER - Limpando listener para:", currentPaymentId)
-      unsubscribe()
-    }
+    void poll()
+    return()=>{disposed=true;if(timer)clearTimeout(timer)}
   }, [pixData?.paymentId])
-
-  // Countdown redirect
-  useEffect(() => {
-    if (success && redirectCountdown > 0) {
-      const timer = setTimeout(() => setRedirectCountdown(redirectCountdown - 1), 1000)
-      return () => clearTimeout(timer)
-    } else if (success && redirectCountdown === 0) {
-      router.push("/dashboard")
-    }
-  }, [success, redirectCountdown, router])
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>, field: keyof PaymentFormData) => {
     setFormData((prev) => ({ ...prev, [field]: e.target.value }))
@@ -374,7 +294,7 @@ export default function CheckoutPage() {
   const validateForm = () => {
     if (!formData.name.trim()) return "name"
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) return "email"
-    if (paymentMethod === "card") return null
+    if (paymentMethod === "card" && stripeEnabled) return null
     if (formData.cpf.replace(/\D/g, "").length !== 11) return "cpf"
     if (![10,11].includes(formData.phone.replace(/\D/g, "").length)) return "phone"
 
@@ -462,7 +382,9 @@ export default function CheckoutPage() {
   }
 
   const handlePayment = async () => {
-    if (!checkoutAuthResolved || processing || !paymentMethod || pixData || boletoData || cardPrepared) return
+    if (!checkoutAuthResolved || processing || !paymentMethod || pixData || boletoData || hostedCard || cardPrepared) return
+    const account=auth?.currentUser
+    if(!account || account.uid!==verifiedUid || account.isAnonymous || !account.emailVerified || !account.email){setError("Confirme sua conta antes de pagar.");return}
     const validationError = validateForm()
     if (validationError) {
       setError(validationError)
@@ -475,22 +397,28 @@ export default function CheckoutPage() {
     try {
       // Validação de campos específicos por método
       const missingFields = []
-      if (!formData.email?.trim()) missingFields.push("Email")
+      if (!account.email?.trim()) missingFields.push("Email")
       if (!formData.name?.trim()) missingFields.push("Nome Completo")
-      if (paymentMethod !== "card" && !formData.cpf?.trim()) missingFields.push("CPF")
-      if (paymentMethod !== "card" && !formData.phone?.trim()) missingFields.push("Telefone")
+      if (!(paymentMethod === "card" && stripeEnabled) && !formData.cpf?.trim()) missingFields.push("CPF")
+      if (!(paymentMethod === "card" && stripeEnabled) && !formData.phone?.trim()) missingFields.push("Telefone")
 
       if (missingFields.length > 0) {
         throw new Error(`Campos obrigatórios faltando: ${missingFields.join(", ")}`)
       }
 
+      const requestedPlan=isComplementosOnly?null:selectedPlan
+      const key=attemptKey(account.uid,paymentMethod==="card"?(stripeEnabled?"stripe-card":"asaas-card"):paymentMethod,requestedPlan,selectedOrderBumps)
+      const clientRequestId=getCheckoutRequestId(key)
+      const token=await account.getIdToken(true)
+      if(auth?.currentUser?.uid!==account.uid)throw new Error("Sessão alterada.")
       // Freeze the reviewed order before mounting the secure Stripe form.
-      if (paymentMethod === "card") {
+      if (paymentMethod === "card" && stripeEnabled) {
         setCardRequest({
           amount: parseFloat(totalPrice),
-          planType: selectedPlan,
-          clientUid: auth?.currentUser?.uid || "",
-          customerEmail: formData.email,
+          planType: requestedPlan,
+          clientUid: account.uid,
+          clientRequestId, attempt:key,
+          customerEmail: account.email,
           customerName: formData.name,
           orderBumps: { ...selectedOrderBumps },
         })
@@ -503,12 +431,15 @@ export default function CheckoutPage() {
       const finalClientUid = auth?.currentUser?.uid
 
       const paymentPayload: Record<string, any> = {
-        email: formData.email,
+        email: account.email,
         name: formData.name,
+        clientRequestId,
         cpf: formData.cpf.replace(/\D/g, ""),
         phone: formData.phone.replace(/\D/g, ""),
         paymentMethod: paymentMethod || undefined,
         clientUid: finalClientUid,
+        planType: requestedPlan,
+        orderBumps: {...selectedOrderBumps},
         totalPrice: totalPrice, // Total including order bumps
       }
 
@@ -529,7 +460,7 @@ export default function CheckoutPage() {
         }
       }
 
-      if (paymentMethod === "boleto" || paymentMethod === "pix") {
+      if (paymentMethod === "boleto" || paymentMethod === "pix" || paymentMethod === "card") {
         if (addressData.postalCode) {
           paymentPayload.postalCode = addressData.postalCode.replace(/\D/g, "")
         }
@@ -540,35 +471,45 @@ export default function CheckoutPage() {
 
       const paymentResponse = await fetch("/api/create-asaas-payment", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization:"Bearer "+token },
         body: JSON.stringify(paymentPayload),
       })
 
       if (!paymentResponse.ok) {
         const errorData = await paymentResponse.json()
-        console.log("[v0] Erro da API:", errorData)
+        if(errorData.retryNewOrder===true)discardUnsubmittedAttempt(key,clientRequestId)
+        if (auth?.currentUser?.uid===account.uid&&typeof errorData.existingOrderId==="string") {router.push("/success?orderId="+encodeURIComponent(errorData.existingOrderId));return}
         throw new Error(errorData.error || "Erro ao criar cobrança")
       }
 
       const paymentResult = await paymentResponse.json()
+      if(auth?.currentUser?.uid!==account.uid) return
+      if(paymentResult.amountCents!==Math.round(Number(totalPrice)*100))throw new Error("O valor do pedido não coincide com o resumo. Não conclua outro pagamento.")
+      if(typeof paymentResult.paymentId!=="string")throw new Error("Pedido em verificação. Tente consultar novamente usando a mesma cobrança.")
+      recordCheckoutPayment(key,paymentResult.paymentId)
 
+      if (["CONFIRMED","RECEIVED"].includes(paymentResult.status)) {router.push("/success?paymentId="+encodeURIComponent(paymentResult.paymentId));return}
+      if (paymentMethod === "card") {
+        if(typeof paymentResult.invoiceUrl!=="string")throw new Error("Não foi possível recuperar o link seguro. Consulte o pedido antes de tentar novamente.")
+        const invoice=new URL(paymentResult.invoiceUrl)
+        if(invoice.protocol!=="https:"||invoice.username||invoice.password||!(invoice.hostname==="asaas.com"||invoice.hostname.endsWith(".asaas.com")))throw new Error("Link de pagamento inválido.")
+        setHostedCard({url:invoice.href,paymentId:paymentResult.paymentId});setProcessing(false);return
+      }
       if (paymentMethod === "pix") {
-        localStorage.setItem("lastPaymentId", paymentResult.paymentId)
-
-        // Nota: O documento de pagamento é criado pelo servidor via Admin SDK
-        // O cliente apenas lê/escuta o status via onSnapshot
 
         // Buscar QR Code
-        const qrCodeResponse = await fetch(`/api/get-pix-qrcode?paymentId=${paymentResult.paymentId}`)
+        const qrCodeResponse = await fetch(`/api/get-pix-qrcode?paymentId=${encodeURIComponent(paymentResult.paymentId)}`,{headers:{Authorization:"Bearer "+token}})
 
         if (qrCodeResponse.ok) {
           const qrCodeResult = await qrCodeResponse.json()
+          if(auth?.currentUser?.uid!==account.uid)return
           setPixData({
             qrCode: qrCodeResult.encodedImage || qrCodeResult.qrCode,
             copyPaste: qrCodeResult.payload,
             paymentId: paymentResult.paymentId,
           })
         } else {
+          if(auth?.currentUser?.uid!==account.uid)return
           setPixData({
             qrCode: paymentResult.pixQrCode,
             copyPaste: paymentResult.pixCopyPaste,
@@ -584,6 +525,7 @@ export default function CheckoutPage() {
         setBoletoData({
           url: paymentResult.boletoUrl,
           barCode: paymentResult.boletoBarCode,
+          paymentId: paymentResult.paymentId,
         })
         setProcessing(false)
         return
@@ -600,35 +542,16 @@ export default function CheckoutPage() {
 
 
 
-  // Success screen - Redirect to success page (PIX only)
   useEffect(() => {
-    if (success) {
-      // Get the payment ID and user ID based on payment method
-      const currentPaymentId = pixData?.paymentId
-      const userId = auth?.currentUser?.uid || ""
-
-      console.log("[v0] SUCCESS REDIRECT - paymentId:", currentPaymentId, "userId:", userId)
-
-      setTimeout(() => {
-        // Pass paymentId and userId to success page so it can call handle-post-checkout
-        if (currentPaymentId && userId) {
-          router.push(`/success?embedded=true&paymentId=${encodeURIComponent(currentPaymentId)}&userId=${encodeURIComponent(userId)}`)
-        } else if (currentPaymentId) {
-          router.push(`/success?embedded=true&paymentId=${encodeURIComponent(currentPaymentId)}`)
-        } else {
-          router.push("/success?embedded=true")
-        }
-      }, 1000) // Small delay to ensure data is saved
-    }
-  }, [success, router, pixData?.paymentId, user?.uid])
-
-
+    if(success && pixData?.paymentId) router.replace("/success?paymentId="+encodeURIComponent(pixData.paymentId)+"&gateway=asaas")
+  },[success,pixData?.paymentId,router])
 
   const money = (amount: number | string) => Number(amount).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
-  const hasPendingPayment = Boolean(pixData || boletoData)
-  const canEdit = checkoutAuthResolved && !processing && !cardPrepared && !hasPendingPayment
+  const hasPendingPayment = Boolean(pixData || boletoData || hostedCard)
+  const identityReady = !!verifiedUid && verifiedUid===user?.uid
+  const canEdit = checkoutAuthResolved && identityReady && !processing && !cardPrepared && !hasPendingPayment
   const planMonths = selectedPlan === "mensal" ? 1 : selectedPlan === "trimestral" ? 3 : 6
-  const addonsValue = (selectedOrderBumps.ebook ? 14.9 : 0) + (selectedOrderBumps.protocolo ? 14.9 : 0)
+  const addonsValue = (selectedOrderBumps.ebook ? addonPrice : 0) + (selectedOrderBumps.protocolo ? addonPrice : 0)
   const copyPix = async () => {
     if (!pixData?.copyPaste) return
     try {
@@ -646,6 +569,19 @@ export default function CheckoutPage() {
     </header>
   )
 
+  if(hostedCard){
+    return <main className={styles.shell}><div className={styles.frame}><CheckoutHeader/>
+      <section className={styles.centerPanel}>
+        <div className={styles.iconTile}><CreditCard size={34} aria-hidden="true"/></div>
+        <h1 className={styles.title}>Pagamento com cartão</h1>
+        <p className={styles.subtitle}>Conclua o pagamento no ambiente seguro do Asaas. Os dados do cartão não passam pelo FitGoal.</p>
+        <div className={styles.inset}><div className={styles.price}><span className={styles.muted}>Total do pedido</span><strong>{money(totalPrice)}</strong></div></div>
+        <a href={hostedCard.url} target="_blank" rel="noopener noreferrer" className={styles.primary}>Pagar no Asaas <Lock size={17} aria-hidden="true"/></a>
+        <p className={styles.finePrint}>Após pagar, volte para esta página. Não gere outra cobrança.</p>
+        <Link href={"/success?paymentId="+encodeURIComponent(hostedCard.paymentId)} className={styles.secondary}>Consultar pagamento</Link>
+      </section></div></main>
+  }
+
   if (boletoData) {
     return (
       <main className={styles.shell}>
@@ -661,7 +597,7 @@ export default function CheckoutPage() {
             </div>
             <a href={boletoData.url} target="_blank" rel="noopener noreferrer" className={styles.primary}>Acessar boleto <FileText size={17} aria-hidden="true" /></a>
             <p className={styles.finePrint}>Após o pagamento, aguarde a compensação. Não é necessário fazer uma nova compra.</p>
-            <Link href="/auth" className={styles.secondary}>Acessar minha conta</Link>
+            <Link href={"/success?paymentId="+encodeURIComponent(boletoData.paymentId)+"&gateway=asaas"} className={styles.secondary}>Consultar status do boleto</Link>
             <p className={styles.finePrint}>Dúvidas? <a href="mailto:suporte@fitgoal.com.br">Fale conosco</a></p>
           </section>
         </div>
@@ -683,7 +619,7 @@ export default function CheckoutPage() {
             <div>
               <p className={styles.muted}>Resumo do pedido</p>
               <h2 className={styles.summaryTitle}>{isComplementosOnly ? "Complementos FitGoal" : planName}</h2>
-              {!isComplementosOnly && <p className={styles.muted}>{planMonths} {planMonths === 1 ? "mês" : "meses"} de acesso ao FitGoal.</p>}
+              {!isComplementosOnly && <p className={styles.muted}>{planMonths} {planMonths === 1 ? "mês" : "meses"} de acesso ao FitGoal. Pagamento único, sem renovação automática.</p>}
             </div>
             {!isComplementosOnly && (
               <ul className={styles.checklist}>
@@ -694,8 +630,8 @@ export default function CheckoutPage() {
             )}
             <div className={styles.inset}>
               {!isComplementosOnly && <div className="flex justify-between gap-2 text-sm"><span className={styles.muted}>{planName}</span><span>{money(planPrice)}</span></div>}
-              {selectedOrderBumps.ebook && <div className="flex justify-between gap-2 text-sm"><span className={styles.muted}>Protocolo Anti-Plateau</span><span>{money(14.9)}</span></div>}
-              {selectedOrderBumps.protocolo && <div className="flex justify-between gap-2 text-sm"><span className={styles.muted}>Protocolo S.O.S</span><span>{money(14.9)}</span></div>}
+              {selectedOrderBumps.ebook && <div className="flex justify-between gap-2 text-sm"><span className={styles.muted}>Protocolo Anti-Plateau</span><span>{money(addonPrice)}</span></div>}
+              {selectedOrderBumps.protocolo && <div className="flex justify-between gap-2 text-sm"><span className={styles.muted}>Protocolo S.O.S</span><span>{money(addonPrice)}</span></div>}
               <hr className={styles.divider} />
               <div className={styles.price} aria-live="polite"><span className={styles.detailsTitle}>Total a pagar</span><strong>{money(totalPrice)}</strong></div>
               {!isComplementosOnly && planMonths > 1 && <p className={styles.finePrint}>Equivalente a {money(Number(planPrice) / planMonths)} por mês, sem complementos.</p>}
@@ -706,7 +642,12 @@ export default function CheckoutPage() {
           </aside>
 
           <section className={styles.panel} aria-label="Pagamento">
-            {!hasPendingPayment && (
+            {!identityReady && !hasPendingPayment && !cardPrepared && (
+              !checkoutAuthResolved ? <p className={styles.muted}>Verificando sua sessão...</p> :
+              <><CheckoutIdentity user={user} initialEmail={formData.email} onVerified={prepareVerifiedIdentity}/>{identityError&&<div className={styles.notice} role="alert">{identityError} <Link href="/quiz" className="underline">Ir para o quiz</Link></div>}
+              {!isComplementosOnly&&<button type="button" onClick={()=>router.push("/trial")} className={styles.secondary}>Experimentar grátis por 7 dias</button>}</>
+            )}
+            {identityReady && !hasPendingPayment && (
               <>
                 <div className={styles.form}>
                   <h2 className={styles.sectionTitle}>Forma de pagamento</h2>
@@ -737,9 +678,9 @@ export default function CheckoutPage() {
                       </div>
                       <div className={styles.field}>
                         <label htmlFor="checkout-email">E-mail</label>
-                        <Input id="checkout-email" type="email" autoComplete="email" placeholder="voce@email.com" value={formData.email} onChange={(e) => handleInputChange(e, "email")} className={styles.input} aria-invalid={getFieldError("email")} />
+                        <Input id="checkout-email" type="email" autoComplete="email" placeholder="voce@email.com" value={formData.email} readOnly className={styles.input} aria-invalid={getFieldError("email")} />
                       </div>
-                      {paymentMethod !== "card" && <div className={styles.inputGrid}>
+                      {!(paymentMethod === "card" && stripeEnabled) && <div className={styles.inputGrid}>
                         <div className={styles.field}>
                           <label htmlFor="checkout-cpf">CPF</label>
                           <Input id="checkout-cpf" inputMode="numeric" placeholder="000.000.000-00" value={formData.cpf} onChange={(e) => {
@@ -785,7 +726,7 @@ export default function CheckoutPage() {
                           <button type="button" key={addon.key} disabled={!canEdit || purchased} className={styles.addon} aria-pressed={selected || purchased}
                             onClick={() => { if (!purchased) setSelectedOrderBumps(prev => ({ ...prev, [addon.key]: !prev[addon.key] })) }}>
                             <img src={addon.image} alt="" width={56} height={75} />
-                            <span className={styles.addonText}><span className={styles.detailsTitle}>{addon.title}</span><span className={styles.muted}>{purchased ? "Já comprado" : addon.description}</span><span className={styles.addonPrice}>{money(14.9)}</span></span>
+                            <span className={styles.addonText}><span className={styles.detailsTitle}>{addon.title}</span><span className={styles.muted}>{purchased ? "Já comprado" : addon.description}</span><span className={styles.addonPrice}>{money(addonPrice)}</span></span>
                             <span className={styles.selection} aria-hidden="true">{(purchased || selected) && <Check size={15} />}</span>
                           </button>
                         )
@@ -801,9 +742,9 @@ export default function CheckoutPage() {
                     ) : (
                       <div className={styles.form}>
                         <div className={styles.price}><span className={styles.muted}>Total a pagar</span><strong>{money(totalPrice)}</strong></div>
-                        <button type="button" onClick={handlePayment} disabled={!paymentMethod || processing || (isComplementosOnly && addonsValue === 0)} className={styles.primary}>
+                        <button type="button" onClick={handlePayment} disabled={!identityReady || !paymentMethod || processing || (isComplementosOnly && addonsValue === 0)} className={styles.primary}>
                           {processing ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <Lock size={18} aria-hidden="true" />}
-                          {processing ? "Preparando pagamento..." : paymentMethod === "pix" ? "Gerar Pix" : paymentMethod === "boleto" ? "Gerar boleto" : "Continuar para o cartão"}
+                          {processing ? "Preparando pagamento..." : paymentMethod === "pix" ? "Gerar Pix" : paymentMethod === "boleto" ? "Gerar boleto" : stripeEnabled ? "Continuar para o cartão" : "Preparar pagamento no Asaas"}
                         </button>
                         {isComplementosOnly && addonsValue === 0 && <p className={styles.finePrint}>Selecione um complemento para continuar.</p>}
                         <p className={styles.finePrint}>O acesso será liberado após a confirmação do pagamento.</p>
@@ -827,7 +768,7 @@ export default function CheckoutPage() {
                     {pixData.copyPaste && <><div className={styles.inset}><code className={styles.code}>{pixData.copyPaste}</code></div><button type="button" onClick={copyPix} className={styles.primary}><Copy size={17} aria-hidden="true" />{copiedPix ? "Código copiado" : "Copiar código Pix"}</button></>}
                     {error && <div role="alert" className={`${styles.notice} ${styles.error}`}>{getErrorMessage()}</div>}
                     <div className={styles.notice}><div className={styles.row}><Clock size={17} aria-hidden="true" /><p>Aguardando a confirmação do pagamento. Evite gerar outra cobrança.</p></div></div>
-                  </>
+                  <Link href={"/success?paymentId="+encodeURIComponent(pixData.paymentId)+"&gateway=asaas"} className={styles.secondary}>Verificar pagamento manualmente</Link></>
                 )}
               </section>
             )}
@@ -845,3 +786,4 @@ export default function CheckoutPage() {
     </main>
   )
 }
+

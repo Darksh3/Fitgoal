@@ -86,7 +86,7 @@ export default function PaymentsPage() {
       {/* Header */}
       <div className="flex flex-wrap gap-4 items-center justify-between">
         <div><h1 className="text-3xl font-semibold tracking-tight text-white mb-2">Pagamentos</h1>
-        <p className="text-slate-400">Registros Stripe e Asaas · últimos 30 dias por atividade</p></div>
+        <p className="text-slate-400">Asaas · últimos 30 dias por atividade (Stripe apenas histórico)</p></div>
         <button onClick={fetchPayments} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2 text-sm text-white hover:bg-white/[0.08] disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Atualizar</button>
       </div>
 

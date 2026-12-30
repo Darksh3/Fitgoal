@@ -6,7 +6,6 @@ import Image from "next/image"
 import { onAuthStateChanged } from "firebase/auth"
 import { auth } from "@/lib/firebaseClient"
 import { Lock, Download, ShoppingCart, ArrowLeft } from "lucide-react"
-import { usePixel } from "@/components/pixel-tracker"
 import styles from "../premium-pages.module.css"
 
 interface OrderBumpStatus {
@@ -25,10 +24,12 @@ interface OrderBump {
 
 export default function ComplementosPage() {
   const router = useRouter()
-  const { trackPurchase } = usePixel()
   const [user, setUser] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [orderBumpsStatus, setOrderBumpsStatus] = useState<OrderBumpStatus | null>(null)
+  const [bumpsError, setBumpsError] = useState("")
+  const [downloadError,setDownloadError]=useState("")
+  const [downloading,setDownloading]=useState<string|null>(null)
   const [loadingBumps, setLoadingBumps] = useState(true)
 
   useEffect(() => {
@@ -49,58 +50,63 @@ export default function ComplementosPage() {
 
   const checkOrderBumps = async (userId: string) => {
     try {
-      console.log("[v0] COMPLEMENTOS - Checando order bumps para userId:", userId)
+      setBumpsError(""); setLoadingBumps(true); setOrderBumpsStatus(null)
+      const account=auth?.currentUser
+      if(!account||account.uid!==userId)throw new Error("Sessão alterada.")
       const response = await fetch("/api/check-order-bumps-purchased", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization:"Bearer "+await account.getIdToken() },
         body: JSON.stringify({ userId }),
       })
 
+      if(!response.ok)throw new Error("Não foi possível verificar suas compras.")
       if (response.ok) {
         const data = await response.json()
         console.log("[v0] COMPLEMENTOS - Order bumps status:", data)
-        setOrderBumpsStatus(data)
+        if(auth?.currentUser?.uid===userId)setOrderBumpsStatus(data)
       }
     } catch (error) {
-      console.error("[v0] COMPLEMENTOS - Erro ao verificar order bumps:", error)
+      setBumpsError("Não foi possível verificar suas compras. Tente novamente antes de adquirir outro complemento.")
     } finally {
       setLoadingBumps(false)
     }
   }
 
   const handleAcquire = (bumpType: "ebook" | "protocolo") => {
-    // Rastrear clique em Upsell/Downsell no Meta Pixel
-    const complementNames: { [key: string]: string } = {
-      ebook: "E-book Anti-Plateau",
-      protocolo: "Protocolo Metabólico",
-    }
-    
-    trackPurchase({
-      value: bumpType === "ebook" ? 47.90 : 97.00,
-      currency: 'BRL',
-      content_name: complementNames[bumpType] || "Complemento FitGoal",
-      content_category: 'upsell',
-    })
-    
     router.push(`/complementos-checkout?item=${bumpType}`)
+  }
+
+  const download = async (bump:OrderBump) => {
+    const account=auth?.currentUser
+    if(!account||!bump.downloadUrl||downloading)return
+    setDownloading(bump.id);setDownloadError("")
+    try{
+      const response=await fetch(bump.downloadUrl,{headers:{Authorization:"Bearer "+await account.getIdToken()},cache:"no-store"})
+      if(!response.ok||auth?.currentUser?.uid!==account.uid)throw new Error()
+      const blob=await response.blob()
+      const url=URL.createObjectURL(blob),link=document.createElement("a")
+      link.href=url;link.download=bump.id==="ebook"?"Ebook-Anti-Plateau.pdf":"PROTOCOLO_SOS_FITGOAL.pdf";link.click()
+      setTimeout(()=>URL.revokeObjectURL(url),1000)
+    }catch{setDownloadError("Não foi possível baixar o conteúdo. Confira sua conta e tente novamente.")}
+    finally{setDownloading(null)}
   }
 
   const orderBumps: OrderBump[] = [
     {
       id: "ebook",
       name: "Protocolo Anti-Plateau",
-      description: "Reverta a estagnação de peso em 7 dias com protocolos comprovados baseados em ciência.",
+      description: "Material de apoio para períodos de estagnação.",
       cover: "/order-bump-protocol-metabolico.jpg",
       purchaseStatus: orderBumpsStatus?.ebook ? "purchased" : "locked",
-      downloadUrl: "/Ebook-anti-plateau.pdf",
+      downloadUrl: "/api/downloads/ebook-anti-plateau.pdf",
     },
     {
       id: "protocolo",
       name: "Protocolo S.O.S FitGoal",
-      description: "Protocolo de emergência para quando você desliza na dieta. Recupere o controle em 48 horas.",
+      description: "Material de apoio à organização da rotina alimentar.",
       cover: "/order-bump-protocolo-sos.jpg",
       purchaseStatus: orderBumpsStatus?.protocolo ? "purchased" : "locked",
-      downloadUrl: "/PROTOCOLO_SOS_FITGOAL.pdf",
+      downloadUrl: "/api/downloads/protocolo-sos-fitgoal.pdf",
     },
   ]
 
@@ -115,6 +121,7 @@ export default function ComplementosPage() {
     )
   }
 
+  if(bumpsError)return <main className={styles.page}><div className={styles.container}><p role="alert">{bumpsError}</p><button className={styles.primaryButton} onClick={()=>user&&checkOrderBumps(user.uid)}>Tentar novamente</button></div></main>
   return (
     <main className={styles.page}>
       <div className={styles.container}>
@@ -128,6 +135,7 @@ export default function ComplementosPage() {
           </div>
         </header>
 
+        {downloadError&&<p role="alert">{downloadError}</p>}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {orderBumps.map((bump) => (
             <article key={bump.id} className={`${styles.card} flex flex-col overflow-hidden`}>
@@ -160,9 +168,9 @@ export default function ComplementosPage() {
                 <h2 className={styles.sectionTitle}>{bump.name}</h2>
                 <p className={`${styles.muted} leading-relaxed text-sm flex-1`}>{bump.description}</p>
                 {bump.purchaseStatus === "purchased" ? (
-                  <a href={bump.downloadUrl} download className={`${styles.primaryButton} w-full`}>
-                    <Download className="h-4 w-4" aria-hidden="true" /> Baixar agora
-                  </a>
+                  <button type="button" disabled={!!downloading} onClick={()=>download(bump)} className={`${styles.primaryButton} w-full`}>
+                    <Download className="h-4 w-4" aria-hidden="true" /> {downloading===bump.id?"Baixando...":"Baixar agora"}
+                  </button>
                 ) : (
                   <button type="button" onClick={() => handleAcquire(bump.id as "ebook" | "protocolo")} className={`${styles.primaryButton} w-full`}>
                     <ShoppingCart className="h-4 w-4" aria-hidden="true" /> Adquirir agora
@@ -179,9 +187,10 @@ export default function ComplementosPage() {
             Nossos complementos foram desenvolvidos para complementar seu plano de transformação corporal.
             Acesse conteúdo exclusivo, dicas avançadas e protocolos especializados para atingir seus objetivos ainda mais rápido.
           </p>
-          <p className={`${styles.muted} text-sm`}>Todas as compras incluem acesso vitalício ao conteúdo.</p>
+          <p className={`${styles.muted} text-sm`}>Complementos adquiridos ficam disponíveis nesta conta.</p>
         </section>
       </div>
     </main>
   )
 }
+

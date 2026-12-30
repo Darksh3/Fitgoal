@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ArrowLeft, Check } from "lucide-react"
 import Image from "next/image"
+import { ADDON_PRICE_CENTS } from "@/lib/checkout-catalog"
 
 interface OrderBumpItem {
   id: "ebook" | "protocolo"
@@ -22,16 +23,16 @@ const ORDER_BUMPS_DATA: Record<string, OrderBumpItem> = {
   ebook: {
     id: "ebook",
     name: "Protocolo Anti-Plateau",
-    description: "Reverta a estagnação de peso em 7 dias com protocolos comprovados baseados em ciência.",
-    price: 14.9,
+    description: "Material de apoio para períodos de estagnação.",
+    price: ADDON_PRICE_CENTS / 100,
     originalPrice: 29.9,
     image: "/order-bump-protocol-metabolico.jpg",
   },
   protocolo: {
     id: "protocolo",
     name: "Protocolo S.O.S FitGoal",
-    description: "Protocolo de emergência para quando você desliza na dieta. Recupere o controle em 48 horas.",
-    price: 14.9,
+    description: "Material de apoio à organização da rotina alimentar.",
+    price: ADDON_PRICE_CENTS / 100,
     originalPrice: 29.9,
     image: "/order-bump-protocolo-sos.jpg",
   },
@@ -41,6 +42,7 @@ function ComplementosCheckoutContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const [user, setUser] = useState<any>(null)
+  const [loadError,setLoadError]=useState("")
   const [loading, setLoading] = useState(true)
   const [purchasedBumps, setPurchasedBumps] = useState<{ebook?: boolean; protocolo?: boolean}>({})
   
@@ -58,25 +60,26 @@ function ComplementosCheckoutContent() {
         try {
           const response = await fetch("/api/check-order-bumps-purchased", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", Authorization:"Bearer "+await currentUser.getIdToken() },
             body: JSON.stringify({ userId: currentUser.uid }),
           })
+          if(!response.ok)throw new Error("Não foi possível verificar suas compras.")
           const data = await response.json()
+          if(auth?.currentUser?.uid!==currentUser.uid)return
           setPurchasedBumps({
             ebook: data.ebook === true,
             protocolo: data.protocolo === true,
           })
-          console.log("[v0] COMPLEMENTOS_CHECKOUT - Bumps já comprados:", data)
+          setSelectedItems(itemParam&&(itemParam==="ebook"||itemParam==="protocolo")&&data[itemParam]!==true?[itemParam]:[])
+          setLoadError("")
         } catch (error) {
-          console.error("[v0] COMPLEMENTOS_CHECKOUT - Erro ao buscar bumps:", error)
+          setLoadError("Não foi possível verificar suas compras. Atualize antes de continuar.")
         }
         
         setLoading(false)
         
         // Se vem com um item pré-selecionado, adicionar à lista
-        if (itemParam && (itemParam === "ebook" || itemParam === "protocolo")) {
-          setSelectedItems([itemParam])
-        }
+
       } else {
         setLoading(false)
         router.push("/auth")
@@ -104,7 +107,7 @@ function ComplementosCheckoutContent() {
   }
 
   const handleCheckout = async () => {
-    if (selectedItems.length === 0 || !user?.uid) return
+    if (selectedItems.length === 0 || !user?.uid || loadError || auth?.currentUser?.uid!==user.uid || selectedItems.some(id=>purchasedBumps[id])) return
 
     setProcessing(true)
 
@@ -144,6 +147,7 @@ function ComplementosCheckoutContent() {
     )
   }
 
+  if(loadError)return <div className="p-8"><p role="alert">{loadError}</p><Button onClick={()=>window.location.reload()}>Tentar novamente</Button></div>
   const total = calculateTotal()
   const savings = calculateSavings()
 
@@ -336,3 +340,4 @@ export default function ComplementosCheckoutPage() {
     </Suspense>
   )
 }
+

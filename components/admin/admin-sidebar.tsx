@@ -30,7 +30,7 @@ const navGroups = [
   {
     label: "Produto",
     items: [
-      { label: "Editor do quiz", href: "/admin/quiz-builder", icon: Layers },
+      { label: "Jornada do quiz", href: "/admin/quiz-builder", icon: Layers },
       { label: "Estúdio de prompts", href: "/admin/prompt-studio", icon: Lightbulb },
       { label: "Feedback", href: "/admin/feedback", icon: MessageSquare },
       { label: "Configurações", href: "/admin/settings", icon: Settings },

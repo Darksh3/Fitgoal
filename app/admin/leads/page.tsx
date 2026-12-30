@@ -1,326 +1,150 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { Search, Download, Plus, MoreVertical } from "lucide-react"
-import { Card } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { useEffect, useState } from "react"
+import { ArrowUpRight, ClipboardCopy, Download, Eye, RefreshCw, Search, Users, UserCheck, Filter, Percent } from "lucide-react"
+import { AdminPage, AdminMetric, AdminNotice, AdminEmpty, AdminDialog, adminPanel, adminInput, adminSecondary, adminDate, safeCsvCell } from "@/components/admin/admin-ui"
 
 interface Lead {
   id: string
   email: string
   name?: string
+  firstName?: string
   phone?: string
   stage?: string
   goal?: string
-  experience?: string
-  trainingDays?: string
+  primaryGoals?: string[]
   utm_source?: string
   utm_campaign?: string
   createdAt?: string
-  tags?: string[]
-  notes?: string
   hasPaid?: boolean
-  imc?: number
-  imcClassification?: string
-  primaryGoals?: string[]
-  bodyType?: string
-  gender?: string
+}
+
+const stageLabels: Record<string,string> = {
+  novo:"Novo", qualified:"Qualificado", contacted:"Contatado", proposta:"Proposta", cliente:"Cliente",
+  perdido:"Perdido", quiz_completed:"Quiz completo", payment_completed:"Pagamento registrado",
+}
+function Stage({ stage }: { stage?: string }) {
+  const tone = stage === "cliente" || stage === "payment_completed" ? "bg-lime-400/10 text-lime-200"
+    : stage === "perdido" ? "bg-red-500/10 text-red-300"
+    : stage === "qualified" ? "bg-indigo-400/10 text-indigo-200"
+    : stage === "contacted" || stage === "proposta" ? "bg-amber-400/10 text-amber-200"
+    : "bg-white/5 text-slate-300"
+  return <span className={"inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium "+tone}>{stageLabels[stage || ""] || stage || "Novo"}</span>
+}
+function downloadFile(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement("a")
+  link.href=url; link.download=filename; link.click()
+  window.setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
 
 export default function LeadsPage() {
-  const [leads, setLeads] = useState<Lead[]>([])
-  const [loading, setLoading] = useState(true)
-  const [searchQuery, setSearchQuery] = useState("")
-  const [selectedStage, setSelectedStage] = useState("all")
-  const [selectedLeads, setSelectedLeads] = useState<Set<string>>(new Set())
+  const [leads,setLeads]=useState<Lead[]>([])
+  const [loading,setLoading]=useState(true)
+  const [error,setError]=useState("")
+  const [notice,setNotice]=useState("")
+  const [actionError,setActionError]=useState("")
+  const [exporting,setExporting]=useState(false)
+  const [searchQuery,setSearchQuery]=useState("")
+  const [selectedStage,setSelectedStage]=useState("all")
+  const [selectedLeads,setSelectedLeads]=useState<Set<string>>(new Set())
+  const [detail,setDetail]=useState<Lead|null>(null)
 
-  useEffect(() => {
-    fetchLeads()
-  }, [])
-
-  const fetchLeads = async () => {
-    try {
-      setLoading(true)
-      const response = await fetch("/api/admin/leads")
-      const data = await response.json()
-      setLeads(data.leads || [])
-    } catch (error) {
-      console.error("[v0] Error fetching leads:", error)
-    } finally {
-      setLoading(false)
-    }
+  const fetchLeads=async()=>{
+    setLoading(true);setError("");setNotice("");setActionError("");setSelectedLeads(new Set())
+    try{
+      const response=await fetch("/api/admin/leads?limit=100",{cache:"no-store"})
+      const data=await response.json()
+      if(!response.ok || !Array.isArray(data.leads)) throw new Error(data.error||"Não foi possível consultar os leads.")
+      setLeads(data.leads)
+    }catch(err){setLeads([]);setError(err instanceof Error?err.message:"Não foi possível consultar os leads.")}
+    finally{setLoading(false)}
   }
-
-  const filteredLeads = leads.filter((lead) => {
-    const matchesSearch =
-      !searchQuery ||
-      lead.email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      lead.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      lead.phone?.includes(searchQuery)
-
-    const matchesStage = selectedStage === "all" || lead.stage === selectedStage
-
-    return matchesSearch && matchesStage
-  })
-
-  const stageLabels: Record<string, string> = {
-    novo: "Novo",
-    qualified: "Qualificado",
-    contacted: "Contatado",
-    proposta: "Proposta",
-    cliente: "Cliente",
-    perdido: "Perdido",
-    quiz_completed: "Quiz Completo",
-    payment_completed: "Pagou",
-  }
-
-  const stageBadgeColor = (stage?: string) => {
-    const colors: Record<string, string> = {
-      novo: "bg-blue-500/10 text-blue-400",
-      qualified: "bg-purple-500/10 text-purple-400",
-      contacted: "bg-yellow-500/10 text-yellow-400",
-      proposta: "bg-orange-500/10 text-orange-400",
-      cliente: "bg-green-500/10 text-green-400",
-      perdido: "bg-red-500/10 text-red-400",
-      quiz_completed: "bg-yellow-500/10 text-yellow-400",
-      payment_completed: "bg-green-500/10 text-green-400",
-    }
-    return colors[stage || "novo"] || colors.novo
-  }
-
-  const handleSelectAll = () => {
-    if (selectedLeads.size === filteredLeads.length) {
-      setSelectedLeads(new Set())
-    } else {
-      setSelectedLeads(new Set(filteredLeads.map((l) => l.id)))
-    }
-  }
-
-  const handleSelectLead = (id: string) => {
-    const newSelected = new Set(selectedLeads)
-    if (newSelected.has(id)) {
-      newSelected.delete(id)
-    } else {
-      newSelected.add(id)
-    }
-    setSelectedLeads(newSelected)
-  }
-
-  const handleExportEmails = async (format: "json" | "csv" = "csv") => {
-    try {
-      const response = await fetch(`/api/admin/export-emails?type=leads&format=${format}`)
-      
-      if (response.ok) {
-        const blob = await response.blob()
-        const url = window.URL.createObjectURL(blob)
-        const a = document.createElement("a")
-        a.href = url
-        a.download = `emails_leads_${new Date().toISOString().split("T")[0]}.${format === "csv" ? "csv" : "json"}`
-        a.click()
-        window.URL.revokeObjectURL(url)
-      }
-    } catch (error) {
-      console.error("[v0] Error exporting emails:", error)
-    }
-  }
-
-  const handleCopyEmails = async () => {
-    try {
-      const response = await fetch("/api/admin/export-emails?type=leads&format=json")
-      const data = await response.json()
-      const emailText = data.emails.join("; ")
-      
-      await navigator.clipboard.writeText(emailText)
-      alert(`${data.total} emails copiados para a área de transferência!`)
-    } catch (error) {
-      console.error("[v0] Error copying emails:", error)
-    }
-  }
-
-  const stats = [
-    {
-      label: "Total de Leads",
-      value: leads.length,
-      color: "from-blue-600 to-blue-400",
-    },
-    {
-      label: "Convertidos",
-      value: leads.filter((l) => l.hasPaid).length,
-      color: "from-green-600 to-green-400",
-    },
-    {
-      label: "Em Progresso",
-      value: leads.filter((l) => !l.hasPaid && l.stage === "qualified").length,
-      color: "from-yellow-600 to-yellow-400",
-    },
-    {
-      label: "Taxa de Conversão",
-      value: `${leads.length > 0 ? Math.round((leads.filter((l) => l.hasPaid).length / leads.length) * 100) : 0}%`,
-      color: "from-purple-600 to-purple-400",
-    },
-  ]
-
-  return (
-    <div className="p-6 space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-white mb-2">Leads</h1>
-          <p className="text-slate-400">Gerenciar e analisar leads da campanha</p>
-        </div>
-        <Button className="bg-lime-500 hover:bg-lime-600 text-slate-900 font-semibold">
-          <Plus className="w-4 h-4 mr-2" />
-          Novo Lead
-        </Button>
-      </div>
-
-      {/* Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {stats.map((stat, idx) => (
-          <Card key={idx} className="bg-slate-900 border-slate-800 p-6">
-            <p className="text-slate-400 text-sm mb-2">{stat.label}</p>
-            <p className="text-3xl font-bold text-white">{stat.value}</p>
-          </Card>
-        ))}
-      </div>
-
-      {/* Filters */}
-      <Card className="bg-slate-900 border-slate-800 p-4">
-        <div className="flex flex-col md:flex-row gap-4">
-          {/* Search */}
-          <div className="flex-1 relative">
-            <Search className="absolute left-3 top-3 w-4 h-4 text-slate-500" />
-            <Input
-              placeholder="Buscar por email, nome ou telefone..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-10 bg-slate-800 border-slate-700 text-white"
-            />
-          </div>
-
-          {/* Stage Filter */}
-          <select
-            value={selectedStage}
-            onChange={(e) => setSelectedStage(e.target.value)}
-            className="px-4 py-2 bg-slate-800 border border-slate-700 text-white rounded-lg text-sm"
-          >
-            <option value="all">Todos os Estágios</option>
-            {Object.entries(stageLabels).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-
-          {/* Export Button */}
-          <Button
-            onClick={() => handleExportEmails("csv")}
-            variant="outline"
-            className="border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800"
-            title="Download emails como CSV"
-          >
-            <Download className="w-4 h-4 mr-2" />
-            Emails CSV
-          </Button>
-
-          {/* Copy Emails Button */}
-          <Button
-            onClick={handleCopyEmails}
-            variant="outline"
-            className="border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800"
-            title="Copiar emails para área de transferência"
-          >
-            <Download className="w-4 h-4 mr-2" />
-            Copiar Emails
-          </Button>
-        </div>
-      </Card>
-
-      {/* Table */}
-      <Card className="bg-slate-900 border-slate-800 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            {/* Header */}
-            <thead className="border-b border-slate-800 bg-slate-800/50">
-              <tr>
-                <th className="px-6 py-3 text-left">
-                  <input
-                    type="checkbox"
-                    checked={selectedLeads.size === filteredLeads.length && filteredLeads.length > 0}
-                    onChange={handleSelectAll}
-                    className="rounded border-slate-600"
-                  />
-                </th>
-                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-300">Email</th>
-                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-300">Nome</th>
-                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-300">Estágio</th>
-                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-300">Objetivo</th>
-                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-300">Campanha</th>
-                <th className="px-6 py-3 text-left text-sm font-semibold text-slate-300">Data</th>
-                <th className="px-6 py-3 text-center text-sm font-semibold text-slate-300">Ações</th>
-              </tr>
-            </thead>
-
-            {/* Body */}
-            <tbody className="divide-y divide-slate-800">
-              {loading ? (
-                <tr>
-                  <td colSpan={8} className="px-6 py-8 text-center text-slate-400">
-                    Carregando leads...
-                  </td>
-                </tr>
-              ) : filteredLeads.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-6 py-8 text-center text-slate-400">
-                    Nenhum lead encontrado
-                  </td>
-                </tr>
-              ) : (
-                filteredLeads.map((lead) => (
-                  <tr key={lead.id} className="hover:bg-slate-800/50 transition-colors">
-                    <td className="px-6 py-4">
-                      <input
-                        type="checkbox"
-                        checked={selectedLeads.has(lead.id)}
-                        onChange={() => handleSelectLead(lead.id)}
-                        className="rounded border-slate-600"
-                      />
-                    </td>
-                    <td className="px-6 py-4 text-sm text-white font-medium">{lead.email}</td>
-                    <td className="px-6 py-4 text-sm text-slate-300">{lead.name || "-"}</td>
-                    <td className="px-6 py-4">
-                      <span className={`text-xs font-semibold px-2 py-1 rounded-full ${stageBadgeColor(lead.stage)}`}>
-                        {stageLabels[lead.stage as keyof typeof stageLabels] || "Novo"}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-sm text-slate-300">{lead.goal || lead.primaryGoals?.[0] || "-"}</td>
-                    <td className="px-6 py-4 text-sm text-slate-300">{lead.utm_campaign || "-"}</td>
-                    <td className="px-6 py-4 text-sm text-slate-400">
-                      {lead.createdAt ? new Date(lead.createdAt).toLocaleDateString("pt-BR") : "-"}
-                    </td>
-                    <td className="px-6 py-4 text-center">
-                      <button className="p-2 hover:bg-slate-700 rounded-lg text-slate-400 hover:text-white transition-colors">
-                        <MoreVertical className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Footer */}
-        <div className="px-6 py-4 border-t border-slate-800 bg-slate-800/50 flex items-center justify-between">
-          <p className="text-sm text-slate-400">
-            {selectedLeads.size > 0 ? `${selectedLeads.size} selecionados` : `${filteredLeads.length} leads`}
-          </p>
-          <p className="text-sm text-slate-500">
-            Total: {leads.length} leads
-          </p>
-        </div>
-      </Card>
-    </div>
+  useEffect(()=>{void fetchLeads()},[])
+  const search=searchQuery.toLowerCase().trim()
+  const filteredLeads=leads.filter(lead=>
+    (!search || [lead.email,lead.name,lead.firstName,lead.phone].some(v=>v?.toLowerCase().includes(search))) &&
+    (selectedStage==="all" || (lead.stage||"novo")===selectedStage)
   )
+  const selectedRows=filteredLeads.filter(lead=>selectedLeads.has(lead.id))
+  const selectedAll=filteredLeads.length>0&&filteredLeads.every(lead=>selectedLeads.has(lead.id))
+  const toggleAll=()=>setSelectedLeads(old=>{
+    const next=new Set(old)
+    filteredLeads.forEach(lead=>selectedAll?next.delete(lead.id):next.add(lead.id))
+    return next
+  })
+  const toggleLead=(id:string)=>setSelectedLeads(old=>{const next=new Set(old); next.has(id)?next.delete(id):next.add(id);return next})
+  const resetFilters=()=>{setSearchQuery("");setSelectedStage("all");setSelectedLeads(new Set())}
+
+  const exportEmails=async(copy:boolean)=>{
+    setExporting(true);setNotice("");setActionError("")
+    try{
+      if(selectedRows.length){
+        const emails=[...new Set(selectedRows.map(lead=>lead.email).filter(Boolean))]
+        if(copy){await navigator.clipboard.writeText(emails.join("; "));setNotice(emails.length+" email(s) selecionado(s) copiado(s).")}
+        else{downloadFile(new Blob([["Email",...emails].map(safeCsvCell).join("\r\n")],{type:"text/csv;charset=utf-8"}),"emails_leads_selecionados.csv");setNotice("CSV dos leads selecionados exportado.")}
+      }else{
+        const response=await fetch("/api/admin/export-emails?type=leads&format="+(copy?"json":"csv"),{cache:"no-store"})
+        if(!response.ok)throw new Error("Não foi possível exportar os emails.")
+        if(copy){
+          const data=await response.json()
+          if(!Array.isArray(data.emails))throw new Error("Resposta inválida ao consultar emails.")
+          await navigator.clipboard.writeText(data.emails.join("; "))
+          setNotice(data.emails.length+" email(s) da base copiado(s).")
+        }else{downloadFile(await response.blob(),"emails_leads_"+new Date().toISOString().split("T")[0]+".csv");setNotice("CSV de emails da base exportado.")}
+      }
+    }catch(err){setNotice("");setActionError(err instanceof Error?err.message:"Falha ao exportar emails.")}
+    finally{setExporting(false)}
+  }
+  const paid=leads.filter(lead=>lead.hasPaid===true).length
+  const visibleValue=(v:number|string)=>loading||error?"—":v
+  return <AdminPage title="Leads" description="Acompanhe os contatos recentes e os estágios de aquisição." actions={<button type="button" onClick={fetchLeads} disabled={loading} className={adminSecondary+" flex items-center gap-2"}><RefreshCw className={"h-4 w-4 "+(loading?"animate-spin":"")}/>Atualizar</button>}>
+    <p className="text-xs text-slate-400">Indicadores dos até 100 registros mais recentes · pagamentos conforme registros internos, sem conciliação.</p>
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+      <AdminMetric label="Leads na amostra" value={visibleValue(leads.length)} icon={Users}/>
+      <AdminMetric label="Marcados como pagos" value={visibleValue(paid)} icon={UserCheck}/>
+      <AdminMetric label="Qualificados sem pagamento" value={visibleValue(leads.filter(l=>!l.hasPaid&&l.stage==="qualified").length)} icon={Filter}/>
+      <AdminMetric label="Conversão registrada" value={visibleValue(leads.length?Math.round(paid/leads.length*100)+"%":"—")} icon={Percent}/>
+    </div>
+    {error&&<AdminNotice onRetry={fetchLeads}>{error}</AdminNotice>}
+    {actionError&&<AdminNotice>{actionError}</AdminNotice>}
+    {notice&&<AdminNotice tone="success">{notice}</AdminNotice>}
+    <div className={adminPanel+" p-4"}>
+      <div className="flex flex-col gap-3 xl:flex-row">
+        <label className="relative min-w-0 flex-1"><span className="sr-only">Pesquisar leads</span><Search className="absolute left-3 top-3 h-4 w-4 text-slate-500"/><input className={adminInput+" pl-10"} placeholder="Nome, email ou telefone" value={searchQuery} onChange={e=>{setSearchQuery(e.target.value);setSelectedLeads(new Set())}}/></label>
+        <label className="min-w-0 xl:max-w-56"><span className="sr-only">Estágio</span><select value={selectedStage} onChange={e=>{setSelectedStage(e.target.value);setSelectedLeads(new Set())}} className={adminInput}><option value="all">Todos os estágios</option>{Object.entries(stageLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+        <div className="flex flex-wrap gap-2">
+          <button disabled={loading||exporting} onClick={()=>exportEmails(false)} className={adminSecondary+" inline-flex items-center gap-2"}><Download className="h-4 w-4"/>CSV {selectedRows.length?"selecionados":"da base"}</button>
+          <button disabled={loading||exporting} onClick={()=>exportEmails(true)} className={adminSecondary+" inline-flex items-center gap-2"}><ClipboardCopy className="h-4 w-4"/>Copiar emails</button>
+        </div>
+      </div>
+      {selectedRows.length>0&&<p role="status" className="mt-3 text-xs text-indigo-200">{selectedRows.length} selecionado(s) para exportação</p>}
+    </div>
+    <div className={adminPanel+" overflow-hidden"}>
+      <div className="overflow-x-auto" tabIndex={0} aria-label="Tabela de leads, rolagem horizontal">
+        <table className="w-full min-w-[750px] text-sm">
+          <thead className="border-b border-white/[0.07] bg-white/[0.025] text-xs text-slate-400">
+            <tr>{["","Contato","Estágio","Objetivo","Campanha","Data",""].map((label,i)=><th scope="col" key={i} className="px-4 py-3 text-left font-medium">{i===0?<input type="checkbox" aria-label="Selecionar todos os leads visíveis" checked={selectedAll} disabled={!filteredLeads.length} onChange={toggleAll}/>:i===6?<span className="sr-only">Ver detalhes</span>:label}</th>)}</tr>
+          </thead>
+          <tbody className="divide-y divide-white/[0.055]">
+            {loading?<tr><td colSpan={7} className="p-10 text-center text-slate-400" role="status">Consultando leads...</td></tr>
+            :filteredLeads.length===0?<tr><td colSpan={7}><AdminEmpty title={error?"Dados indisponíveis":"Nenhum lead encontrado"} description={error?"Tente atualizar a consulta.":search||selectedStage!=="all"?"Ajuste os filtros para ampliar a pesquisa.":"Os novos contatos aparecerão aqui após o cadastro."} action={!error&&(search||selectedStage!=="all")?<button onClick={resetFilters} className={adminSecondary}>Limpar filtros</button>:undefined}/></td></tr>
+            :filteredLeads.map(lead=><tr key={lead.id} className="hover:bg-white/[0.025]">
+              <td className="px-4 py-4"><input type="checkbox" aria-label={"Selecionar "+(lead.name||lead.email)} checked={selectedLeads.has(lead.id)} onChange={()=>toggleLead(lead.id)}/></td>
+              <td className="px-4 py-4"><p className="font-medium text-white">{lead.name||lead.firstName||"Sem nome"}</p><p className="text-xs text-slate-400 break-all">{lead.email||"—"}</p></td>
+              <td className="px-4 py-4"><Stage stage={lead.stage}/></td><td className="px-4 py-4 text-slate-300">{lead.goal||lead.primaryGoals?.[0]||"—"}</td>
+              <td className="px-4 py-4 text-slate-300">{lead.utm_campaign||"—"}</td><td className="px-4 py-4 text-slate-400">{adminDate(lead.createdAt)}</td>
+              <td className="px-4 py-4"><button onClick={()=>setDetail(lead)} aria-label={"Ver detalhes de "+(lead.name||lead.email)} className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white"><Eye className="h-4 w-4"/></button></td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex flex-wrap justify-between gap-2 border-t border-white/[0.07] px-4 py-3 text-xs text-slate-400"><span>{loading?"Consultando...":filteredLeads.length+" lead(s) exibido(s)"}</span><span>Amostra: {loading?"—":leads.length} de até 100</span></div>
+    </div>
+    {detail&&<AdminDialog title="Detalhes do lead" onClose={()=>setDetail(null)}>
+      <div className="mb-4 flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="text-lg font-semibold break-words">{detail.name||detail.firstName||"Sem nome"}</h3><p className="text-sm break-all text-slate-400">{detail.email||"—"}</p></div><Stage stage={detail.stage}/></div>
+      <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3">{[["Telefone",detail.phone||"—"],["Objetivo",detail.goal||detail.primaryGoals?.join(", ")||"—"],["Origem",detail.utm_source||"—"],["Campanha",detail.utm_campaign||"—"],["Cadastro",adminDate(detail.createdAt,true)],["Pagamento registrado",detail.hasPaid===true?"Sim":detail.hasPaid===false?"Não":"Não informado"]].map(([label,value])=><div className="rounded-xl border border-white/5 bg-white/[0.02] p-3" key={label}><dt className="text-xs text-slate-400">{label}</dt><dd className="mt-1 text-sm break-words text-white">{value}</dd></div>)}</dl>
+      {detail.email&&<a href={"mailto:"+detail.email} className={adminSecondary+" inline-flex items-center gap-2 mt-5"}>Abrir email<ArrowUpRight className="h-4 w-4"/></a>}
+    </AdminDialog>}
+  </AdminPage>
 }

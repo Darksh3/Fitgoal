@@ -1,144 +1,70 @@
 "use client"
 
-import { useParams, useRouter } from "next/navigation"
+import Link from "next/link"
+import { useParams } from "next/navigation"
 import { useState, useEffect } from "react"
-import { Button } from "@/components/ui/button"
-import { Card } from "@/components/ui/card"
+import { ArrowLeft, CalendarDays, ClipboardList, Dumbbell, UserRound, Wallet } from "lucide-react"
 import { AdminPlanManager } from "@/components/admin/plan-manager"
 import { AdminDietManager } from "@/components/admin/diet-manager"
 import { AdminWorkoutManager } from "@/components/admin/workout-manager"
-import { ProtectedAdminRoute } from "@/components/admin/protected-admin-route"
+import { AdminPage, AdminLoading, AdminNotice, adminDate, adminPanel, adminSecondary } from "@/components/admin/admin-ui"
 
 interface UserInfo {
-      id: string
-      email?: string
-      name?: string
-      plan?: string
-      subscriptionStatus?: string
-      createdAt?: string
-      accessStatus?: string
+  id: string
+  email?: string
+  name?: string
+  plan?: string
+  subscriptionStatus?: string
+  createdAt?: string
+  expirationDate?: string
+  accessStatus?: string
+  blocked?: boolean
 }
+const accessLabels: Record<string,string>={ paid:"Assinante",trial:"Trial ativo",expired:"Expirado",blocked:"Bloqueado",inactive:"Sem acesso",unknown:"Revisar" }
+const tabs=[{ key:"info", label:"Informações", icon:UserRound },{ key:"plano",label:"Plano de acesso",icon:Wallet },{ key:"dieta",label:"Dieta",icon:ClipboardList },{key:"treino",label:"Treino",icon:Dumbbell}] as const
 
 export default function UserDetailPage() {
-      const params = useParams()
-      const router = useRouter()
-      const userId = params.id as string
-
-  const [activeTab, setActiveTab] = useState("info")
-      const [userInfo, setUserInfo] = useState<UserInfo | null>(null)
-      const [userError, setUserError] = useState("")
-      const [loadingUser, setLoadingUser] = useState(true)
-
-  useEffect(() => {
-          if (userId) {
-                    fetchUserInfo()
-          }
-  }, [userId])
-
-  const fetchUserInfo = async () => {
-          try {
-                    setLoadingUser(true)
-                    const response = await fetch("/api/admin/users?userId=" + userId)
-                    const data = await response.json()
-                    if (!response.ok) throw new Error(data.error || "Erro ao carregar usuário")
-                    const user = (data.users || [])[0]
-                    if (!user) throw new Error("Usuário não encontrado")
-                    setUserInfo(user); setUserError("")
-          } catch (error) {
-                    console.error("[v0] Error fetching user info:", error)
-                    setUserInfo(null); setUserError(error instanceof Error ? error.message : "Falha ao carregar usuário")
-          } finally {
-                    setLoadingUser(false)
-          }
-  }
-
-  const isActive = ["paid", "trial"].includes(userInfo?.accessStatus || "")
-  if (userError) return <div className="p-6 text-red-300" role="alert">{userError}</div>
-
-  return (
-          <ProtectedAdminRoute>
-                <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
-                        <div className="bg-slate-800 border-b border-slate-700 sticky top-0 z-50">
-                                  <div className="max-w-7xl mx-auto px-4 py-4">
-                                              <div className="flex items-center gap-3">
-                                                            <Button onClick={() => router.back()} className="bg-slate-700 hover:bg-slate-600">
-                                                                            Voltar
-                                                            </Button>
-                                                            <div>
-                                                                            <h1 className="text-xl font-bold text-white">Detalhes do Usuário</h1>
-                                                                {userInfo?.email && <p className="text-sm text-slate-400">{userInfo.email}</p>}
-                                                            </div>
-                                              </div>
-                                  </div>
-                        </div>
-                
-                        <div className="max-w-7xl mx-auto px-4 py-6">
-                                  <div className="flex gap-4 mb-6 border-b border-slate-700">
-                                      {["info", "plano", "dieta", "treino"].map((tab) => (
-                            <button
-                                                key={tab}
-                                                onClick={() => setActiveTab(tab)}
-                                                className={activeTab === tab
-                                                                      ? "px-4 py-2 font-medium text-green-500 border-b-2 border-green-500"
-                                                                      : "px-4 py-2 font-medium text-slate-400 hover:text-slate-300"
-                                                }
-                                              >
-                                {tab === "info" && "Informações"}
-                                {tab === "plano" && "Plano"}
-                                {tab === "dieta" && "Dieta"}
-                                {tab === "treino" && "Treino"}
-                            </button>
-                          ))}
-                                  </div>
-                        
-                                  <div className="space-y-6">
-                                      {activeTab === "info" && (
-                            <Card className="bg-slate-800 border-slate-700 p-6">
-                                {loadingUser ? (
-                                                  <p className="text-slate-400">Carregando informações...</p>
-                                                ) : (
-                                                  <div className="space-y-4">
-                                                                      <h2 className="text-white text-lg font-semibold mb-4">Informações do Usuário</h2>
-                                                                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                                                                            <div className="bg-slate-900 rounded-lg p-4">
-                                                                                                                    <p className="text-slate-400 text-xs uppercase mb-1">ID</p>
-                                                                                                                    <p className="text-slate-300 font-mono text-sm break-all">{userInfo?.id}</p>
-                                                                                                </div>
-                                                                                            <div className="bg-slate-900 rounded-lg p-4">
-                                                                                                                    <p className="text-slate-400 text-xs uppercase mb-1">Email</p>
-                                                                                                                    <p className="text-white font-medium">{userInfo?.email || "-"}</p>
-                                                                                                </div>
-                                                                                            <div className="bg-slate-900 rounded-lg p-4">
-                                                                                                                    <p className="text-slate-400 text-xs uppercase mb-1">Nome</p>
-                                                                                                                    <p className="text-white">{userInfo?.name || "-"}</p>
-                                                                                                </div>
-                                                                                            <div className="bg-slate-900 rounded-lg p-4">
-                                                                                                                    <p className="text-slate-400 text-xs uppercase mb-1">Plano</p>
-                                                                                                                    <p className="text-white">{userInfo?.plan || "-"}</p>
-                                                                                                </div>
-                                                                                            <div className="bg-slate-900 rounded-lg p-4">
-                                                                                                                    <p className="text-slate-400 text-xs uppercase mb-1">Status</p>
-                                                                                                                    <span className={isActive ? "text-xs font-semibold px-2 py-1 rounded-full bg-green-500/10 text-green-400" : "text-xs font-semibold px-2 py-1 rounded-full bg-slate-700/50 text-slate-400"}>
-                                                                                                                        {isActive ? "Ativo" : "Inativo"}
-                                                                                                                        </span>
-                                                                                                </div>
-                                                                                            <div className="bg-slate-900 rounded-lg p-4">
-                                                                                                                    <p className="text-slate-400 text-xs uppercase mb-1">Membro desde</p>
-                                                                                                                    <p className="text-white">
-                                                                                                                        {userInfo?.createdAt ? new Date(userInfo.createdAt).toLocaleDateString("pt-BR") : "-"}
-                                                                                                                        </p>
-                                                                                                </div>
-                                                                      </div>
-                                                  </div>
-                                            )}
-                            </Card>
-                                              )}
-                                      {activeTab === "plano" && <AdminPlanManager userId={userId} />}
-                                      {activeTab === "dieta" && <AdminDietManager userId={userId} />}
-                                      {activeTab === "treino" && <AdminWorkoutManager userId={userId} />}
-                                  </div>
-                        </div>
-                </div>
-          </ProtectedAdminRoute>
-        )
-      }
+  const params=useParams()
+  const id=typeof params.id==="string"?params.id:""
+  const [activeTab,setActiveTab]=useState<(typeof tabs)[number]["key"]>("info")
+  const [user,setUser]=useState<UserInfo|null>(null)
+  const [error,setError]=useState("")
+  const [loading,setLoading]=useState(true)
+  const [reload,setReload]=useState(0)
+  useEffect(()=>{
+    let cancelled=false
+    setLoading(true);setError("");setUser(null)
+    async function fetchUser(){
+      try{
+        if(!id)throw new Error("Identificador inválido.")
+        const response=await fetch("/api/admin/users?userId="+encodeURIComponent(id),{cache:"no-store"})
+        const payload=await response.json()
+        if(!response.ok)throw new Error(payload.error||"Não foi possível consultar o usuário.")
+        const record=payload.users?.find((item:UserInfo)=>item.id===id)
+        if(!record)throw new Error("Usuário não encontrado.")
+        if(!cancelled)setUser(record)
+      }catch(e){if(!cancelled)setError(e instanceof Error?e.message:"Falha ao carregar usuário.")}
+      finally{if(!cancelled)setLoading(false)}
+    }
+    void fetchUser()
+    return ()=>{cancelled=true}
+  },[id,reload])
+  const status=user?.accessStatus||"unknown"
+  const active=["paid","trial"].includes(status)
+  return <AdminPage title="Perfil do usuário" description="Histórico de acesso, treino e dieta." actions={<Link className={adminSecondary+" inline-flex items-center gap-2"} href="/admin/users"><ArrowLeft className="h-4 w-4"/>Usuários</Link>}>
+    {loading?<AdminLoading label="Consultando perfil..." />:error?<AdminNotice onRetry={()=>setReload(n=>n+1)}>{error}</AdminNotice>:user&&<>
+      <div className={adminPanel+" p-5 sm:p-7 flex flex-wrap items-center justify-between gap-5"}>
+        <div className="flex items-center gap-4 min-w-0"><span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500/30 to-indigo-300/10 text-xl text-indigo-200 font-semibold">{user.name?.trim().slice(0,1).toLocaleUpperCase("pt-BR")||<UserRound className="h-6 w-6"/>}</span><div className="min-w-0"><h2 className="font-semibold text-xl sm:text-2xl break-words text-white">{user.name||"Sem nome"}</h2><p className="text-sm text-slate-400 break-all mt-1">{user.email||"Email não informado"}</p></div></div>
+        <div className="flex flex-wrap gap-2 items-center"><span className={"text-xs rounded-full px-3 py-1.5 "+(active?"bg-lime-400/10 text-lime-200":status==="blocked"?"bg-red-400/10 text-red-200":"bg-white/[0.06] text-slate-300")}>{accessLabels[status]||"Revisar"}</span>{user.plan&&<span className="rounded-full px-3 py-1.5 bg-indigo-400/10 text-indigo-200 text-xs">{String(user.plan)}</span>}</div>
+      </div>
+      <div role="group" aria-label="Seções do perfil" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">{tabs.map(({key,label,icon:Icon})=><button key={key} type="button" aria-pressed={activeTab===key} onClick={()=>setActiveTab(key)} className={"rounded-xl text-sm flex items-center justify-center gap-2 px-4 py-3 border font-medium transition-colors "+(activeTab===key?"bg-indigo-400/15 border-indigo-300/25 text-white":"border-white/[0.08] text-slate-400 hover:text-white hover:bg-white/[0.04]")}><Icon className="h-4 w-4 shrink-0"/>{label}</button>)}</div>
+      {activeTab==="info"&&<div className={adminPanel+" space-y-4 p-5 sm:p-6"}>
+        <div className="flex justify-between gap-2 flex-wrap"><h3 className="font-semibold text-white flex items-center gap-2"><CalendarDays className="h-4 w-4 text-indigo-300"/>Cadastro e assinatura</h3><button onClick={()=>setReload(n=>n+1)} className="text-sm text-indigo-300 hover:text-indigo-200">Atualizar</button></div>
+        <dl className="grid gap-3 sm:grid-cols-2">{[["Identificador",user.id],["Nome",user.name||"—"],["Email",user.email||"—"],["Status",accessLabels[status]||"Revisar"],["Criado em",adminDate(user.createdAt)],["Vencimento",adminDate(user.expirationDate)]].map(([label,value])=><div key={label} className="rounded-xl bg-white/[0.035] p-4 min-w-0"><dt className="text-xs text-slate-400">{label}</dt><dd className="mt-1 text-sm break-all font-medium text-white">{value}</dd></div>)}</dl>
+      </div>}
+      {activeTab==="plano"&&<AdminPlanManager key={id} userId={id}/>}
+      {activeTab==="dieta"&&<AdminDietManager key={id} userId={id}/>}
+      {activeTab==="treino"&&<AdminWorkoutManager key={id} userId={id}/>}
+    </>}
+  </AdminPage>
+}

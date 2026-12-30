@@ -13,7 +13,8 @@ service cloud.firestore {
               "plan", "hasPaid", "hasTrialActivated", "trialActivatedAt",
               "trialActivatedBy", "linkedUserId", "stripeCustomerId",
               "subscriptionId", "customerId", "planType", "planDuration",
-              "subscription", "orderBumps", "paymentStatus"];
+              "subscription", "orderBumps", "paymentStatus", "planExpiresAt", "planDaysRemaining",
+              "planName", "isPremium", "paidAt", "blocked", "isBlocked", "lastPaymentId", "lastOrderId"];
     }
 
     function owner(uid) {
@@ -24,6 +25,11 @@ service cloud.firestore {
       // The existing quiz can set hasPaid: false for a brand-new lead.
       return !request.resource.data.keys().hasAny(entitlementFields().removeAll(["hasPaid"])) &&
         request.resource.data.get("hasPaid", false) == false;
+    }
+
+    function safeLeadStatus() {
+      return !(request.resource.data.get("status", "") in ["customer", "payment_completed", "paid"]) &&
+        request.resource.data.get("stage", "") != "cliente";
     }
 
     function entitlementsUnchanged() {
@@ -77,8 +83,9 @@ service cloud.firestore {
 
     match /leads/{leadId} {
       allow read: if owner(leadId);
-      allow create: if owner(leadId) && safeInitialFields();
-      allow update: if owner(leadId) && entitlementsUnchanged();
+      allow create: if owner(leadId) && safeInitialFields() && safeLeadStatus();
+      allow update: if owner(leadId) && entitlementsUnchanged() &&
+        (safeLeadStatus() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(["status","stage"]));
       allow read, write, delete: if isAdmin();
       allow list: if request.auth != null && request.auth.uid == leadId;
       allow list: if isAdmin();
@@ -94,6 +101,12 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    match /checkoutOrders/{doc=**} { allow read, write: if false; }
+    match /paymentReceipts/{doc=**} { allow read, write: if false; }
+    match /checkoutWebhookEvents/{doc=**} { allow read, write: if false; }
+    match /checkoutAddonReservations/{doc=**} { allow read, write: if false; }
+    match /postPurchaseJobs/{doc=**} { allow read, write: if false; }
+
     // Coleção global de usuários (para admin listar)
     match /usersCollection/{document=**} {
       allow read: if isAdmin();
@@ -106,4 +119,5 @@ service cloud.firestore {
     }
   }
 }
+
 

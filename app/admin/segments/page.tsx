@@ -1,133 +1,49 @@
 "use client"
-
-import { useEffect, useState } from "react"
-import { Card } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Plus, Trash2, ChevronDown } from "lucide-react"
+import { useEffect,useRef,useState } from "react"
+import { Plus,RefreshCw,SlidersHorizontal,Users,UserRound,Activity,Target,ArrowUpRight } from "lucide-react"
+import { AdminPage,AdminLoading,AdminNotice,AdminEmpty,adminPanel,adminPrimary,adminSecondary } from "@/components/admin/admin-ui"
 import { SegmentsAnalytics } from "@/components/admin/segments-analytics"
-import { FilterBuilder } from "@/components/admin/filter-builder"
+import { FilterBuilder,type SegmentFilterValues } from "@/components/admin/filter-builder"
 
-export default function SegmentsPage() {
-  const [analytics, setAnalytics] = useState<any>(null)
-  const [loading, setLoading] = useState(true)
-  const [showFilterBuilder, setShowFilterBuilder] = useState(false)
-  const [predefinedSegments] = useState([
-    {
-      id: "women-25-35",
-      name: "Mulheres 25-35",
-      description: "Mulheres entre 25 e 35 anos",
-      filters: { gender: ["Feminino"], ageMin: 25, ageMax: 35 },
-      icon: "👩",
-    },
-    {
-      id: "overweight-men",
-      name: "Homens Acima do Peso",
-      description: "Homens com sobrepeso ou obesos",
-      filters: { gender: ["Masculino"], imcMin: 25 },
-      icon: "👨",
-    },
-    {
-      id: "beginners",
-      name: "Iniciantes no Treino",
-      description: "Pessoas sem experiência de treino",
-      filters: { trainingExperience: ["Nenhuma"] },
-      icon: "🏋️",
-    },
-    {
-      id: "weight-loss",
-      name: "Objetivo: Perder Peso",
-      description: "Leads com objetivo de perder peso",
-      filters: { objectives: ["Perder peso"] },
-      icon: "📉",
-    },
-  ])
-
-  useEffect(() => {
-    const fetchAnalytics = async () => {
-      try {
-        setLoading(true)
-        const response = await fetch("/api/admin/analytics")
-        const data = await response.json()
-        setAnalytics(data.stats)
-        console.log("[v0] SEGMENTS - Analytics loaded:", data)
-      } catch (error) {
-        console.error("[v0] SEGMENTS - Error loading analytics:", error)
-      } finally {
-        setLoading(false)
-      }
-    }
-
-    fetchAnalytics()
-  }, [])
-
-  return (
-    <div className="p-6 space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-white mb-2">Segmentos</h1>
-          <p className="text-slate-400">Analisar e segmentar seus leads por dados demográficos</p>
-        </div>
-        <Button
-          onClick={() => setShowFilterBuilder(!showFilterBuilder)}
-          className="bg-lime-500 hover:bg-lime-600 text-slate-900 font-semibold"
-        >
-          <Plus className="w-4 h-4 mr-2" />
-          Novo Segmento
-        </Button>
+const presets: {name:string;description:string;filters:Partial<SegmentFilterValues>;icon:typeof Users}[]=[
+  {name:"Mulheres · 25–35",description:"Gênero feminino e faixa de idade",filters:{gender:["Feminino"],ageMin:"25",ageMax:"35"},icon:Users},
+  {name:"Homens · IMC ≥ 25",description:"Gênero masculino e IMC registrado",filters:{gender:["Masculino"],imcMin:"25"},icon:UserRound},
+  {name:"Iniciantes",description:"Experiência iniciante declarada",filters:{trainingExperience:["Iniciante","Nenhuma"]},icon:Activity},
+  {name:"Objetivo: perder peso",description:"Objetivo declarado no quiz",filters:{objectives:["Perder peso"]},icon:Target},
+]
+export default function SegmentsPage(){
+  const [analytics,setAnalytics]=useState<any>(null)
+  const [loading,setLoading]=useState(true)
+  const [error,setError]=useState("")
+  const [builder,setBuilder]=useState<{key:number;filters:Partial<SegmentFilterValues>}>()
+  const builderRef=useRef<HTMLDivElement>(null)
+  const fetchAnalytics=async()=>{
+    setLoading(true);setError("")
+    try{
+      const response=await fetch("/api/admin/analytics",{cache:"no-store"})
+      const data=await response.json()
+      if(!response.ok||!data.stats)throw new Error(data.error||"Não foi possível consultar os segmentos.")
+      setAnalytics(data.stats)
+    }catch(err){setAnalytics(null);setError(err instanceof Error?err.message:"Não foi possível consultar os segmentos.")}
+    finally{setLoading(false)}
+  }
+  useEffect(()=>{void fetchAnalytics()},[])
+  useEffect(()=>{if(builder)builderRef.current?.scrollIntoView({block:"start",behavior:"instant"})},[builder])
+  const openBuilder=(filters:Partial<SegmentFilterValues>={})=>setBuilder(old=>({key:(old?.key??0)+1,filters}))
+  return <AdminPage title="Segmentos" description="Entenda a composição da audiência e consulte recortes dos dados registrados." actions={<>
+    <button disabled={loading} onClick={fetchAnalytics} className={adminSecondary+" inline-flex gap-2 items-center"}><RefreshCw className={"h-4 w-4 "+(loading?"animate-spin":"")}/>Atualizar</button>
+    <button onClick={()=>openBuilder()} className={adminPrimary+" inline-flex items-center gap-2"}><Plus className="h-4 w-4"/>Novo filtro</button>
+  </>}>
+    {error&&<AdminNotice onRetry={fetchAnalytics}>{error}</AdminNotice>}
+    {loading?<AdminLoading label="Consultando dados demográficos..."/>:analytics&&analytics.totalLeads>0?<SegmentsAnalytics analytics={analytics}/>:!error?<div className={adminPanel}><AdminEmpty title="Sem leads registrados" description="As distribuições da audiência serão exibidas assim que houver dados." icon={Users}/></div>:null}
+    <section className="space-y-4"><div><h2 className="text-xl font-semibold tracking-tight text-white">Modelos de filtro</h2><p className="text-sm text-slate-400 mt-1">Carregue um modelo no construtor ou ajuste os critérios antes de consultar.</p></div>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        {presets.map(p=><button key={p.name} onClick={()=>openBuilder(p.filters)} className={adminPanel+" flex flex-col items-start text-left min-w-0 p-4 transition-colors hover:border-indigo-300/40"}>
+          <div className="flex w-full justify-between gap-3"><span className="rounded-xl bg-indigo-400/10 p-2.5 text-indigo-200"><p.icon className="h-5 w-5"/></span><ArrowUpRight className="h-4 w-4 text-slate-400"/></div>
+          <h3 className="mt-4 font-semibold text-white">{p.name}</h3><p className="mt-1 text-xs leading-relaxed text-slate-400">{p.description}</p>
+        </button>)}
       </div>
-
-      {/* Analytics Dashboard */}
-      {!loading && analytics && <SegmentsAnalytics analytics={analytics} />}
-
-      {/* Filter Builder */}
-      {showFilterBuilder && <FilterBuilder onClose={() => setShowFilterBuilder(false)} />}
-
-      {/* Pre-defined Segments */}
-      <div>
-        <h2 className="text-lg font-semibold text-white mb-4">Segmentos Pré-definidos</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {predefinedSegments.map((segment) => (
-            <Card
-              key={segment.id}
-              className="bg-slate-900 border-slate-800 p-6 hover:border-slate-700 transition cursor-pointer"
-            >
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-2">
-                    <span className="text-2xl">{segment.icon}</span>
-                    <h3 className="text-lg font-semibold text-white">{segment.name}</h3>
-                  </div>
-                  <p className="text-sm text-slate-400 mb-3">{segment.description}</p>
-                  <div className="flex gap-2 flex-wrap">
-                    {Object.entries(segment.filters).map(([key, value]: [string, any]) => (
-                      <span key={key} className="text-xs bg-slate-800 text-slate-300 px-2 py-1 rounded">
-                        {key}: {Array.isArray(value) ? value.join(", ") : value}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800"
-                >
-                  Ver
-                </Button>
-              </div>
-            </Card>
-          ))}
-        </div>
-      </div>
-
-      {/* Info Card */}
-      <Card className="bg-slate-900 border-slate-800 p-6">
-        <h2 className="text-lg font-bold text-white mb-2">Sobre Segmentos</h2>
-        <p className="text-slate-400 text-sm">
-          Use os dados analíticos acima para entender sua audiência. Crie novos segmentos usando o construtor de filtros para
-          analisar subgrupos específicos baseado em dados demográficos, experiência de treino, objetivos e muito mais.
-        </p>
-      </Card>
-    </div>
-  )
+    </section>
+    {builder&&<div ref={builderRef} className="scroll-mt-24"><FilterBuilder key={builder.key} initialFilters={builder.filters} onClose={()=>setBuilder(undefined)}/></div>}
+  </AdminPage>
 }

@@ -3,10 +3,12 @@
 import { z } from "zod"
 import { PromptTemplateSchema, PromptFixtureSchema } from "@/lib/schemas/prompt"
 import * as promptDb from "@/lib/firebase/prompt"
+import { isAdminRequest } from "@/lib/adminServerVerify"
 import { Timestamp } from "firebase-admin/firestore"
 
 // Get all prompts for the Prompt Studio
 export async function getPromptsList(category?: string, status?: string) {
+  if (!(await isAdminRequest())) return { success: false, error: "Não autorizado" }
   try {
     const templates = await promptDb.listPromptTemplates(category, status)
     return {
@@ -24,6 +26,7 @@ export async function getPromptsList(category?: string, status?: string) {
 
 // Get single prompt for editing
 export async function getPromptForEditing(id: string) {
+  if (!(await isAdminRequest())) return { success: false, error: "Não autorizado" }
   try {
     const template = await promptDb.getPromptTemplate(id)
     if (!template) {
@@ -48,12 +51,15 @@ export async function getPromptForEditing(id: string) {
 }
 
 // Save prompt draft
-export async function savePromptDraft(id: string | null, data: Partial<z.infer<typeof PromptTemplateSchema>>, userId: string) {
+export async function savePromptDraft(id: string | null, data: Partial<z.infer<typeof PromptTemplateSchema>>, _userId: string) {
+  if (!(await isAdminRequest())) return { success: false, error: "Não autorizado" }
   try {
     if (!data.key || !data.template_text) {
       return { success: false, error: "Key and template text are required" }
     }
 
+    const editable = PromptTemplateSchema.pick({key:true, name:true, category:true, description:true, template_text:true, variables_schema_json:true, tags:true}).partial().parse(data)
+    if (data.template_text.length > 50000 || data.key.length > 160) return { success:false, error:"Limite do prompt excedido." }
     let promptId = id
     if (!promptId) {
       // Create new draft
@@ -61,13 +67,13 @@ export async function savePromptDraft(id: string | null, data: Partial<z.infer<t
         key: data.key,
         name: data.name || data.key,
         category: data.category || "support",
-        description: data.description,
+        description: editable.description || "",
         template_text: data.template_text,
-        variables_schema_json: data.variables_schema_json,
+        variables_schema_json: editable.variables_schema_json || {},
         status: "draft",
         version: 1,
         created_at: Timestamp.now(),
-        created_by: userId,
+        created_by: "admin",
         published_at: null,
         published_by: null,
       })
@@ -75,7 +81,7 @@ export async function savePromptDraft(id: string | null, data: Partial<z.infer<t
 
       // Create audit log
       await promptDb.createAuditLog({
-        actor_id: userId,
+        actor_id: "admin",
         action: "create",
         entity_type: "prompt",
         entity_id: promptId,
@@ -84,15 +90,15 @@ export async function savePromptDraft(id: string | null, data: Partial<z.infer<t
     } else {
       // Update existing draft
       await promptDb.updatePromptTemplate(promptId, {
-        ...data,
+        ...editable,
       })
 
       await promptDb.createAuditLog({
-        actor_id: userId,
+        actor_id: "admin",
         action: "update",
         entity_type: "prompt",
         entity_id: promptId,
-        changes: data,
+        changes: editable,
         created_at: Timestamp.now(),
       })
     }
@@ -106,12 +112,13 @@ export async function savePromptDraft(id: string | null, data: Partial<z.infer<t
 }
 
 // Publish prompt
-export async function publishPrompt(id: string, userId: string) {
+export async function publishPrompt(id: string, _userId: string) {
+  if (!(await isAdminRequest())) return { success: false, error: "Não autorizado" }
   try {
-    await promptDb.publishPromptTemplate(id, userId)
+    await promptDb.publishPromptTemplate(id, "admin")
 
     await promptDb.createAuditLog({
-      actor_id: userId,
+      actor_id: "admin",
       action: "publish",
       entity_type: "prompt",
       entity_id: id,
@@ -127,13 +134,14 @@ export async function publishPrompt(id: string, userId: string) {
 }
 
 // Create fixture
-export async function createFixture(promptKey: string, data: Omit<z.infer<typeof PromptFixtureSchema>, "id">, userId: string) {
+export async function createFixture(promptKey: string, data: Omit<z.infer<typeof PromptFixtureSchema>, "id">, _userId: string) {
+  if (!(await isAdminRequest())) return { success: false, error: "Não autorizado" }
   try {
     const fixture = await promptDb.createPromptFixture({
-      ...data,
+      ...PromptFixtureSchema.pick({name:true, description:true, payload_json:true, expected_output:true}).parse(data),
       prompt_key: promptKey,
       created_at: Timestamp.now(),
-      created_by: userId,
+      created_by: "admin",
     })
 
     return { success: true, data: fixture }
@@ -145,6 +153,7 @@ export async function createFixture(promptKey: string, data: Omit<z.infer<typeof
 
 // Get audit history
 export async function getPromptHistory(promptId: string) {
+  if (!(await isAdminRequest())) return { success: false, error: "Não autorizado" }
   try {
     const logs = await promptDb.getAuditLogsByEntity("prompt", promptId)
     return { success: true, data: logs }
@@ -156,13 +165,14 @@ export async function getPromptHistory(promptId: string) {
 
 // Get usage metrics
 export async function getPromptUsageMetrics(promptKey: string, days: number = 7) {
+  if (!(await isAdminRequest())) return { success: false, error: "Não autorizado" }
   try {
-    const logs = await promptDb.getPromptUsageLogs(promptKey, days)
+    const logs = await promptDb.getPromptUsageLogs(promptKey, Math.min(90, Math.max(1, Number(days) || 7)))
     
     const metrics = {
       total_calls: logs.length,
-      success_rate: (logs.filter(l => l.status === "success").length / logs.length * 100).toFixed(2),
-      avg_latency_ms: (logs.reduce((sum, l) => sum + l.latency_ms, 0) / logs.length).toFixed(2),
+      success_rate: (logs.filter(l => l.status === "success").length / (logs.length || 1) * 100).toFixed(2),
+      avg_latency_ms: (logs.reduce((sum, l) => sum + l.latency_ms, 0) / (logs.length || 1)).toFixed(2),
       total_tokens: logs.reduce((sum, l) => sum + l.tokens_input + l.tokens_output, 0),
       estimated_cost: logs.reduce((sum, l) => sum + l.cost_estimated, 0).toFixed(4),
       errors: logs.filter(l => l.status === "error").length,
@@ -288,11 +298,12 @@ A resposta deve ser útil, empática e breve.`,
  * Initialize default prompts (run once on admin init)
  */
 export async function initializeDefaultPrompts() {
+  if (!(await isAdminRequest())) return { success: false, error: "Não autorizado" }
   try {
     const results = []
     for (const prompt of DEFAULT_PROMPTS) {
       try {
-        const existing = await promptDb.getPromptByKey(prompt.key)
+        const existing = await promptDb.getPromptByKey(prompt.key) || await promptDb.getPromptByKey(prompt.key, "draft")
         if (!existing) {
           const created = await promptDb.createPromptTemplate({
             key: prompt.key,
@@ -300,12 +311,12 @@ export async function initializeDefaultPrompts() {
             name: prompt.name,
             description: prompt.description,
             template_text: prompt.template,
-            status: "published",
+            status: "draft",
             version: 1,
             created_at: Timestamp.now(),
             created_by: "system",
-            published_at: Timestamp.now(),
-            published_by: "system",
+            published_at: null,
+            published_by: null,
           })
           results.push({ key: prompt.key, status: "created", id: created.id })
           console.log("[v0] Created default prompt:", prompt.key)
@@ -324,4 +335,5 @@ export async function initializeDefaultPrompts() {
     return { success: false, error: "Failed to initialize prompts" }
   }
 }
+
 

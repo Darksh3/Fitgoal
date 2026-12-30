@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { loadStripe } from "@stripe/stripe-js"
 import {
     Elements,
@@ -14,7 +14,8 @@ import { Button } from "@/components/ui/button"
 import { Loader2, Lock, CheckCircle2, AlertCircle } from "lucide-react"
 
 // Carrega o Stripe uma única vez fora do componente
-const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!)
+const stripeKey=process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
+const stripePromise = process.env.NEXT_PUBLIC_CHECKOUT_STRIPE_ENABLED==="true" && stripeKey?.startsWith("pk_") ? loadStripe(stripeKey) : Promise.resolve(null)
 
 const ELEMENT_OPTIONS = {
     style: {
@@ -55,42 +56,30 @@ function StripeCardFormInner({
     const stripe = useStripe()
     const elements = useElements()
     const [errorMsg, setErrorMsg] = useState<string | null>(null)
+    const submitting=useRef(false)
 
   async function handleSubmit(e: React.FormEvent) {
-        e.preventDefault()
-        if (!stripe || !elements) return
-
-      setIsLoading(true)
-        setErrorMsg(null)
-
-      const cardNumber = elements.getElement(CardNumberElement)
-        if (!cardNumber) {
-                setIsLoading(false)
-                return
-        }
-
-      const { error, paymentIntent } = await stripe.confirmCardPayment(clientSecret, {
-              payment_method: {
-                        card: cardNumber,
-              },
-      })
-
-      setIsLoading(false)
-
-      if (error) {
-              const msg =
-                        error.code === "card_declined"
-                  ? "Cartão recusado. Verifique os dados ou tente outro cartão."
-                          : error.code === "insufficient_funds"
-                  ? "Saldo insuficiente no cartão."
-                          : error.code === "incorrect_cvc"
-                  ? "Código de segurança (CVV) incorreto."
-                          : error.message || "Erro ao processar o cartão."
-              setErrorMsg(msg)
-              onError(msg)
-      } else if (paymentIntent && paymentIntent.status === "succeeded") {
-              onSuccess(paymentIntent.id)
+    e.preventDefault()
+    if (!stripe || !elements || submitting.current) return
+    const cardNumber=elements.getElement(CardNumberElement)
+    if(!cardNumber)return
+    submitting.current=true
+    setIsLoading(true);setErrorMsg(null)
+    try{
+      const {error,paymentIntent}=await stripe.confirmCardPayment(clientSecret,{payment_method:{card:cardNumber}})
+      if(error){
+        const message=error.code==="card_declined"?"Cartão recusado. Confira os dados.":error.code==="insufficient_funds"?"Saldo insuficiente.":error.code==="incorrect_cvc"?"Código de segurança incorreto.":"Não foi possível confirmar o cartão. Consulte o pedido antes de tentar novamente."
+        setErrorMsg(message);onError(message)
+      } else if(paymentIntent&&["succeeded","processing","requires_capture"].includes(paymentIntent.status)){
+        // The server verifies the provider independently on the status page.
+        onSuccess(paymentIntent.id)
+      } else {
+        onSuccess(paymentIntentId)
       }
+    }catch{
+      // Ambiguous network result: never blindly create another payment.
+      onSuccess(paymentIntentId)
+    }finally{setIsLoading(false);submitting.current=false}
   }
 
   return (
@@ -207,4 +196,5 @@ export function StripeCardForm({
               </Elements>
         )
 }
+
 

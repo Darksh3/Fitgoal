@@ -5,6 +5,7 @@ import { AdminSidebar } from "@/components/admin/admin-sidebar"
 import { AdminTopbar } from "@/components/admin/admin-topbar"
 import { ProtectedAdminRoute } from "@/components/admin/protected-admin-route"
 import { usePathname } from "next/navigation"
+import "./admin-theme.css"
 
 export default function AdminLayout({
   children,
@@ -30,6 +31,7 @@ export default function AdminLayout({
   return (
     <ProtectedAdminRoute>
       <div
+        data-admin-shell
         className="flex min-h-screen bg-[#0c0e16] text-slate-100"
         style={{ backgroundImage: "radial-gradient(ellipse at 90% 0%, rgba(74, 68, 174, 0.10), transparent 34rem)" }}
       >

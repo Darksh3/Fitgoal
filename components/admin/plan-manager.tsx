@@ -1,94 +1,55 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Card } from "@/components/ui/card"
+import { useEffect, useState } from "react"
+import { CalendarDays, Plus, Wallet } from "lucide-react"
+import { AdminDialog,AdminLoading,AdminMetric,AdminNotice,adminDate,adminInput,adminPanel,adminPrimary,adminSecondary } from "@/components/admin/admin-ui"
 
-interface PlanManagerProps {
-    userId: string
-}
-
-export function AdminPlanManager({ userId }: PlanManagerProps) {
-    const [plan, setPlan] = useState<any>(null)
-    const [error, setError] = useState("")
-    const [saving, setSaving] = useState(false)
-    const [daysToAdd, setDaysToAdd] = useState("")
-    const [loading, setLoading] = useState(true)
-
-  // Corrigido: useEffect ausente causava loading infinito e nunca carregava dados
-  useEffect(() => {
-        if (userId) {
-                fetchPlan()
-        }
-  }, [userId])
-
-  const fetchPlan = async () => {
-        try {
-                const res = await fetch(`/api/admin/user-plan?userId=${userId}`)
-                const data = await res.json()
-                if (!res.ok) throw new Error(data.error || "Falha ao carregar plano")
-                setError("")
-                setPlan(data)
-        } catch (error) {
-                setError(error instanceof Error ? error.message : "Falha ao carregar plano")
-        } finally {
-                setLoading(false)
-        }
+const statusLabels:Record<string,string>={paid:"Pago ativo",trial:"Trial ativo",expired:"Expirado",blocked:"Bloqueado",inactive:"Sem acesso",unknown:"Revisar"}
+interface Plan { subscription?:string; expirationDate?:string; accessStatus?:string; blocked?:boolean }
+export function AdminPlanManager({userId}:{userId:string}){
+  const [plan,setPlan]=useState<Plan|null>(null)
+  const [error,setError]=useState("")
+  const [notice,setNotice]=useState("")
+  const [loading,setLoading]=useState(true)
+  const [saving,setSaving]=useState(false)
+  const [confirm,setConfirm]=useState(false)
+  const [days,setDays]=useState("")
+  const safeDays=Number(days)
+  const validDays=days.trim()!==""&&Number.isInteger(safeDays)&&safeDays>=1&&safeDays<=365
+  const eligible=Boolean(plan?.expirationDate)&&!plan?.blocked&&["paid","trial","expired"].includes(plan?.accessStatus||"")
+  async function load(){
+    setLoading(true);setError("")
+    try{
+      const res=await fetch("/api/admin/user-plan?userId="+encodeURIComponent(userId),{cache:"no-store"})
+      const payload=await res.json()
+      if(!res.ok)throw new Error(payload.error||"Não foi possível consultar plano.")
+      setPlan(payload)
+    }catch(e){setPlan(null);setError(e instanceof Error?e.message:"Não foi possível consultar plano.")}
+    finally{setLoading(false)}
   }
-
-  const addDays = async () => {
-        setSaving(true); setError("")
-        try {
-                const res = await fetch("/api/admin/user-plan", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ userId, action: "add-days", daysToAdd: parseInt(daysToAdd) })
-                })
-                if (!res.ok) { const data=await res.json(); throw new Error(data.error || "Falha ao estender plano") }
-                if (res.ok) {
-                          fetchPlan()
-                          setDaysToAdd("")
-                }
-        } catch (error) {
-                setError(error instanceof Error ? error.message : "Falha ao estender plano")
-        } finally { setSaving(false) }
+  useEffect(()=>{void load()},[userId])
+  async function extend(){
+    if(!eligible||!validDays||saving)return
+    setSaving(true);setError("");setNotice("")
+    try{
+      const res=await fetch("/api/admin/user-plan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({userId,action:"add-days",daysToAdd:safeDays})})
+      const payload=await res.json()
+      if(!res.ok||!payload.success)throw new Error(payload.error||"Não foi possível confirmar extensão.")
+      setNotice("Extensão confirmada. Novo vencimento: "+adminDate(payload.newExpirationDate));setDays("");await load()
+    }catch(e){setError(e instanceof Error?e.message:"Falha na extensão. Consulte o acesso antes de repetir.")}
+    finally{setSaving(false);setConfirm(false)}
   }
-
-  if (loading) return <div className="text-slate-300">Carregando plano...</div>
-    
-      return (
-        <Card className="bg-slate-700 border-slate-600 p-6">
-              <h3 className="text-white text-lg font-semibold mb-4">Gerenciar Plano</h3>
-              <div className="space-y-4">
-                      {error && <p role="alert" className="text-red-300">{error}</p>}
-                      <div>
-                                <p className="text-slate-300">Tipo: {plan?.subscription || "Sem plano"}</p>
-                                <p className="text-slate-300">Expira em: {plan?.expirationDate ? new Date(plan.expirationDate).toLocaleDateString("pt-BR") : "Sem data"}</p>
-                                <p className={plan?.blocked ? "text-red-400" : "text-green-400"}>
-                                            Status: {({paid:"Pago ativo",trial:"Teste ativo",expired:"Expirado",blocked:"Bloqueado",inactive:"Inativo",unknown:"Revisar"} as Record<string,string>)[plan?.accessStatus || "unknown"]}
-                                </p>
-                      </div>
-                      <div className="border-t border-slate-600 pt-4">
-                                <label className="block text-sm text-slate-300 mb-2">Adicionar dias extras</label>
-                                <div className="flex gap-2">
-                                            <Input
-                                                            type="number"
-                                                            value={daysToAdd}
-                                                            onChange={(e) => setDaysToAdd(e.target.value)}
-                                                            placeholder="Número de dias"
-                                                            className="bg-slate-800 border-slate-600 text-white"
-                                                          />
-                                            <Button
-                                                            onClick={addDays}
-                                                            className="bg-green-600 hover:bg-green-700"
-                                                            disabled={saving || !daysToAdd || !plan?.expirationDate}
-                                                          >
-                                                          Adicionar
-                                            </Button>
-                                </div>
-                      </div>
-              </div>
-        </Card>
-      )
+  return <div className="space-y-4">
+    {loading&&<AdminLoading label="Consultando assinatura..."/>}
+    {error&&<AdminNotice onRetry={()=>void load()}>{error}</AdminNotice>}
+    {notice&&<AdminNotice tone="success">{notice}</AdminNotice>}
+    {!loading&&plan&&<>
+      <div className="grid gap-3 sm:grid-cols-3"><AdminMetric label="Tipo de plano" value={plan.subscription||"Sem plano"} icon={Wallet}/><AdminMetric label="Vencimento" value={adminDate(plan.expirationDate)} icon={CalendarDays}/><AdminMetric label="Acesso" value={statusLabels[plan.accessStatus||"unknown"]||"Revisar"}/></div>
+      <div className={adminPanel+" space-y-4 p-5 sm:p-6"}>
+        <div><h3 className="font-semibold text-white">Estender acesso</h3><p className="mt-1 text-sm text-slate-400">Adicione de 1 a 365 dias sem registrar um pagamento ou alterar o plano.</p></div>
+        {!eligible?<AdminNotice tone="warning">Não há um plano elegível para extensão. Consulte o cadastro ou acesse a página de trial.</AdminNotice>:<form className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-end" onSubmit={e=>{e.preventDefault();if(validDays)setConfirm(true)}}><label className="text-sm text-slate-300 block"><span className="block mb-2">Dias adicionais</span><input type="number" min={1} max={365} step={1} value={days} onChange={e=>setDays(e.target.value)} className={adminInput} required/></label><button type="submit" disabled={!validDays||saving} className={adminPrimary+" flex justify-center items-center gap-2"}><Plus className="h-4 w-4"/>Adicionar dias</button></form>}
+      </div>
+    </>}
+    {confirm&&<AdminDialog title="Confirmar extensão?" onClose={()=>{if(!saving)setConfirm(false)}}><p className="text-sm text-slate-300">Serão adicionados {safeDays} dias ao vencimento (ou à data atual, se expirado). Nenhuma cobrança será registrada.</p><div className="flex justify-end gap-2 mt-6"><button disabled={saving} onClick={()=>setConfirm(false)} className={adminSecondary}>Cancelar</button><button disabled={saving} onClick={extend} className={adminPrimary}>{saving?"Processando...":"Confirmar"}</button></div></AdminDialog>}
+  </div>
 }

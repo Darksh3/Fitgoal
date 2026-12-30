@@ -1,14 +1,15 @@
 import { NextRequest, NextResponse } from "next/server"
 import * as admin from "firebase-admin"
 import { getFirebaseAdmin } from "@/lib/firebaseAdmin"
-import { sendLeadEvent } from "@/lib/meta-conversions-api"
+import { requireUser } from "@/lib/require-user"
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     const { quizData, uid, name, email, fbp, fbc } = body
 
-    console.log("[v0] SAVE_LEAD_API - Starting to save lead for:", uid)
+    const actor=await requireUser(request,typeof uid==="string"?uid:"")
+    if(actor instanceof Response)return actor
 
     if (!uid || !quizData) {
       return NextResponse.json({ error: "Missing required data" }, { status: 400 })
@@ -71,35 +72,13 @@ export async function POST(request: NextRequest) {
     }
 
     // Salvar o lead na collection 'leads' com uid como documento ID
-    await adminDb.collection("leads").doc(uid).set(leadData, { merge: true })
+    const ref=adminDb.collection("leads").doc(actor.uid)
+    await adminDb.runTransaction(async tx=>{
+      const previous=await tx.get(ref)
+      if(previous.exists){const {createdAt,status,...safe}=leadData;tx.set(ref,safe,{merge:true})}
+      else tx.create(ref,leadData)
+    })
     console.log("[v0] LEAD_SAVED_SUCCESSFULLY - Lead saved for:", uid)
-
-    // Rastrear Lead event na Meta Conversions API (server-side)
-    try {
-      const clientIp = request.headers.get('x-forwarded-for')?.split(',')[0] || 
-                       request.headers.get('x-real-ip') || 
-                       undefined
-      const userAgent = request.headers.get('user-agent') || undefined
-      
-      const firstName = name?.split(' ')[0] || undefined
-      const lastName = name?.split(' ').slice(1).join(' ') || undefined
-
-      await sendLeadEvent({
-        email: email || quizData.email,
-        firstName: firstName,
-        lastName: lastName,
-        fbp: fbp || undefined,
-        fbc: fbc || undefined,
-        clientIp: clientIp,
-        userAgent: userAgent,
-        sourceUrl: 'https://fitgoal.com.br/quiz',
-      })
-      
-      console.log("[v0] ✅ Meta CAPI Lead event sent for:", uid)
-    } catch (error) {
-      console.error("[v0] ⚠️ Error sending Meta CAPI Lead event:", error)
-      // Não falha o lead save se o Meta falhar
-    }
 
     return NextResponse.json(
       {
@@ -118,9 +97,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         error: "Failed to save lead",
-        details: error.message,
+
       },
       { status: 500 }
     )
   }
 }
+
