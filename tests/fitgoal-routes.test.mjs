@@ -32,12 +32,13 @@ const commonImports = [
   ["@/lib/require-user", "./auth.mts"],
   ["@/lib/firebaseAdmin", "./mocks.mts"],
   ["@/lib/plan-optimization-rules", "./rules.mts"],
+  ["@/lib/verified-food-catalog", "./catalog.mts"],
 ]
 await transform("app/api/generate-plans-on-demand/route.ts", "generate.mts", [
   ...commonImports, ["@/lib/calorieCalculator", "./calorie-calculator.mts"], ["@/lib/diet-portion-balance", "./balance.mts"],
 ])
 await transform("app/api/update-goal-plan/route.ts", "goal.mts", [
-  ...commonImports, ['from "next/server"', 'from "./mocks.mts"'],
+  ...commonImports, ['from "next/server"', 'from "./mocks.mts"'], ["@/lib/diet-portion-balance","./balance.mts"],
 ])
 await transform("lib/food-adjustment-validation.ts", "adjustment.mts", [["@/lib/plan-optimization-rules", "./rules.mts"]])
 const adjustmentImports = [
@@ -165,13 +166,16 @@ await run("substitution rejects invented placeholders and incompatible numeric e
   assert.equal((await substitute(req(replacement))).status, 422)
   assert.equal(state.adjustmentLogs.length, 0)
 })
-await run("substitution retains user preference context and validated original reported quantities", async () => {
+await run("substitution retains user preference context and refuses unclear allergy", async () => {
   reset({ ...existing, quizData: { ...quizData, diet: "vegano", allergyDetails: "alergia-teste" } }, { adjustmentResponse: { substitutes: [syntheticFood] } })
+  const denied=await substitute(req(replacement))
+  assert.equal(denied.status,422)
+  assert.equal(state.prompts.length,0)
+  reset({ ...existing, quizData: { ...quizData, diet: "vegano" } }, { adjustmentResponse: { substitutes: [syntheticFood] } })
   const r = await substitute(req(replacement))
   assert.equal(r.status, 200, await r.clone().text())
   assert.deepEqual((await r.json()).substitution.substitutes[0], syntheticFood)
   assert.match(state.prompts[0], /vegano/)
-  assert.match(state.prompts[0], /alergia-teste/)
 })
 await run("meal replacement derives meal totals from foods rather than trusting invented summary", async () => {
   reset(existing, { adjustmentResponse: { meal: { time: "12:00", foods: [syntheticFood], totalCalories: 999 } } })
@@ -324,11 +328,10 @@ await run("catalog credit cannot bypass meal role, food count, diet, or credit",
   const r=await add(req({...riceRequest,foodName:"Ovo cozido",mealFoods:[]}))
   assert.equal((await r.json()).canAdd,false);assert.equal(state.prompts.length,0)
 })
-await run("declared restrictions do not use the automatic catalog approval",async()=>{
-  reset({...existing,quizData:{...creditProfile,allergies:"sim",allergyDetails:"arroz"}},{adjustmentResponse:{canAdd:false,reason:"Alergia registrada"}})
+await run("declared restriction rejects catalog rice without consulting AI",async()=>{
+  reset({...existing,quizData:{...creditProfile,allergies:"sim",allergyDetails:"arroz"}},{adjustmentResponse:{canAdd:true,food:syntheticFood}})
   const r=await add(req(riceRequest))
-  assert.equal((await r.json()).canAdd,false);assert.equal(state.prompts.length,1)
-  assert.match(state.prompts[0],/Alergia|alergias/)
+  assert.equal((await r.json()).canAdd,false);assert.equal(state.prompts.length,0)
 })
 await run("noncatalog foods remain eligible, differing foods are not duplicates, and credit overflow is denied",async()=>{
   reset({...existing,quizData:creditProfile},{adjustmentResponse:{canAdd:true,food:syntheticFood}})
@@ -614,4 +617,70 @@ await run("workout creation saves six principal exercises plus optional core and
   const blocked=await generate(req({userId:"u1",scope:"workout"}))
   assert.equal(blocked.status,422)
   assert.deepEqual(state.data.workoutPlan,oldWorkout)
+})
+
+await run("chicken allergy keeps the reference catalog and permits a verified five-meal candidate", async () => {
+  // Synthetic route regression, not a dietary prescription.
+  const profile={...balanceProfile,goal:["perder-peso","ganhar-massa"],currentWeight:"75",targetWeight:"80",allergies:"sim",allergyDetails:"frango"}
+  const names=getMealCountByGoal(profile.goal).names
+  const seeds=[
+    [[533,120],[488,100],[182,150],[448,180]],
+    [[129,180],[488,60],[448,90]],
+    [[3,230],[301,140],[567,120],[260,15],[100,80],[129,100]],
+    [[179,160],[7,50],[448,180],[557,20]],
+    [[3,250],[377,80],[129,150],[260,15]],
+  ]
+  const candidate={meals:names.map((name,i)=>({ name, foods:seeds[i].map(([row,grams])=>catalogItem(row,grams)), alternatives:[{name:"Caldo de galinha"}]}))}
+  const {allowedFoodsForProfile,foodRestrictionProfile,restrictedDietErrors}=await localImport("catalog.mts")
+  assert.equal(foodRestrictionProfile(profile).unresolved.length,0)
+  const catalog=allowedFoodsForProfile(profile)
+  assert.ok(catalog.length>0)
+  assert.ok(catalog.some(food=>food.category==="fish"))
+  assert.ok(!catalog.some(food=>food.category==="chicken"||food.category==="mixed"))
+  const target={calories:3111,protein:165,carbs:410,fats:90}
+  const result=balanceDietPortions(candidate,names,target,profile,getMealCountByGoal(profile.goal).distribution)
+  assert.equal(result.status,"balanced",JSON.stringify(result))
+  assert.equal(restrictedDietErrors(result.plan,profile).length,0)
+  assert.ok(validateAndCalculateDiet(result.plan,names.length,target).isValid)
+  reset({...existing,quizData:profile},{dietCandidate:candidate})
+  const response=await generate(req({userId:"u1",scope:"diet"}))
+  assert.equal(response.status,200,await response.clone().text())
+  assert.ok(state.data.dietPlan.meals.every(meal=>meal.alternatives.length===0))
+  assert.ok(state.data.dietPlan.meals.flatMap(meal=>meal.foods).every(food=>catalog.some(entry=>entry.id===food.catalogId)))
+  assert.match(state.data.dietPlan.generalNotes,/contaminação cruzada/)
+  assert.doesNotMatch(state.prompts[0],/taco-410 \| Peito de frango/)
+})
+
+await run("restriction screen handles chicken derivatives, multiple structured restrictions, and ambiguous input", async()=>{
+  const {allowedFoodsForProfile,foodRestrictionProfile,restrictedDietErrors}=await localImport("catalog.mts")
+  const profile={...balanceProfile,allergies:"sim",allergyDetails:"Alergia/restrição a frango e derivados"}
+  assert.equal(foodRestrictionProfile(profile).unresolved.length,0)
+  assert.equal(allowedFoodsForProfile(profile).some(food=>food.category==="chicken"),false)
+  const more={...profile,foodRestrictions:["leite e derivados","ovos"]}
+  assert.equal(foodRestrictionProfile(more).unresolved.length,0)
+  assert.ok(!allowedFoodsForProfile(more).some(food=>["chicken","egg","dairy","mixed"].includes(food.category)))
+  assert.ok(restrictedDietErrors({meals:[{foods:[{name:"Caldo de galinha",quantity:"100g"}]}]},profile).length)
+  const counterfeit={...catalogItem(410,100),name:"Filé de merluza assado"}
+  assert.ok(restrictedDietErrors({meals:[{foods:[counterfeit]}]},profile).length)
+  for(const quiz of [{...balanceProfile,allergies:"sim"},{...balanceProfile,allergyDetails:"substância indefinida"}]){
+    assert.ok(foodRestrictionProfile(quiz).unresolved.length)
+    reset({...existing,quizData:quiz})
+    const r=await generate(req({userId:"u1",scope:"diet"}))
+    assert.equal(r.status,422)
+    assert.equal(state.models.length,0)
+    assert.deepEqual(state.data.dietPlan,oldDiet)
+  }
+})
+
+await run("a manual addition cannot bypass the chicken allergy even when AI would approve",async()=>{
+  const profile={...creditProfile,allergies:"sim",allergyDetails:"frango"}
+  reset({...existing,quizData:profile},{adjustmentResponse:{canAdd:true,food:catalogItem(410,100)}})
+  for(const foodName of ["Frango","Caldo de galinha","Salsicha de frango"]){
+    const r=await add(req({...riceRequest,foodName,mealFoods:[]}))
+    assert.equal((await r.json()).canAdd,false)
+  }
+  assert.equal(state.prompts.length,0)
+  const r=await add(req({...riceRequest,mealFoods:[]}))
+  assert.equal((await r.json()).canAdd,true)
+  assert.equal(state.prompts.length,0)
 })

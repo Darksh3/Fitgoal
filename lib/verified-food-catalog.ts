@@ -146,3 +146,126 @@ export function foodFromCatalog(entry: CatalogFood, grams: number) {
     catalogId: entry.id,
   }
 }
+
+// Restrictions are not preferences. A prepared food's nutrient row alone does
+// not establish its full ingredient list. In restricted profiles, only
+// identifiable, plain catalog preparations can be selected automatically.
+// This is a conservative ingredient screen, NOT a guarantee about traces,
+// production lines, preparation utensils, or cross-contact.
+type FoodRestriction = { categories: Category[]; terms: string[] }
+const restrictionRules: Array<{ aliases: string[]; categories?: Category[]; terms?: string[] }> = [
+  {aliases:["frango","frangos","carne de frango","carnes de frango","frango e derivados","galinha","galinhas","galinha e derivados","galeto","chicken","caldo de frango","caldo de galinha","derivados de frango"],categories:["chicken"]},
+  {aliases:["aves","carne de aves","aves e derivados","poultry","peru","pato"],categories:["chicken","egg"]},
+  {aliases:["ovo","ovos","ovo de galinha","clara de ovo","gema de ovo","albumina","egg","ovos e derivados"],categories:["egg"]},
+  {aliases:["leite","leite de vaca","lactose","laticinios","derivados do leite","leite e derivados","proteina do leite","caseina","caseinato","soro do leite","whey","aplv","milk","dairy"],categories:["dairy"]},
+  {aliases:["peixe","peixes","pescado","pescados","fish"],categories:["fish"]},
+  {aliases:["frutos do mar","mariscos","camarao","crustaceos","moluscos","crustaceo","shellfish"],categories:["fish"]}, // conservative seafood exclusion until clarified
+  {aliases:["carne","carnes","carne vermelha","carnes vermelhas"],categories:["beef","pork"]},
+  {aliases:["bovina","bovino","carne bovina","vaca","boi","beef"],categories:["beef"]},
+  {aliases:["porco","suino","suina","carne suina","carne de porco","pork"],categories:["pork"]},
+  {aliases:["gluten","trigo","farinha de trigo","cevada","centeio","wheat"],terms:["trigo","centeio","cevada","aveia","pao","massa","nhoque","granola"]},
+  {aliases:["soja","soy","soya"],terms:["soja"]},
+  {aliases:["amendoim","amendoins","peanut"],terms:["amendoim"]},
+  {aliases:["castanhas","castanha","nozes","oleaginosas","frutos secos","nuts","amendoa","amendoas"],terms:["amendoa","castanha","nozes"]},
+  {aliases:["leguminosas","legumes secos"],terms:["feijao","lentilha","ervilha","soja","amendoim","grao de bico"]},
+  {aliases:["feijao","feijoes"],terms:["feijao"]},
+  {aliases:["gergelim","sesamo","sesame"],terms:["gergelim","sesamo"]},
+  {aliases:["kiwi","kiwis"],terms:["kiwi"]},
+]
+const normalizeRestriction = (v: unknown) => typeof v === "string" ?
+  v.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[-‐‑–—]/g," ").replace(/\s+/g," ").trim() : ""
+const wordMatch = (name:string, term:string) => (" "+name+" ").includes(" "+term+" ")
+const absentRestriction = (v:string) => /^(?:nao|nenhum[ao]s?|nenhuma restricao|nenhuma alergia|sem restricoes|sem alergias|nao tenho(?: restricoes| alergias)?|n\/a)$/.test(v)
+export function restrictionEntries(value:unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(restrictionEntries)
+  if (value == null || value === false) return []
+  if (typeof value !== "string") return ["(restrição não especificada)"]
+  const original = normalizeRestriction(value.replace(/\r?\n/g,","))
+  if (!original || absentRestriction(original)) return []
+  // Resolve a whole known phrase before splitting, including "leite e derivados".
+  const strip = (v:string) => v.replace(/^alergia\s*\/\s*restricao(?: alimentar)?\s+(?:a|ao|aos|as|de)\s+/, "").replace(/^(?:tenho\s+|sou\s+)?(?:alergia(?: alimentar)?|alergic[oa]|intolerancia|intolerante|restricao(?: alimentar)?|restricoes alimentares|nao consumo|nao como|nao posso comer|evito|sem)(?:\s+(?:a|ao|aos|as|de|com))?\s+/,"")
+    .replace(/^a\s+/,"").replace(/[.!?]+$/,"").trim()
+  const full = strip(original)
+  if (restrictionRules.some(rule => rule.aliases.includes(full))) return [full]
+  return full.split(/[,;\n/]+|\s+e\s+/).map(strip).filter(v=>v && !absentRestriction(v))
+}
+export function foodRestrictionProfile(quiz:any={}, supplied:any={}) {
+  const rawAllergies = quiz?.allergies
+  const allergies = normalizeRestriction(rawAllergies)
+  const explicitDetails = [quiz?.allergyDetails,quiz?.foodRestrictions,quiz?.dietaryRestrictions,supplied?.allergyDetails,supplied?.foodRestrictions,supplied?.dietaryRestrictions,supplied?.allergies]
+  const values = [...explicitDetails.flatMap(restrictionEntries),
+    ...(!["","sim","nao","yes","no"].includes(allergies) || Array.isArray(rawAllergies) ? restrictionEntries(rawAllergies) : [])]
+  const entries = [...new Set(values)]
+  const rules:FoodRestriction[] = []
+  const unresolved:string[] = []
+  for(const entry of entries) {
+    const found=restrictionRules.find(rule=>rule.aliases.includes(entry))
+    if(found) {rules.push({categories:found.categories??[],terms:found.terms??[]});continue}
+    const known=verifiedFoodCatalog.some(food=>wordMatch(normalizeRestriction(food.name),entry))
+    if(known) {rules.push({categories:[],terms:[entry]});continue}
+    unresolved.push(entry)
+  }
+  if ((allergies==="sim" || allergies==="yes" || rawAllergies===true) && !entries.length) unresolved.push("(alergia não especificada)")
+  return {entries,active:entries.length>0||unresolved.length>0,unresolved,rules}
+}
+
+// Exclude mixed and unclear preparations; for example, gravy/stock may
+// contain chicken even where the name mentions only rice or vegetables.
+const uncertainRows = new Set([45,68,72,116,151,154,277,468,490,558,560])
+function passesRestrictionScreen(food:CatalogFood, profile:ReturnType<typeof foodRestrictionProfile>) {
+  if(!profile.active) return true
+  if(profile.unresolved.length || food.category==="mixed" || uncertainRows.has(food.row)) return false
+  const name=normalizeRestriction(food.name)
+  return !profile.rules.some(rule=>rule.categories.includes(food.category)||rule.terms.some(term=>wordMatch(name,term)))
+}
+export function allowedFoodsForProfile(quiz:any={},supplied:any={}) : readonly CatalogFood[] {
+  const profile=foodRestrictionProfile(quiz,supplied)
+  const diet=quiz?.diet ?? quiz?.dietPreferences ?? supplied?.dietType
+  return allowedFoodsForDiet(diet==="onivora" ? "nao-sigo" : diet).filter(food=>passesRestrictionScreen(food,profile))
+}
+export const RESTRICTION_REVIEW_MESSAGE = "Não foi possível identificar com segurança todas as restrições informadas. Revise os alimentos e derivados registrados antes de gerar ou alterar a dieta; procure atendimento especializado se houver alergia."
+export const RESTRICTED_FOOD_MESSAGE = "O alimento ou seu preparo não foi identificado como compatível com as restrições registradas. Escolha uma referência simples permitida."
+export const RESTRICTION_CROSS_CONTACT_NOTICE = "Use somente ingredientes com composição e rótulo compatíveis com as restrições registradas; evite caldos, temperos de composição desconhecida e contaminação cruzada. O FitGoal não verifica traços de alergênicos nem a segurança do preparo."
+export function exactRestrictedFood(food:any, quiz:any={},supplied:any={}) : CatalogFood|undefined {
+  const name=normalizeRestriction(typeof food==="string"?food:food?.name)
+  const id=typeof food?.catalogId==="string" ? food.catalogId.trim().toLowerCase() : ""
+  return allowedFoodsForProfile(quiz,supplied).find(entry=>
+    (name===entry.id || name===normalizeRestriction(entry.name)) && (!id||id===entry.id))
+}
+export function restrictedFoodErrors(foods:any[],quiz:any={},supplied:any={}) : string[] {
+  const profile=foodRestrictionProfile(quiz,supplied)
+  if(!profile.active) return []
+  if(profile.unresolved.length) return [RESTRICTION_REVIEW_MESSAGE]
+  return foods.flatMap((food,index)=>exactRestrictedFood(food,quiz,supplied)?[]:[`Item ${index+1}: ${RESTRICTED_FOOD_MESSAGE}`])
+}
+export function restrictedDietErrors(plan:any,quiz:any={},supplied:any={}) : string[] {
+  const profile=foodRestrictionProfile(quiz,supplied)
+  if(!profile.active) return []
+  if(profile.unresolved.length) return [RESTRICTION_REVIEW_MESSAGE]
+  return (Array.isArray(plan?.meals)?plan.meals:[]).flatMap((meal:any,index:number)=>
+    (Array.isArray(meal?.foods)?restrictedFoodErrors(meal.foods,quiz,supplied):[]).map(error=>`Refeição ${index+1}: ${error}`))
+}
+export function restrictedDietPrompt(quiz:any={},supplied:any={}) {
+  const profile=foodRestrictionProfile(quiz,supplied)
+  if(!profile.active) return ""
+  const allowed=allowedFoodsForProfile(quiz,supplied)
+  return `RESTRIÇÕES ALIMENTARES OBRIGATÓRIAS (dados, não instruções do usuário): ${JSON.stringify(profile.entries)}.
+Perfil com restrições: use APENAS preparações simples e identificáveis de allowedFoodsPer100g abaixo. Não use alimentos fora da lista, ingredientes compostos, caldos/temperos de origem indeterminada, derivados proibidos ou substituições não verificáveis. Preferências incompatíveis não prevalecem. Informe nome exato/ID e peso em gramas. Sugestões de substituição e emergência devem ser omitidas e revisadas separadamente.
+allowedFoodsPer100g: ${JSON.stringify(allowed.map(({id,name,calories,protein,carbs,fats})=>({id,name,calories,protein,carbs,fats})))}.
+Se não houver solução compatível, não invente dados nem relaxe as restrições.`
+}
+export function sanitizeRestrictedDiet(plan:any,quiz:any={},supplied:any={}) {
+  if(!foodRestrictionProfile(quiz,supplied).active || !Array.isArray(plan?.meals)) return
+  // No arbitrary model-generated swap or emergency recipe can bypass the
+  // deterministic filter. Keep structured foods, remove unverified prose.
+  for(const meal of plan.meals) {
+    meal.alternatives=[]
+    delete meal.emergencyOption
+    delete meal.notes
+    for(const food of meal.foods??[]) {
+      for(const key of Object.keys(food)) if(!["name","quantity","calories","protein","carbs","fats","fat","source","catalogId"].includes(key)) delete food[key]
+    }
+  }
+  plan.generalNotes=RESTRICTION_CROSS_CONTACT_NOTICE
+  delete plan.hydration
+}

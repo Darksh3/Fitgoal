@@ -21,7 +21,7 @@ import {
   optimizationExerciseCatalog,
   type NutritionTotals,
 } from "@/lib/plan-optimization-rules"
-import { FOOD_CATALOG_VERSION, allowedFoodsForDiet, foodFromCatalog, type CatalogFood } from "@/lib/verified-food-catalog"
+import { FOOD_CATALOG_VERSION, allowedFoodsForProfile, foodRestrictionProfile, restrictedDietErrors, restrictionEntries, sanitizeRestrictedDiet, RESTRICTION_REVIEW_MESSAGE, foodFromCatalog, type CatalogFood } from "@/lib/verified-food-catalog"
 import { makeDietFeedbackReceipt, verifiedDietFeedbackReceipt, dietPlanDigest } from "@/lib/diet-feedback-receipt"
 import { solveLinearProgram } from "@/lib/diet-linear-solver"
 import { validateWorkoutFeedback, type StructuredWorkoutRecommendation, type FeedbackRange } from "@/lib/workout-feedback-contract"
@@ -235,9 +235,14 @@ function dietPersonalization(q:any) {
     alcoholFrequency:q?.alcoholFrequency,sugarFrequency:q?.sugarFrequency??q?.sweetsFrequency,
     recommendedSupplement:q?.recommendedSupplement,bodyFatReported:q?.bodyFat}
 }
-function hasHealthRestriction(q: any) {
+function hasHealthRestriction(q: any, area: Area) {
   if (!Array.isArray(q?.healthConditions)) return true
-  return q.healthConditions.some((v: unknown) => typeof v !== "string" || v.trim().length > 0)
+  // A legacy quiz duplicates allergyDetails verbatim in healthConditions.
+  // Only a recognized food restriction may use the catalog-screened diet
+  // flow; unrelated or unclear medical conditions still require review.
+  const duplicateFoodRestriction = area==="dieta" && foodRestrictionProfile(q).active &&
+    !foodRestrictionProfile(q).unresolved.length && typeof q.allergyDetails==="string" ? q.allergyDetails.trim() : null
+  return q.healthConditions.some((v: unknown) => typeof v !== "string" || (v.trim().length > 0 && v.trim()!==duplicateFoodRestriction))
 }
 
 function baseData(uid: string, userData: any, photo: any, area: Area) {
@@ -282,7 +287,7 @@ function baseData(uid: string, userData: any, photo: any, area: Area) {
     throw new OptimizationError("As informações do quiz mudaram ou não foram registradas nesta avaliação. Faça uma nova análise.", 409, "STALE_PROFILE")
   }
   const age = Number(q.age)
-  if (!Number.isFinite(age) || age < 18 || hasHealthRestriction(q)) {
+  if (!Number.isFinite(age) || age < 18 || hasHealthRestriction(q,area) || restrictionEntries(userData.personalData?.medicalConditions).length > 0) {
     review("Este perfil precisa de revisão profissional antes de modificar o plano.")
   }
   const section = photo.analysis?.ajustes?.[area]
@@ -293,7 +298,7 @@ function baseData(uid: string, userData: any, photo: any, area: Area) {
   if (strategy && !same(q.phase, photo.userQuizData?.phase)) {
     throw new OptimizationError("A fase registrada mudou desde esta avaliação. Faça nova análise.", 409, "STALE_PROFILE")
   }
-  const macroTarget = validateRecompositionMacroTarget(strategy, q, userData.scientificCalculations)
+  const macroTarget = !foodRestrictionProfile(q,{allergies:userData.personalData?.allergies}).active ? validateRecompositionMacroTarget(strategy, q, userData.scientificCalculations) : null
   const targetReview = area === "dieta" && (["pending", "approved"].includes(photo.nutritionTargetRequest?.status) ||
     needsPhaseReview(strategy, q, userData) || Boolean(macroTarget) || Boolean(strategy?.weightGoalReview))
   if (photo.analysis?.ajustes?.necessario !== true || section?.status !== "ajuste necessário" ||
@@ -302,6 +307,7 @@ function baseData(uid: string, userData: any, photo: any, area: Area) {
     throw new OptimizationError("Não há sugestões válidas para esta área.", 422, "NO_SUGGESTIONS")
   }
   const dietProfile = area === "dieta" ? dietPersonalization(q) : null
+  const restrictionQuiz = area === "dieta" ? {...q,allergyDetails:[q.allergyDetails,userData.personalData?.allergies]} : q
   if(dietProfile) {
     const saved=dietPersonalization(photo.userQuizData)
     if(Object.keys(saved).some(key=>(saved as Record<string,any>)[key]!==undefined &&
@@ -322,14 +328,18 @@ function baseData(uid: string, userData: any, photo: any, area: Area) {
   const workoutFeedback = area === "treino" ? validateWorkoutFeedback(photo.workoutFeedback, suggestions, plan.days?.length ?? 0) : null
   const revision = digest({
     plan, profile, suggestions,
-    ...(area === "dieta" ? { dietProfile, finalResults: userData.finalResults, scientificCalculations: userData.scientificCalculations, manualDietAdjustments: userData.manualDietAdjustments ?? null,
+    ...(area === "dieta" ? { dietProfile, verifiedFoodRestrictions:foodRestrictionProfile(restrictionQuiz), medicalConditions:userData.personalData?.medicalConditions??null, finalResults: userData.finalResults, scientificCalculations: userData.scientificCalculations, manualDietAdjustments: userData.manualDietAdjustments ?? null,
       ...(strategy ? { strategy, phase: q.phase } : {}) } :
-      { workoutProfile, trainingDays: q.trainingDays, trainingDaysPerWeek: q.trainingDaysPerWeek, workoutFeedback }),
+      { workoutProfile, medicalConditions:userData.personalData?.medicalConditions??null, trainingDays: q.trainingDays, trainingDaysPerWeek: q.trainingDaysPerWeek, workoutFeedback }),
   })
   // In a divergent case the selected copy must also reproduce the registered
   // totals and targets, including supplementation. The preview never writes.
-  if (dietMirror) validatedDiet(plan, q, userData, photo)
-  return { rawPlan: plan, plan: area === "dieta" && !dietMirror ? effectiveDietForRepair(plan, userData.manualDietAdjustments) : plan, q, profile: dietProfile ? {...profile,...dietProfile} : profile, suggestions: suggestions as string[], revision, planKey, dietMirror, workoutFeedback }
+  if (dietMirror) {
+    validatedDiet(plan, restrictionQuiz, userData, photo)
+    const restrictions=restrictedDietErrors(plan,restrictionQuiz)
+    if(restrictions.length) review(restrictions.join(" "))
+  }
+  return { rawPlan: plan, plan: area === "dieta" && !dietMirror ? effectiveDietForRepair(plan, userData.manualDietAdjustments) : plan, q:restrictionQuiz, profile: dietProfile ? {...profile,...dietProfile,foodRestrictions:restrictionQuiz.foodRestrictions,verifiedFoodRestrictions:foodRestrictionProfile(restrictionQuiz).entries} : profile, suggestions: suggestions as string[], revision, planKey, dietMirror, workoutFeedback }
 }
 
 function numberOrReview(value: unknown): number {
@@ -435,9 +445,9 @@ function dateMs(value: any) {
 
 function validatedDiet(plan: any, q: any, userData: any, photo: any) {
   // Validate the original plan before any changes; do not accept new nutrient numbers from AI.
-  if (q.allergies !== "nao" || q.allergyDetails?.trim()) {
-    review("A dieta possui restrições que exigem revisão profissional antes de alteração.")
-  }
+  if (foodRestrictionProfile(q).unresolved.length) review(RESTRICTION_REVIEW_MESSAGE)
+  if(foodRestrictionProfile(q).active && Array.isArray(plan?.supplements) && plan.supplements.length)
+    review("A composição do suplemento não foi verificada para as restrições registradas. Revise a suplementação antes de alterar a dieta.")
   // Use the effective edit state only when it is the exact reviewed snapshot.
   const activeOverlay = hasActiveDietOverlay(plan, userData.manualDietAdjustments)
   if (activeOverlay && !same(userData.manualDietAdjustments, photo.currentPlansSnapshot?.manualDietAdjustments))
@@ -597,7 +607,7 @@ function selectedDietTargets(base: ReturnType<typeof baseData>, userData: any, p
   }
   const strategy = parseNutritionStrategy(photo.nutritionStrategy)
   const c = userData.scientificCalculations
-  const revised = (!d.repair || hasRecordedEvolution(base.q, photo.previousAnalysis, dateMs(photo.createdAt))) && !approval && !needsPhaseReview(strategy, base.q, userData) &&
+  const revised = !foodRestrictionProfile(base.q).active && (!d.repair || hasRecordedEvolution(base.q, photo.previousAnalysis, dateMs(photo.createdAt))) && !approval && !needsPhaseReview(strategy, base.q, userData) &&
     c.targetSource !== "nutrition-professional-review" ? validateRecompositionMacroTarget(strategy, base.q, c) : null
   const macroAdjustment: MacroTargetChange | null = revised ? {
     kind: "recompositionMacroTarget", target: revised,
@@ -689,10 +699,7 @@ function resizeRegisteredPortion(food: any, grams: unknown, position: string) {
 }
 
 function autoCatalog(q: any) {
-  const restrictions = q?.dietaryRestrictions
-  if ((Array.isArray(restrictions) && restrictions.length > 0) ||
-      (typeof restrictions === "string" && restrictions.trim().length > 0)) return []
-  return allowedFoodsForDiet(q.diet)
+  return allowedFoodsForProfile(q)
 }
 
 // Repair only well-formed resize requests before the strict layout validator.
@@ -1013,6 +1020,8 @@ function applyDietLayout(layout: unknown, base: ReturnType<typeof baseData>, use
       }
     }
   }
+  const restrictions=restrictedDietErrors(candidate,base.q)
+  if(restrictions.length) return review(restrictions.join(" "))
   const result = validateAndCalculateDiet(candidate, mealCount, target, {}, DIET_FEEDBACK_TOLERANCE)
   if (!result.isValid || !result.totals || distributionErrors.length) {
     const message = [...distributionErrors,...(!result.isValid ? ["A nova dieta não atingiu as metas nutricionais registradas: " + result.errors.slice(0, 4).join(" ")] : [])].join(" ")
@@ -1036,6 +1045,7 @@ function applyDietLayout(layout: unknown, base: ReturnType<typeof baseData>, use
   if (!approval && candidate.meals.every((m: any, i: number) => same(m.foods, original.meals[i].foods))) {
     return review("Nenhum alimento ou quantidade foi realmente alterado.")
   }
+  sanitizeRestrictedDiet(candidate,base.q)
   settleDietCredits(original,candidate,target,totals)
   candidate.totalDailyCalories = `${Math.round(totals.calories)} kcal`
   candidate.totalProtein = `${Number(totals.protein.toFixed(1))}g`

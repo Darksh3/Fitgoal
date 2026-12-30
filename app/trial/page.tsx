@@ -17,7 +17,9 @@ import {
   Gift,
 } from "lucide-react"
 import { doc, getDoc } from "firebase/firestore"
-import { EmailAuthProvider, linkWithCredential, onAuthStateChanged, sendEmailVerification } from "firebase/auth"
+import { EmailAuthProvider, linkWithCredential, onAuthStateChanged } from "firebase/auth"
+import { SUPPORT_MAILTO, SUPPORT_WHATSAPP } from "@/lib/fitgoal-contact"
+import { sendFitGoalVerification } from "@/lib/send-verification-client"
 import { db, auth } from "@/lib/firebaseClient"
 import Link from "next/link"
 import Image from "next/image"
@@ -45,6 +47,8 @@ export default function TrialPage() {
   const [expirationDate, setExpirationDate] = useState<string | null>(null)
   const [plansReady, setPlansReady] = useState(false)
   const [welcomeEmailSent, setWelcomeEmailSent] = useState(false)
+  const [emailConfigured,setEmailConfigured] = useState(false)
+  const [preparationPending,setPreparationPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
   const [redirectCountdown, setRedirectCountdown] = useState(90)
@@ -77,6 +81,8 @@ export default function TrialPage() {
       setExpirationDate(null)
       setPlansReady(false)
       setWelcomeEmailSent(false)
+      setEmailConfigured(false)
+      setPreparationPending(false)
       setRedirectCountdown(90)
       setLoading(false)
       if (!currentUser) return
@@ -104,7 +110,7 @@ export default function TrialPage() {
 
   // Countdown para redirecionamento após sucesso
   useEffect(() => {
-    if (!success) return
+    if (!success || !plansReady) return
     
     const timer = setInterval(() => {
       setRedirectCountdown((prev) => {
@@ -118,7 +124,37 @@ export default function TrialPage() {
     }, 1000)
 
     return () => clearInterval(timer)
-  }, [success, router])
+  }, [success, plansReady, router])
+
+  useEffect(() => {
+    if (!success || plansReady || !user?.uid) return
+    let disposed = false
+    const uid = user.uid
+    const started = Date.now()
+    let timer: ReturnType<typeof setTimeout>
+    const poll = async () => {
+      const account = auth?.currentUser
+      if (disposed || !account || account.uid !== uid) return
+      try {
+        const token = await account.getIdToken()
+        const response = await fetch("/api/activation-preparation", {headers:{Authorization:"Bearer " + token},cache:"no-store"})
+        const result = await response.json()
+        if (disposed || auth?.currentUser?.uid !== uid) return
+        if (response.ok) {
+          setPlansReady(result.plansReady === true)
+          setWelcomeEmailSent(result.emailSent === true)
+          setEmailConfigured(result.emailConfigured === true)
+          setPreparationPending(result.status === "preparing")
+          if (result.plansReady) return
+          if (result.canRetry) await fetch("/api/activation-preparation", {method:"POST",headers:{Authorization:"Bearer " + token}})
+        }
+      } catch {}
+      if (!disposed && Date.now()-started < 5*60_000) timer=setTimeout(poll,8000)
+      else if (!disposed) setPreparationPending(false)
+    }
+    timer=setTimeout(poll,4000)
+    return () => { disposed=true; clearTimeout(timer) }
+  }, [success, plansReady, user?.uid])
 
   const handleInputChange = (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -147,7 +183,7 @@ export default function TrialPage() {
     setLoading(true)
     setError(null)
     try {
-      await sendEmailVerification(current)
+      await sendFitGoalVerification(current)
       if (auth?.currentUser?.uid === current.uid) setVerificationPending(true)
     } catch {
       if (auth?.currentUser?.uid === current.uid) setError("Não foi possível reenviar o email agora. Tente novamente em instantes.")
@@ -190,7 +226,7 @@ export default function TrialPage() {
         setPassword("")
         setVerificationPending(true)
         try {
-          await sendEmailVerification(current)
+          await sendFitGoalVerification(current)
         } catch {
           if (stillCurrent()) setError("Conta vinculada, mas o email não foi enviado. Use a opção de reenviar.")
         }
@@ -227,6 +263,8 @@ export default function TrialPage() {
       setExpirationDate(result.expirationDate || null)
       setPlansReady(result.plansReady === true)
       setWelcomeEmailSent(result.welcomeEmailSent === true)
+      setEmailConfigured(result.emailConfigured === true)
+      setPreparationPending(result.status === "preparing")
       setVerificationPending(false)
       setSuccess(true)
       setPassword("")
@@ -329,21 +367,21 @@ export default function TrialPage() {
                   </button>
                   <p className={styles.finePrint}>Ao continuar, você concorda com os <Link href="/termos-condicoes">Termos de Serviço</Link> e a <Link href="/politica-privacidade">Política de Privacidade</Link>.</p>
                 </form>
-                <footer className={styles.footer}><hr className={styles.divider} /><div className={styles.footerLine}><Shield size={14} aria-hidden="true" /> Conexão protegida por SSL</div><p className="text-center">Precisa de ajuda? <a href="mailto:suporte@fitgoal.com.br">Fale conosco</a></p></footer>
+                <footer className={styles.footer}><hr className={styles.divider} /><div className={styles.footerLine}><Shield size={14} aria-hidden="true" /> Conexão protegida por SSL</div><p className="text-center">Precisa de ajuda? <a href={SUPPORT_MAILTO}>E-mail</a> ou <a href={SUPPORT_WHATSAPP} target="_blank" rel="noopener noreferrer">WhatsApp</a></p></footer>
               </section>
             </div>
           </>
         ) : (
           <section className={styles.centerPanel} aria-labelledby="trial-success-title" aria-live="polite">
-            <div className={styles.iconTile}><CheckCircle2 size={34} aria-hidden="true" /></div>
+            <div className={styles.iconTile}>{preparationPending && !plansReady ? <Loader2 className="animate-spin" size={34} aria-hidden="true"/> : <CheckCircle2 size={34} aria-hidden="true" />}</div>
             <div>
-              <h1 id="trial-success-title" className={styles.title}>Bem-vindo ao FitGoal!</h1>
-              <p className={styles.subtitle}>Seu teste de 7 dias está ativo.</p>
+              <h1 id="trial-success-title" className={styles.title}>{plansReady ? "Bem-vindo ao FitGoal!" : "Estamos preparando seus planos"}</h1>
+              <p className={styles.subtitle}>{plansReady ? "Seu teste de 7 dias está ativo." : "Cadastro confirmado. Seu acesso está ativo e a IA está preparando sua estratégia."}</p>
             </div>
             <div className={styles.inset}>
               <div className={styles.row}>
                 <Calendar size={20} aria-hidden="true" />
-                <div><p className={styles.detailsTitle}>Acesso ativo até {expirationDate ? new Date(expirationDate).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "a data registrada na conta"}</p><p className={styles.muted}>{welcomeEmailSent ? "Enviamos sua confirmação por e-mail." : "Acesse com seu e-mail e senha cadastrados."}</p></div>
+                <div><p className={styles.detailsTitle}>Acesso ativo até {expirationDate ? new Date(expirationDate).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "a data registrada na conta"}</p><p className={styles.muted}>{welcomeEmailSent ? "Enviamos o aviso de planos prontos por e-mail." : "Acesse com seu e-mail e senha cadastrados."}</p></div>
               </div>
               <hr className={styles.divider} />
               <div className={styles.row}>
@@ -351,10 +389,10 @@ export default function TrialPage() {
               </div>
               {plansReady && <div className={styles.row}><Utensils size={20} aria-hidden="true" /><div><p className={styles.detailsTitle}>Plano alimentar disponível</p><p className={styles.muted}>Confira suas refeições e opções de ajuste.</p></div></div>}
             </div>
-            {!plansReady && <div className={`${styles.notice} ${styles.warning}`}>Sua conta está ativa, mas existem planos pendentes. Você pode conferi-los no painel e tentar novamente.</div>}
+            {!plansReady && <div className={`${styles.notice} ${styles.warning}`}>{preparationPending ? <>Estimativa inicial: até 5 minutos. Você pode fechar esta página; {emailConfigured ? "enviaremos um e-mail quando seu treino e alimentação estiverem prontos." : "acompanhe a liberação no seu painel."} O prazo pode variar.</> : <>A geração pode levar um pouco mais. Confira os planos no painel ou solicite ajuda pelo <a href={SUPPORT_WHATSAPP}>WhatsApp</a>.</>}</div>}
             <button type="button" onClick={() => router.push("/dashboard")} className={styles.primary}>Acessar meu FitGoal <ArrowRight size={18} aria-hidden="true" /></button>
-            <p className={styles.finePrint}>Redirecionamento automático em {redirectCountdown}s.</p>
-            <p className={styles.finePrint}>Dúvidas? <a href="mailto:suporte@fitgoal.com.br">Entre em contato</a></p>
+            {plansReady && <p className={styles.finePrint}>Redirecionamento automático em {redirectCountdown}s.</p>}
+            <p className={styles.finePrint}>Dúvidas? <a href={SUPPORT_MAILTO}>E-mail</a> ou <a href={SUPPORT_WHATSAPP} target="_blank" rel="noopener noreferrer">WhatsApp</a></p>
           </section>
         )}
       </div>

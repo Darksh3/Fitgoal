@@ -3,6 +3,8 @@ import Stripe from "stripe"
 import { admin, adminDb, auth } from "@/lib/firebaseAdmin"
 import { checkoutIdentity, configuredCheckoutMode, asaasConfig, asaasCall } from "@/lib/checkout-orders"
 import { CheckoutError } from "@/lib/checkout-catalog"
+import { scheduleActivationPreparation } from "@/lib/activation-preparation"
+import { planState } from "@/lib/activation-preparation-core"
 import {
   ReconciliationError, assertOrderShape, assertPaymentMapping, assertMatchingReceipt, decideFulfillment,
   isOrderId, isPaymentId, publicCheckoutState, paidState, stripeObservation, asaasObservation,
@@ -87,8 +89,12 @@ async function loadOwnedOrder(actor: Actor, lookup: Lookup): Promise<LoadedOrder
   })
 }
 function hasPlans(user: RecordData | null) {
-  const populated = (v: unknown) => !!v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length > 0
-  return populated(user?.dietPlan) && populated(user?.workoutPlan)
+  return planState(user).ready
+}
+async function prepareConfirmedOrder(data: LoadedOrder) {
+  if (data.order.mode !== "live" || !data.order.planType || data.order.status !== "fulfilled" || data.order.requiresReview || data.receipt?.entitlementGranted !== true) return
+  // Post-payment preparation cannot cancel or duplicate a confirmed payment.
+  await scheduleActivationPreparation(data.order.uid, true).catch(() => {})
 }
 async function ownerState(data: LoadedOrder) {
   const response = publicCheckoutState(data.order, data.payment, data.receipt)
@@ -97,6 +103,7 @@ async function ownerState(data: LoadedOrder) {
     throw new ReconciliationError(503,"LIVE_CHECKOUT_DISABLED","Pagamentos reais não estão habilitados neste ambiente.")
   }
   if (!response.entitlementGranted) return { ...response, plansReady:false }
+  await prepareConfirmedOrder(data)
   const { db } = requireDb()
   const user = docData(await db.collection("users").doc(data.order.uid).get())
   return { ...response, plansReady:hasPlans(user) }
@@ -259,6 +266,7 @@ export async function reconcileWebhook(gateway: Gateway, paymentId: string, even
   }
   const observation = await retrieveEvidence(gateway, paymentId, reversalHint)
   const result = await reconcileEvidence(observation, undefined, eventId)
+  if (result) await prepareConfirmedOrder(result)
   return reconciliationResponse({ accepted:true, ...(result ? {} : { ignored:true }) })
 }
 

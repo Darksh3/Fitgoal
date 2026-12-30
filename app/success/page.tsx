@@ -11,6 +11,7 @@ import { clearConfirmedCheckoutAttempt } from "@/lib/checkout-attempt"
 import { trackPurchase } from "@/lib/pixels"
 import styles from "../premium-activation.module.css"
 
+import { SUPPORT_MAILTO, SUPPORT_WHATSAPP } from "@/lib/fitgoal-contact"
 import { getConfirmedPurchaseValue, type CheckoutStatus } from "@/lib/activation-presentation"
 
 export default function SuccessPage() {
@@ -114,9 +115,9 @@ export default function SuccessPage() {
               <div className={styles.iconTile}><CheckCircle2 size={34} aria-hidden="true" /></div>
               <div><h1 className={styles.title}>Bem-vindo ao FitGoal!</h1><p className={styles.subtitle}>Seu pagamento foi confirmado e o acesso foi registrado.</p></div>
               <div className={styles.inset}>
-                <div className={styles.row}><CheckCircle2 size={20} aria-hidden="true" /><div><p className={styles.detailsTitle}>Conta processada</p><p className={styles.muted}>{isAddon?"Seus complementos estão disponíveis no painel.":plansReady?"Seus planos estão disponíveis no painel.":"Sua assinatura está ativa. Confira a preparação dos planos no painel."}</p></div></div>
+                <div className={styles.row}><CheckCircle2 size={20} aria-hidden="true" /><div><p className={styles.detailsTitle}>Conta processada</p><p className={styles.muted}>{isAddon?"Seus complementos estão disponíveis no painel.":plansReady?"Seus planos estão disponíveis no painel.":"Sua assinatura está ativa. Estamos preparando seus planos; estimativa inicial de até 5 minutos, sujeita a variação."}</p></div></div>
                 <hr className={styles.divider} />
-                <div className={styles.row}><Mail size={20} aria-hidden="true" /><div><p className={styles.detailsTitle}>Acesso protegido</p><p className={styles.muted}>Use a conta e senha vinculadas antes da compra.</p></div></div>
+                <div className={styles.row}><Mail size={20} aria-hidden="true" /><div><p className={styles.detailsTitle}>Acesso protegido</p><p className={styles.muted}>{!isAddon&&!plansReady ? "Você pode fechar esta página. Avisaremos por e-mail quando seus planos estiverem realmente disponíveis." : "Use a conta e senha vinculadas antes da compra."}</p></div></div>
               </div>
               <Link href={isAddon?"/dashboard/complementos":"/dashboard"} className={styles.primary}>Acessar meu FitGoal <ArrowRight size={17} aria-hidden="true" /></Link>
             </>
@@ -149,7 +150,7 @@ export default function SuccessPage() {
           )}
 
           <hr className={styles.divider} />
-          <p className={styles.finePrint}>Precisa de ajuda? <a href="mailto:suporte@fitgoal.com.br">Fale com o suporte.</a></p>
+          <p className={styles.finePrint}>Precisa de ajuda? <a href={SUPPORT_MAILTO}>E-mail</a> ou <a href={SUPPORT_WHATSAPP} target="_blank" rel="noopener noreferrer">WhatsApp</a>.</p>
         </section>
       </div>
     </main>

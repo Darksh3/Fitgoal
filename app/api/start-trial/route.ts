@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { adminDb, admin } from "@/lib/firebaseAdmin"
 import { requireUser } from "@/lib/require-user"
-import { generatePlansForAuthorizedUser } from "@/lib/server-plan-generation"
-import { Resend } from "resend"
+import { scheduleActivationPreparation } from "@/lib/activation-preparation"
+import { planState } from "@/lib/activation-preparation-core"
 import { createHash } from "node:crypto"
 
 export const maxDuration = 150
@@ -10,21 +10,10 @@ const TRIAL_DAYS = 7
 
 class TrialConflict extends Error {}
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  })[char]!)
-}
-
 function expiryOf(data: any): Date | null {
   const value = data?.subscriptionExpiresAt ?? data?.expirationDate
   const date = value?.toDate?.() ?? (value ? new Date(value) : null)
   return date instanceof Date && Number.isFinite(date.getTime()) ? date : null
-}
-
-function planPresent(plan: any, kind: "diet" | "workout"): boolean {
-  const items = kind === "diet" ? plan?.meals : plan?.days
-  return Array.isArray(items) && items.length > 0
 }
 
 export async function POST(request: NextRequest) {
@@ -112,68 +101,18 @@ export async function POST(request: NextRequest) {
       return { expiry, alreadyActive: false, current }
     })
 
-    const current = activation.current
-    const hasDiet = planPresent(current.dietPlan, "diet") || planPresent(current.plans?.dietPlan, "diet")
-    const hasWorkout = planPresent(current.workoutPlan, "workout") || planPresent(current.plans?.workoutPlan, "workout")
-    let plansReady = hasDiet && hasWorkout
-    let plansStatus = { diet: hasDiet ? "preserved" : "unknown", workout: hasWorkout ? "preserved" : "unknown" }
-    if (!plansReady && !request.signal.aborted) {
-      const controller = new AbortController()
-      const cancel = () => controller.abort()
-      request.signal.addEventListener("abort", cancel, { once: true })
-      const timeout = setTimeout(cancel, 105_000)
-      try {
-        if (request.signal.aborted) cancel()
-        const scope = hasDiet ? "workout" : hasWorkout ? "diet" : "both"
-        const result = await generatePlansForAuthorizedUser(uid, controller.signal, scope)
-        const payload = await result.json().catch(() => null)
-        plansReady = payload?.plansReady === true
-        if (payload?.plansStatus) {
-          plansStatus = {
-            diet: String(payload.plansStatus.diet ?? plansStatus.diet),
-            workout: String(payload.plansStatus.workout ?? plansStatus.workout),
-          }
-        }
-      } catch {
-        console.warn("[TRIAL] Assinatura ativa; geração ainda não concluída.")
-      } finally {
-        clearTimeout(timeout)
-        request.signal.removeEventListener("abort", cancel)
-      }
-    }
-
-    let welcomeEmailSent = false
-    if (!activation.alreadyActive && process.env.RESEND_API_KEY && !request.signal.aborted) {
-      try {
-        const resend = new Resend(process.env.RESEND_API_KEY)
-        const result = await resend.emails.send({
-          from: "FitGoal <noreply@fitgoal.com.br>",
-          replyTo: "suporte@fitgoal.com.br",
-          to: cleanEmail,
-          subject: "Seu trial gratuito de 7 dias foi ativado!",
-          html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;background:#0f172a;color:#fff;padding:32px;border-radius:12px">
-            <h1 style="color:#84cc16">FitGoal</h1>
-            <h2>Olá, ${escapeHtml(displayName)}!</h2>
-            <p>Seu trial gratuito de 7 dias está ativo até ${activation.expiry.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}.</p>
-            <p>${plansReady ? "Seus planos estão disponíveis." : "A geração dos planos ainda não foi concluída. Consulte seu painel para verificar ou gerar os planos pendentes."}</p>
-            <p>Acesse o FitGoal usando o email e a senha que você cadastrou. Caso precise, use “Esqueceu a senha?” na tela de login.</p>
-            <p>Equipe FitGoal</p>
-          </div>`,
-        })
-        welcomeEmailSent = !result.error
-      } catch {
-        console.warn("[TRIAL] Email de boas-vindas não enviado.")
-      }
-    }
-
+    // The entitlement is committed before generation. The server owns the
+    // initial preparation job, so closing the browser doesn't cancel it.
+    const existing = planState(activation.current)
+    const preparation = await scheduleActivationPreparation(uid, true).catch(() => ({
+      plansReady: existing.ready, status: "unavailable", emailConfigured: false, emailSent: false, canRetry: false,
+    }))
     return NextResponse.json({
-      success: true, plansReady, plansStatus,
-      message: plansReady ? "Trial ativado e planos disponíveis." : "Trial ativo. Existem planos pendentes; confira seu painel.",
-      userId: uid,
-      isNewUser: false, // Authentication UID already exists; no account was created here.
-      alreadyActive: activation.alreadyActive,
+      success: true, ...preparation,
+      message: preparation.plansReady ? "Trial ativado e planos disponíveis." : "Trial ativo. Estamos preparando seus planos.",
+      userId: uid, isNewUser: false, alreadyActive: activation.alreadyActive,
       expirationDate: activation.expiry.toISOString(),
-      welcomeEmailSent,
+      welcomeEmailSent: preparation.emailSent,
     })
   } catch (error) {
     if (error instanceof TrialConflict) return NextResponse.json({ error: error.message }, { status: 409 })

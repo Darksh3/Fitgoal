@@ -42,6 +42,7 @@ async function harness(mode="live", { paymentMethod="card", status="CONFIRMED", 
   set("payments/"+paymentId,{orderId,userId:uid,uid,gateway:"asaas",paymentId,amountCents,currency:"BRL",mode,test:mode==="test",status:"PENDING"})
   let payment={id:paymentId,customer:"cus_example",externalReference:orderId,status,billingType:paymentMethod==="card"?"CREDIT_CARD":paymentMethod.toUpperCase(),value:amountCents/100}
   let providerCalls=0
+  const preparations=[]
   let queue=Promise.resolve()
   const db={
     collection:(name)=>({doc:(id)=>({key:name+"/"+id,get:async()=>snap(name+"/"+id)})}),
@@ -66,6 +67,7 @@ async function harness(mode="live", { paymentMethod="card", status="CONFIRMED", 
     },
   }
   const mocks={
+    scheduleActivationPreparation:async (uid,create)=>{preparations.push([uid,create])},
     admin:{firestore:{FieldValue:{serverTimestamp:()=>new Date()},Timestamp:{fromMillis:(value)=>new Date(value)}}},
     adminDb:db,
     auth:{getUser:async(v)=>v===uid?account:{uid:v,email:"other@example.com",emailVerified:true}},
@@ -78,17 +80,19 @@ async function harness(mode="live", { paymentMethod="card", status="CONFIRMED", 
   const key="__fitgoal_mock_"+randomUUID()
   globalThis[key]=mocks
   const transformed=source
+    .replace('import { scheduleActivationPreparation } from "@/lib/activation-preparation"','')
+    .replace('"@/lib/activation-preparation-core"',JSON.stringify(new URL("../lib/activation-preparation-core.ts",import.meta.url).href))
     .replace('import Stripe from "stripe"','')
     .replace('import { admin, adminDb, auth } from "@/lib/firebaseAdmin"','')
     .replace('import { checkoutIdentity, configuredCheckoutMode, asaasConfig, asaasCall } from "@/lib/checkout-orders"','')
     .replace('"@/lib/checkout-catalog"',JSON.stringify(new URL("../lib/checkout-catalog.ts",import.meta.url).href))
     .replace('"@/lib/checkout-fulfillment-core"',JSON.stringify(new URL("../lib/checkout-fulfillment-core.ts",import.meta.url).href))
   assert.ok(!transformed.includes('from "@/'),"all external integrations must be injected in test")
-  const bindings="const {admin,adminDb,auth,checkoutIdentity,configuredCheckoutMode,asaasConfig,asaasCall,Stripe}=globalThis["+JSON.stringify(key)+"];\n"
+  const bindings="const {admin,adminDb,auth,checkoutIdentity,configuredCheckoutMode,asaasConfig,asaasCall,Stripe,scheduleActivationPreparation}=globalThis["+JSON.stringify(key)+"];\n"
   let svc
   try{svc=await import("data:text/javascript;base64,"+Buffer.from(stripTypeScriptTypes(bindings+transformed)).toString("base64"))}
   finally{delete globalThis[key]}
-  return {svc,records,set,get,existingExpiry,initialUser,providerCalls:()=>providerCalls,
+  return {svc,records,set,get,preparations,existingExpiry,initialUser,providerCalls:()=>providerCalls,
     patchPayment:(patch)=>{payment={...payment,...patch}}}
 }
 test("simulated concurrent Asaas webhooks and owner reconciliation grant one term, one receipt and one job",()=>withEnvironment("live",async()=>{
@@ -101,6 +105,8 @@ test("simulated concurrent Asaas webhooks and owner reconciliation grant one ter
   assert.equal(h.get("paymentReceipts/"+orderId).entitlementGranted,true)
   assert.equal(h.get("leads/"+uid).status,"customer")
   assert.equal(h.get("postPurchaseJobs/"+orderId).status,"pending")
+  assert.ok(h.preparations.length > 0)
+  assert.ok(h.preparations.every(call=>call[0]===uid&&call[1]===true))
   const response=await h.svc.ownedPaymentStatus(request(),{paymentId})
   assert.equal((await response.json()).entitlementGranted,true)
   const before=h.providerCalls()
@@ -116,6 +122,7 @@ test("sandbox receipt never updates users/leads/jobs even with a complete paid c
   assert.deepEqual(h.get("leads/"+uid),beforeLead)
   assert.equal(h.get("paymentReceipts/"+orderId).entitlementGranted,false)
   assert.equal(h.get("postPurchaseJobs/"+orderId),undefined)
+  assert.equal(h.preparations.length,0)
   const state=await (await h.svc.ownedPaymentStatus(request(),{paymentId})).json()
   assert.equal(state.test,true)
   assert.equal(state.simulatedFulfillment,true)

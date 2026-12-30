@@ -1,5 +1,6 @@
 import { ownedPaymentStatus, readReconcileBody, reconciliationError } from "@/lib/checkout-fulfillment"
 
+export const maxDuration = 150
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 

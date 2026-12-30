@@ -1,12 +1,15 @@
+import Link from "next/link"
+import { ArrowLeft } from "lucide-react"
 import ChatInterface from "@/components/chat-interface"
+import styles from "@/components/iza-chat.module.css"
 
 export default function ChatPage() {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-900 to-gray-800 p-4 flex items-center justify-center">
-      <div className="w-full max-w-4xl">
-        <h1 className="text-3xl font-bold text-white text-center mb-8">Assistente de Fitness com IA</h1>
+    <main className={styles.standalone}>
+      <div className={styles.standaloneInner}>
+        <Link href="/dashboard" className={styles.back}><ArrowLeft size={16} aria-hidden="true" /> Visão geral</Link>
         <ChatInterface />
       </div>
-    </div>
+    </main>
   )
 }

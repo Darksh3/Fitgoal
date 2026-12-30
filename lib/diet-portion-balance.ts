@@ -1,5 +1,5 @@
 import { solveLinearProgram } from "@/lib/diet-linear-solver"
-import { allowedFoodsForDiet, foodFromCatalog, type CatalogFood } from "@/lib/verified-food-catalog"
+import { allowedFoodsForProfile, foodRestrictionProfile, restrictedDietErrors, foodFromCatalog, type CatalogFood } from "@/lib/verified-food-catalog"
 import { parseNutritionNumber, validateAndCalculateDiet, NUTRITION_TARGET_TOLERANCE, withinNutritionTarget, getMealFoodLimit, isRicePortion, explicitFoodWeightGrams, mealCompositionErrors, MAX_RICE_GRAMS_PER_MEAL, type NutritionTotals } from "@/lib/plan-optimization-rules"
 
 const keys = ["calories", "protein", "carbs", "fats"] as const
@@ -69,11 +69,7 @@ const asTotals = (values: number[]): NutritionTotals => ({
 })
 
 function referenceCatalog(quiz: any): readonly CatalogFood[] {
-  // Never increase portions automatically for declared allergies or unknown
-  // restrictive diets. The original AI path remains subject to its validation.
-  if (quiz?.allergies === "sim" || String(quiz?.allergyDetails || "").trim() ||
-      (Array.isArray(quiz?.foodRestrictions) ? quiz.foodRestrictions.length > 0 : !!quiz?.foodRestrictions)) return []
-  return allowedFoodsForDiet(quiz?.diet === "onivora" ? "nao-sigo" : quiz?.diet)
+  return allowedFoodsForProfile(quiz)
 }
 
 export function referenceFoodPrompt(quiz: any): string {
@@ -83,9 +79,9 @@ export function referenceFoodPrompt(quiz: any): string {
     `${id} | ${name} | ${calories} / ${protein} / ${carbs} / ${fats}`).join("\n")
   return `REFERÊNCIAS TACO — ID | nome exato e preparo | kcal / proteína / carboidratos / gorduras por 100g:
 ${rows}
-Não são uma lista obrigatória. Priorize a escolha do quiz e use referências verificadas para as principais fontes de energia e macros quando forem compatíveis com o perfil e o preparo desejado.
+${foodRestrictionProfile(quiz).active ? "Com restrições registradas, esta é a lista obrigatória de preparações verificáveis." : "Não são uma lista obrigatória."} Priorize a escolha do quiz e use referências verificadas para as principais fontes de energia e macros quando forem compatíveis com o perfil e o preparo desejado.
 Para cada alimento dessa tabela, prefira retornar o próprio ID em name (ex.: "taco-3" quando a preparação escolhida é essa); o servidor resolve para o nome legível. Também é aceito name exato da linha e catalogId igual ao ID da linha (campo opcional já usado nas referências). Use quantity com gramas inteiras da preparação comestível. Não use somente unidades, colheres ou xícaras para itens da tabela. O servidor recalcula os nutrientes a partir do peso real informado e pode ajustar porções dentro dos limites.
-Para alimentos fora da tabela, mantenha name e quantity específicos, não informe catalogId e use a composição real do alimento correspondente. Não associe ID de preparação/variedade diferente nem escolha itens da tabela apenas para fechar números.
+${foodRestrictionProfile(quiz).active ? "Não use alimentos fora desta tabela neste perfil com restrições." : "Para alimentos fora da tabela, mantenha name e quantity específicos, não informe catalogId e use a composição real do alimento correspondente."} Não associe ID de preparação/variedade diferente nem escolha itens da tabela apenas para fechar números.
 Mantenha as restrições e preferências. Respeite a regra de composição das refeições (até seis itens apenas no almoço/jantar, cinco nos demais, dois na ceia).`
 
 }
@@ -115,6 +111,7 @@ export function balanceDietPortions(
 ): BalanceResult {
   const unchanged: BalanceResult = { plan: input, matched: 0, adjusted: 0, status: "not_applicable" }
   const catalog = referenceCatalog(quiz)
+  const restricted = foodRestrictionProfile(quiz).active
   if (!catalog.length) {
     const hasReference = Array.isArray(input?.meals) && input.meals.some((meal: any) => Array.isArray(meal?.foods) &&
       meal.foods.some((food: any) => /^taco-\d+$/i.test(String(food?.name || "").trim()) || String(food?.catalogId || "").trim()))
@@ -157,10 +154,13 @@ export function balanceDietPortions(
         return { ...unchanged, diagnostics, errors: [`Refeição ${meal + 1}: identificador de referência incompatível com o alimento ou o perfil.`] }
       }
       const amount = gramQuantity(food?.quantity)
-      if (!entry) unmatched(meal, food, "unknown")
+      if (!entry) {
+        unmatched(meal, food, "unknown")
+        if (restricted) return { ...unchanged, diagnostics, errors: [`Refeição ${meal + 1}: alimento não verificado para as restrições registradas.`] }
+      }
       else if (amount === null) {
         unmatched(meal, food, "quantity")
-        if (hasId) return { ...unchanged, diagnostics, errors: [`Refeição ${meal + 1}: informe o peso explícito em gramas do alimento de referência.`] }
+        if (hasId || restricted) return { ...unchanged, diagnostics, errors: [`Refeição ${meal + 1}: informe o peso explícito em gramas do alimento de referência.`] }
       }
       if (entry && amount !== null) {
         diagnostics.referenceIds.push(entry.id)
@@ -190,6 +190,8 @@ export function balanceDietPortions(
     }
   }
   if (!portions.length) return { ...unchanged, diagnostics }
+  const restrictionErrors=restrictedDietErrors(plan,quiz)
+  if(restrictionErrors.length) return {...unchanged, diagnostics, errors:restrictionErrors}
   const base: BalanceResult = { plan, matched: portions.length, adjusted: 0, status: "reference_only", diagnostics }
   // Validate every unchanged item's reported values and every verified item.
   // Never repair malformed or arithmetically inconsistent unknown foods.

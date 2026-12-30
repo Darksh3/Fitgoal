@@ -5,13 +5,14 @@ import { useRouter } from "next/navigation"
 import Image from "next/image"
 import {
   ArrowRight, ArrowUpRight, CalendarDays, Camera, Check, ChevronDown,
-  CircleCheck, Clock, Dumbbell, HeartPulse, LockKeyhole, Scale, Sparkles, Utensils,
+  CircleCheck, Clock, Dumbbell, LockKeyhole, Scale, Sparkles, Utensils,
 } from "lucide-react"
 import { db, auth } from "@/lib/firebaseClient"
 import { doc, getDoc, updateDoc } from "firebase/firestore"
 import { onAuthStateChanged } from "firebase/auth"
 import { usePixel } from "@/components/pixel-tracker"
 import styles from "./premium-results.module.css"
+import { SUPPORT_EMAIL, SUPPORT_MAILTO, SUPPORT_WHATSAPP, SUPPORT_PHONE, BUSINESS_LEGAL_NAME, BUSINESS_CNPJ } from "@/lib/fitgoal-contact"
 import { GoalJourney, JourneyTimeline } from "@/components/onboarding-journey"
 
 type QuizRecord = Record<string, unknown>
@@ -36,7 +37,7 @@ const QUESTIONS = [
   { title: "Preciso informar cartão de crédito?", answer: "Não. O teste gratuito não exige cartão nem gera cobrança durante o período de teste. Se quiser continuar com o plano pago, confira as condições apresentadas no checkout." },
   { title: "Posso ajustar meus planos?", answer: "Sim. Na área do aluno você pode substituir alimentos e exercícios, acompanhar sua evolução e revisar sugestões de ajuste." },
   { title: "Quem cria o meu treino e minha dieta?", answer: "O sistema de IA do FitGoal utiliza as respostas do quiz para personalizar os planos. As recomendações não substituem avaliação individual de um profissional de saúde, especialmente se você tiver alguma condição de saúde ou restrição específica." },
-  { title: "Como recebo acesso ou peço ajuda?", answer: "Inicie seu teste ou escolha o plano pago para concluir o cadastro. Se precisar de ajuda, entre em contato pelo e-mail de suporte do FitGoal." },
+  { title: "Como recebo acesso ou peço ajuda?", answer: "Inicie seu teste ou escolha o plano pago para concluir o cadastro." },
 ]
 
 function asRecord(value: unknown): QuizRecord | null {
@@ -132,6 +133,10 @@ function describeQuiz(data: QuizRecord) {
     session: sessionLabels[session] || "Não informado",
     experience: experienceLabels[experience] || null,
     body: bodyReference(data),
+    age: numeric(getQuizValue(data, "age")),
+    height: numeric(getQuizValue(data, "height")),
+    experienceValue: experience,
+    weightUnit: getQuizValue(data, "weightUnit"),
   }
 }
 
@@ -381,7 +386,7 @@ export default function QuizResultsPage() {
             <p>Seu objetivo é o ponto de partida. Acompanharemos sua evolução para revisar o plano quando necessário.</p>
           </div>
           <div className={styles.journeyLayout}>
-            <GoalJourney current={profile.weight} target={profile.target} direction={profile.direction}/>
+            <GoalJourney current={profile.weight} target={profile.target} direction={profile.direction} age={profile.age} height={profile.height} experience={profile.experienceValue} weightUnit={profile.weightUnit}/>
             <JourneyTimeline/>
           </div>
         </section>
@@ -444,7 +449,7 @@ export default function QuizResultsPage() {
             {QUESTIONS.map(({ title, answer }) => (
               <details key={title}>
                 <summary>{title}<ChevronDown size={20} aria-hidden="true" /></summary>
-                <p>{answer}</p>
+                <p>{answer}{title === "Como recebo acesso ou peço ajuda?" && <> Precisa de ajuda? Fale pelo <a className={styles.supportLink} href={SUPPORT_MAILTO}>e-mail {SUPPORT_EMAIL}</a> ou <a className={styles.supportLink} href={SUPPORT_WHATSAPP} target="_blank" rel="noopener noreferrer">WhatsApp {SUPPORT_PHONE}</a>.</>}</p>
               </details>
             ))}
           </div>
@@ -458,9 +463,10 @@ export default function QuizResultsPage() {
             <a href="/termos-condicoes">Termos de serviço</a>
             <a href="/politica-privacidade">Privacidade</a>
             <a href="/politica-reembolso">Reembolso</a>
-            <a href="mailto:suporte@fitgoal.com.br">Suporte</a>
+            <a className={styles.supportLink} href={SUPPORT_MAILTO}>E-mail</a>
+            <a className={styles.supportLink} href={SUPPORT_WHATSAPP} target="_blank" rel="noopener noreferrer">WhatsApp</a>
           </div>
-          <p><HeartPulse size={15} aria-hidden="true" /> Seus objetivos, no seu ritmo.</p>
+          <p className={styles.company}>FitGoal · {BUSINESS_LEGAL_NAME}<br/>CNPJ: {BUSINESS_CNPJ}<br/>© {new Date().getFullYear()} FitGoal. Todos os direitos reservados.</p>
         </div>
       </footer>
 

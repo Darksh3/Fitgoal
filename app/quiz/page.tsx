@@ -2997,7 +2997,7 @@ export default function QuizPage() {
           {checkpoint === null ? renderStep() : (
             <div className={styles.screen}>
               {checkpoint === 11
-                ? <ProfileCheckpoint goals={quizData.goal} current={quizData.weight} target={quizData.targetWeight}/>
+                ? <ProfileCheckpoint goals={quizData.goal} current={quizData.weight} target={quizData.targetWeight} age={quizData.age} height={quizData.height} experience={quizData.strengthTraining || quizData.experience} weightUnit={quizData.weightUnit}/>
                 : <RoutineCheckpoint trainingDays={quizData.trainingDays} workoutTime={quizData.workoutTime} equipment={quizData.equipment} previousProblems={quizData.previousProblems}/>}
               <button type="button" className={styles.primary} onClick={continueCheckpoint}>Continuar <ArrowRight size={18} aria-hidden="true"/></button>
             </div>

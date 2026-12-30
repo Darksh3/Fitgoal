@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react"
 import { CalendarDays, CheckCircle, ChevronRight, Dumbbell, Camera, Target, Utensils } from "lucide-react"
-import { weightGoalChart, goalCurveSvg, planningReviewDate, goalDirection, trainingEquipmentLabel, workoutTimeLabel } from "@/lib/onboarding-journey"
+import { weightGoalChart, goalCurveSvg, goalPlanningScenario, goalDirection, trainingEquipmentLabel, workoutTimeLabel } from "@/lib/onboarding-journey"
 import styles from "./onboarding-journey.module.css"
 
 export function FitGoalOrb({ compact = false }: { compact?: boolean }) {
@@ -32,30 +32,31 @@ export function FitGoalOrb({ compact = false }: { compact?: boolean }) {
 
 function kg(value: number) { return value.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " kg" }
 
-export function GoalJourney({ current, target, direction }: { current: unknown; target: unknown; direction: string }) {
+export function GoalJourney({ current, target, direction, age, height, experience, weightUnit }: { current: unknown; target: unknown; direction: string; age?: unknown; height?: unknown; experience?: unknown; weightUnit?: unknown }) {
   const chart = weightGoalChart(current, target)
-  const [review] = useState(() => planningReviewDate())
-  const artwork = goalCurveSvg(current, target)
+  const [startDate] = useState(() => new Date())
+  const estimate = goalPlanningScenario({ current, target, direction, age, height, experience, weightUnit }, startDate)
+  const artwork = goalCurveSvg(current, target, estimate?.kind === "weight" ? estimate.date : undefined)
   return <div className={styles.journeyCard}>
     <div className={styles.journeyHeading}><div><span className={styles.kicker}>Seu ponto de partida</span><h3>{direction}</h3></div><Target size={23} aria-hidden="true"/></div>
     {chart && <>
       <div className={styles.chartMetrics}><div><span>Peso informado</span><strong>{kg(chart.start)}</strong></div><ChevronRight aria-hidden="true" size={20}/><div><span>Meta informada</span><strong>{kg(chart.goal)}</strong></div></div>
       {artwork && <div className={styles.curvePanel}>
         <div className={styles.curveCaption}>Direção do objetivo <span>Ilustração</span></div>
-        <img className={styles.chart} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(artwork)}`} alt={`Peso informado: ${kg(chart.start)}. Meta: ${kg(chart.goal)}. Curva ilustrativa sem previsão de peso ao longo do tempo.`} />
+        <img className={styles.chart} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(artwork)}`} alt={`Peso informado: ${kg(chart.start)}. Meta: ${kg(chart.goal)}. Curva ilustrativa; a data, quando presente, representa um cenário de planejamento.`} />
       </div>}
       <div className={styles.chartLegend}><span><i/> Ponto de partida</span><span><i/> Meta informada</span></div>
     </>}
-    <div className={styles.reviewDate}><CalendarDays size={21} aria-hidden="true"/><div><span>Primeira revisão sugerida, se começar hoje</span><strong>{review || "Em 4 semanas"}</strong></div></div>
-    <p className={styles.note}>{direction === "Recomposição corporal" || chart?.equal ? "A evolução também será acompanhada por desempenho, medidas e registros de progresso, não só pelo peso. " : ""}O gráfico apresenta a meta, não uma previsão. A data é um marco para reavaliar seu plano, não uma garantia de resultado.</p>
+    <div className={styles.reviewDate}><CalendarDays size={21} aria-hidden="true"/><div><span>{estimate?.kind === "weight" ? "Estimativa inicial para se aproximar da meta" : "Horizonte inicial de evolução"}</span><strong>{estimate?.label || "A definir com sua evolução"}</strong></div></div>
+    <p className={styles.note}>{estimate?.kind === "recomposition" ? "Na recomposição, a balança não revela sozinha os ganhos de músculo e mudanças de gordura. A data indica o horizonte de avaliação, não a chegada a um peso específico. " : estimate ? "Cenário de planejamento, condicionado à evolução individual e à regularidade; não representa garantia de atingir a meta. " : "O prazo será avaliado com dados de evolução suficientes. "}Acompanharemos desempenho, medidas e registros para reavaliar a estratégia.</p>
   </div>
 }
 
-export function ProfileCheckpoint({ goals, current, target }: { goals: string[]; current: unknown; target: unknown }) {
+export function ProfileCheckpoint({ goals, current, target, age, height, experience, weightUnit }: { goals: string[]; current: unknown; target: unknown; age?: unknown; height?: unknown; experience?: unknown; weightUnit?: unknown }) {
   return <div className={styles.checkpoint}>
     <FitGoalOrb compact/>
     <div className={styles.center}><h2>Seu perfil está ganhando forma.</h2><p>Suas respostas nos dão o ponto de partida. Vamos adaptar o plano aos seus objetivos, sem tratar sua meta como uma promessa de resultado.</p></div>
-    <GoalJourney current={current} target={target} direction={goalDirection(goals)}/>
+    <GoalJourney current={current} target={target} direction={goalDirection(goals)} age={age} height={height} experience={experience} weightUnit={weightUnit}/>
   </div>
 }
 

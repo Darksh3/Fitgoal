@@ -3,6 +3,8 @@ import { adminDb } from "@/lib/firebaseAdmin"
 import { requireUser } from "@/lib/require-user"
 import { foodNameKey, foodPreferenceContext, readAdjustmentMacros, validateAdjustmentFood, validateAdjustmentMeal } from "@/lib/food-adjustment-validation"
 import { mealCulinaryErrors, MEAL_COMPOSITION_GUIDANCE, MAX_RICE_GRAMS_PER_MEAL, getMealFoodLimit, NUTRITION_TARGET_TOLERANCE } from "@/lib/plan-optimization-rules"
+import { restrictedDietPrompt, restrictedFoodErrors, foodRestrictionProfile, exactRestrictedFood, foodFromCatalog, RESTRICTION_REVIEW_MESSAGE } from "@/lib/verified-food-catalog"
+import { explicitFoodWeightGrams } from "@/lib/plan-optimization-rules"
 import { generateText } from "ai"
 import { openai } from "@ai-sdk/openai"
 
@@ -35,7 +37,10 @@ export async function POST(request: NextRequest) {
     const userId = identity.uid
     const userDoc = await adminDb.collection("users").doc(userId).get()
     const userData = userDoc.data() || {}
-    const quiz = userData.quizData ?? (await adminDb.collection("leads").doc(userId).get()).data()?.quizData
+    const savedQuiz = userData.quizData ?? (await adminDb.collection("leads").doc(userId).get()).data()?.quizData
+    const quiz = { ...savedQuiz, allergyDetails:[savedQuiz?.allergyDetails,userData.personalData?.allergies] }
+    const profile = foodRestrictionProfile(quiz,userPreferences)
+    if(profile.unresolved.length) return NextResponse.json({error: RESTRICTION_REVIEW_MESSAGE}, {status:422})
     const preferenceContext = foodPreferenceContext(quiz, userPreferences)
 
     const expensiveIngredientsInBrazil = [
@@ -53,8 +58,9 @@ export async function POST(request: NextRequest) {
 
     const allergiesAndRestrictions = [
       preferenceContext,
+      restrictedDietPrompt(quiz,userPreferences),
       `IMPORTANTE: Evite COMPLETAMENTE estes ingredientes (caros no Brasil): ${expensiveIngredientsInBrazil.join(", ")}. 
-      Prefira alimentos acessíveis e comuns no Brasil como: ovos, frango, arroz, feijão, batata, banana, maçã, cenoura, brócolis, carne vermelha, iogurte, leite, pão, batata doce.`,
+      Prefira alimentos brasileiros acessíveis e comuns que estejam permitidos pelas restrições e referências registradas.`,
     ].filter(Boolean)
 
     // Extrair nomes dos alimentos já presentes na refeição
@@ -145,7 +151,7 @@ Retorne JSON com nova refeição equivalente. Informe os valores de cada aliment
 
     let substitutionData
     // Allow a single corrective attempt for a full meal; never save invalid candidates.
-    const maxAttempts = type === "meal" ? 2 : 1
+    const maxAttempts = type === "meal" || profile.active ? 2 : 1
     let correction = ""
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       let aiResponse
@@ -172,12 +178,21 @@ Retorne JSON com nova refeição equivalente. Informe os valores de cada aliment
         continue
       }
 
+      // Recompute restricted catalog portions from the table, not AI guesses;
+      // reject mismatched preparation IDs and unidentifiable ingredients.
+      const verifyFood = (food:any) => {
+        if(!profile.active) return food
+        const entry=exactRestrictedFood(food,quiz,userPreferences)
+        const grams=explicitFoodWeightGrams(food?.quantity)
+        if(!entry||grams===null||!Number.isSafeInteger(grams)) return null
+        try { return {...foodFromCatalog(entry,grams),reason:"Preparação verificada no catálogo; confira rótulo e contaminação cruzada."} } catch { return null }
+      }
       if (type === "food") {
         const existing = new Set(mealFoods.map((food: any) => foodNameKey(typeof food === "string" ? food : food?.name)))
         const remaining = mealFoods.filter((f: any) => foodNameKey(typeof f === "string" ? f : f?.name) !== foodNameKey(currentItem?.name || currentItem))
         const beforeErrors = new Set(mealCulinaryErrors({name:mealContext,foods:remaining}))
         const substitutes = Array.isArray(candidate?.substitutes)
-          ? candidate.substitutes.map(validateAdjustmentFood).filter((food: any) => food && !existing.has(foodNameKey(food.name)) &&
+          ? candidate.substitutes.map(verifyFood).map(validateAdjustmentFood).filter((food: any) => food && !existing.has(foodNameKey(food.name)) &&
             mealCulinaryErrors({name:mealContext,foods:[...remaining,food]}).every(error=>beforeErrors.has(error)))
           : []
         const uniqueSubstitutes = substitutes.filter((food: any, index: number) =>
@@ -186,13 +201,17 @@ Retorne JSON com nova refeição equivalente. Informe os valores de cada aliment
           substitutionData = { substitutes: uniqueSubstitutes }
           break
         }
+        correction = "Alimentos incompatíveis, repetidos ou sem porções verificáveis"
       } else {
-        const { meal, errors } = validateAdjustmentMeal(candidate?.meal, mealContext, normalizedMacros)
-        if (meal) {
+        const prepared = profile.active && Array.isArray(candidate?.meal?.foods) ?
+          {...candidate.meal,foods:candidate.meal.foods.map(verifyFood)} : candidate?.meal
+        const { meal, errors } = validateAdjustmentMeal(prepared, mealContext, normalizedMacros)
+        const restrictionErrors=restrictedFoodErrors(meal?.foods??[],quiz,userPreferences)
+        if (meal && !restrictionErrors.length) {
           substitutionData = { meal }
           break
         }
-        correction = errors.join("; ")
+        correction = [...errors,...restrictionErrors].join("; ")
         console.warn("[SUBSTITUTE MEAL] Candidate failed validation", { attempt })
       }
     }

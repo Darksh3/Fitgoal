@@ -1335,6 +1335,7 @@ export default function AnaliseCorporalPage() {
                                       <span className="font-medium block">Gordura corporal — referência registrada:</span>
                                       <span className="font-medium block">
                                         {photo.analysis.composicaoCorporal.percentualGorduraEstimado?.includes("referência do quiz") ||
+                                          /^\d{1,3}(?:,\d{1,2})?% \(informado em Meus dados, não confirmado\)$/.test(photo.analysis.composicaoCorporal.percentualGorduraEstimado || "") ||
                                           photo.analysis.composicaoCorporal.percentualGorduraEstimado === "Sem medida registrada"
                                           ? photo.analysis.composicaoCorporal.percentualGorduraEstimado
                                           : "Sem medida registrada nesta avaliação"}
@@ -1593,3 +1594,4 @@ export default function AnaliseCorporalPage() {
     </div>
   )
 }
+

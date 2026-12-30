@@ -81,12 +81,20 @@ copy('server-plan-generation.ts', '../lib/server-plan-generation.ts', {
   '"@/lib/require-user"': '"./require-user.ts"',
   '"@/app/api/generate-plans-on-demand/route"': '"./generate.mjs"',
 })
+writeFileSync(join(temp, 'preparation.mjs'), `
+import {state} from './mock.mjs'
+export async function scheduleActivationPreparation(uid,create) {
+  state.calls.push(['prepare',uid,create])
+  return {plansReady:false,status:'preparing',emailConfigured:true,emailSent:false,canRetry:false}
+}
+`)
+copy('preparation-core.ts', '../lib/activation-preparation-core.ts')
 copy('trial-route.ts', '../app/api/start-trial/route.ts', {
   '"next/server"': '"./mock.mjs"',
   '"@/lib/firebaseAdmin"': '"./mock.mjs"',
   '"@/lib/require-user"': '"./require-user.ts"',
-  '"@/lib/server-plan-generation"': '"./server-plan-generation.ts"',
-  '"resend"': '"./mock.mjs"',
+  '"@/lib/activation-preparation"': '"./preparation.mjs"',
+  '"@/lib/activation-preparation-core"': '"./preparation-core.ts"',
 })
 copy('cleanup-route.ts', '../app/api/cleanup-user/route.ts', {
   '"next/server"': '"./mock.mjs"',
@@ -172,13 +180,15 @@ test('trial writes one ledger marker, keeps quiz data, and preserves expiration 
   const first = await startTrial(trialReq())
   assert.equal(first.status, 200)
   const payload = await first.json()
-  assert.equal(payload.plansReady, true)
+  assert.equal(payload.plansReady, false)
+  assert.equal(payload.status,'preparing')
   assert.equal(payload.alreadyActive, false)
   assert.equal(claimCount(), 1)
   assert.equal(state.records.get('users/'+uid).subscriptionStatus, 'active')
   assert.deepEqual(state.records.get('users/'+uid).quizData, { syntheticFixture: true })
   assert.equal(state.records.get('leads/'+uid).hasTrialActivated, true)
-  assert.deepEqual(state.calls.find(call => call[0] === 'generate'), ['generate', uid, 'both', false])
+  assert.deepEqual(state.calls.find(call => call[0] === 'prepare'), ['prepare', uid, true])
+  assert.equal(state.calls.some(call=>call[0]==='generate'),false)
   const second = await startTrial(trialReq())
   assert.equal(second.status, 200)
   const retry = await second.json()
@@ -231,7 +241,8 @@ test('trial scope detects preserved diet; partial generation does not falsely cl
   const response = await startTrial(trialReq())
   assert.equal(response.status, 200)
   assert.equal((await response.json()).plansReady, false)
-  assert.deepEqual(state.calls.find(call => call[0] === 'generate'), ['generate', uid, 'workout', false])
+  assert.deepEqual(state.calls.find(call => call[0] === 'prepare'), ['prepare', uid, true])
+  assert.equal(state.calls.some(call=>call[0]==='generate'),false)
   assert.equal(state.records.get('users/'+uid).subscriptionStatus, 'active')
   assert.ok(state.records.get('users/'+uid).dietPlan)
 })
@@ -243,7 +254,7 @@ test('failed trial transaction rolls back ledger, user, and lead', async () => {
   assert.equal(claimCount(), 0)
   assert.equal(state.records.get('users/'+uid).subscriptionStatus, undefined)
   assert.equal(state.records.get('leads/'+uid).hasTrialActivated, undefined)
-  assert.equal(state.calls.some(call => call[0] === 'generate'), false)
+  assert.equal(state.calls.some(call => call[0] === 'generate' || call[0] === 'prepare'), false)
 })
 
 test('cleanup requires owner, explicit confirmation and recent authentication; deletes exact UID only', async () => {

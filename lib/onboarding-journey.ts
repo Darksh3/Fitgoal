@@ -1,4 +1,4 @@
-// Visual planning only. No caloric recommendation, predicted weight or target-achievement date.
+// Visual planning only; dates are conditional planning scenarios, never predicted body composition or a calorie prescription.
 export const REVIEW_INTERVAL_DAYS = 28
 
 export function parseJourneyWeight(value: unknown): number | null {
@@ -50,10 +50,11 @@ function formatChartWeight(weight: number) {
 
 // All content below is generated from validated numbers and constant labels.
 // Each SVG is rendered in its own image, keeping gradient IDs isolated.
-export function goalCurveSvg(current: unknown, target: unknown): string | null {
+export function goalCurveSvg(current: unknown, target: unknown, estimatedDate?: Date): string | null {
   const chart = weightGoalChart(current, target)
   if (!chart) return null
   const label = formatChartWeight(chart.goal) + " kg"
+  const endLabel = estimatedDate && Number.isFinite(estimatedDate.getTime()) ? new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "America/Sao_Paulo" }).format(estimatedDate) : "Meta informada"
   const bubbleWidth = Math.max(70, label.length * 7.5 + 16)
   const bubbleX = GRAPH.right - bubbleWidth - 15
   const bubbleY = Math.max(2, chart.goalY - 46 - (chart.start > chart.goal ? 24 : 0))
@@ -79,7 +80,7 @@ export function goalCurveSvg(current: unknown, target: unknown): string | null {
     <line x1="40" y1="177" x2="342" y2="177" stroke="#344151"/>
     <text x="40" y="192" font-size="10" fill="#aab7c8">Hoje</text>
     <text x="184" y="192" text-anchor="middle" font-size="10" fill="#aab7c8">Trajeto ilustrativo</text>
-    <text x="342" y="192" text-anchor="end" font-size="10" fill="#aab7c8">Meta informada</text>
+    <text x="342" y="192" text-anchor="end" font-size="10" fill="#aab7c8">${endLabel}</text>
   </svg>`
 }
 
@@ -91,6 +92,42 @@ export function planningReviewDate(now: Date = new Date()): string {
   const read = (type: string) => Number(parts.find(part => part.type === type)?.value)
   const day = new Date(Date.UTC(read("year"), read("month") - 1, read("day") + REVIEW_INTERVAL_DAYS, 12))
   return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "long", year: "numeric" }).format(day)
+}
+
+
+// A conservative planning scenario for approaching a weight reference. It is
+// independent of calorie targets and must not be interpreted as the expected
+// speed of fat loss or muscle gain. Recomposition has no reliable weight
+// trajectory; the date there is explicitly an evaluation horizon.
+export function goalPlanningScenario(input: {
+  current: unknown; target: unknown; direction: string; age: unknown; height: unknown
+  experience?: unknown; weightUnit?: unknown
+}, now = new Date()) {
+  const current = parseJourneyWeight(input.current), target = parseJourneyWeight(input.target)
+  const age = Number(input.age), rawHeight = parseJourneyWeight(input.height)
+  if (current === null || target === null || !rawHeight || !Number.isFinite(age) || age < 18 || age > 80 ||
+      !Number.isFinite(now.getTime()) || (input.weightUnit && input.weightUnit !== "kg")) return null
+  const meters = rawHeight > 3 ? rawHeight / 100 : rawHeight
+  if (meters < 1.2 || meters > 2.2) return null
+  const initialBMI = current / (meters * meters), targetBMI = target / (meters * meters)
+  if (initialBMI < 18.5 || initialBMI >= 40 || targetBMI < 18.5 || targetBMI >= 40 ||
+      Math.abs(target - current) / current > .20) return null
+  const recomposition = input.direction === "Recomposição corporal"
+  const gain = input.direction === "Ganho muscular" && target > current
+  const reduction = input.direction === "Redução de gordura" && target < current
+  if (!recomposition && !gain && !reduction) return null
+  const advanced = /advanced|avan[cç]ad/i.test(String(input.experience ?? ""))
+  const weightGap = Math.abs(target-current)
+  // Scenarios intentionally slower for muscle-focused change and advanced users;
+  // no rate is shown or used to prescribe intake or exercise.
+  const scenarioRate = current * (reduction ? .004 : advanced ? .0015 : .0025)
+  const weeks = Math.max(recomposition ? 16 : 8, Math.ceil(weightGap * .8 / scenarioRate))
+  if (weeks > 104) return null
+  const parts = new Intl.DateTimeFormat("en-CA", {timeZone: "America/Sao_Paulo", year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(now)
+  const get = (type: string) => Number(parts.find(p => p.type === type)?.value)
+  const date = new Date(Date.UTC(get("year"),get("month")-1,get("day")+weeks*7,12))
+  const label = new Intl.DateTimeFormat("pt-BR", {timeZone:"America/Sao_Paulo",day:"2-digit",month:"long",year:"numeric"}).format(date)
+  return {date, label, kind: recomposition ? "recomposition" as const : "weight" as const}
 }
 
 export function goalDirection(goals: readonly string[]) {

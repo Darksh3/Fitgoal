@@ -4,9 +4,9 @@ import { useState, useEffect, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { onAuthStateChanged, signOut } from "firebase/auth"
 import { auth, db } from "@/lib/firebaseClient"
-import { doc, getDoc, updateDoc } from "firebase/firestore"
+import { doc, getDoc, updateDoc, onSnapshot } from "firebase/firestore"
 import { ThemeToggle } from "@/components/theme-toggle"
-import FloatingChat from "@/components/floating-chat"
+import { SUPPORT_CHAT } from "@/lib/fitgoal-contact"
 import ProfilePhoto from "@/components/profile-photo"
 import { readProfilePhoto } from "@/lib/profile-photo"
 import { nutritionNumber, planNutrition, readUserCache, writeUserCache, type ManualDietAdjustments } from "@/lib/client-plan-view"
@@ -79,6 +79,7 @@ export default function DashboardPage() {
   const [profilePhoto, setProfilePhoto] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [quizData, setQuizData] = useState<QuizData | null>(null)
+  const [preparationStatus, setPreparationStatus] = useState<string>("")
   const [dietPlan, setDietPlan] = useState<DietPlan | null>(null)
   const [scientificTarget, setScientificTarget] = useState<number | null>(null)
   const [manualAdjustments, setManualAdjustments] = useState<ManualDietAdjustments | undefined>()
@@ -151,6 +152,7 @@ export default function DashboardPage() {
       setProfilePhoto(null)
       setQuizData(null)
       setDietPlan(null)
+      setPreparationStatus("")
       setScientificTarget(null)
       setManualAdjustments(undefined)
       setSubscriptionExpired(false)
@@ -214,6 +216,48 @@ export default function DashboardPage() {
       }
     }
   }, [quizData])
+
+  useEffect(() => {
+    if (!user?.uid || !db || isDemoMode) return
+    const uid = user.uid
+    const ref = doc(db, "users", uid)
+    return onSnapshot(ref, snap => {
+      if (auth.currentUser?.uid !== uid || !snap.exists()) return
+      const data = snap.data()
+      const diet = [data.dietPlan, data.plans?.dietPlan].find(plan => Array.isArray(plan?.meals) && plan.meals.length > 0)
+      setDietPlan(diet || null)
+      setScientificTarget(nutritionNumber(data.scientificCalculations?.finalCalories) ?? nutritionNumber(data.finalResults?.scientificTarget))
+      setManualAdjustments(data.manualDietAdjustments)
+    }, () => {})
+  }, [user?.uid,isDemoMode])
+
+  useEffect(() => {
+    if (!user?.uid || !user.emailVerified || isDemoMode) return
+    const uid = user.uid
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout>
+    const started = Date.now()
+    const poll = async () => {
+      const current = auth.currentUser
+      if (stopped || current?.uid !== uid) return
+      try {
+        const headers = {Authorization:"Bearer " + await current.getIdToken()}
+        const response = await fetch("/api/activation-preparation", {headers,cache:"no-store"})
+        const result = await response.json()
+        if (stopped || auth.currentUser?.uid !== uid) return
+        if (!response.ok) return
+        setPreparationStatus(result.status)
+        if (result.canRetry) {
+          const resumed = await fetch("/api/activation-preparation", {method:"POST",headers})
+          const status = await resumed.json().catch(()=>null)
+          if (!stopped && auth.currentUser?.uid === uid && resumed.ok && status) setPreparationStatus(status.status)
+        }
+        if (result.status !== "not_started" && (!result.plansReady || !result.emailSent) && Date.now()-started < 5*60_000 && !stopped) timer=setTimeout(poll,10000)
+      } catch {}
+    }
+    timer=setTimeout(poll,1000)
+    return () => { stopped=true;clearTimeout(timer) }
+  }, [user?.uid,isDemoMode])
 
   const loadQuizDataAndGeneratePlans = async (user: any) => {
     let foundQuizData = null
@@ -302,7 +346,12 @@ export default function DashboardPage() {
 
           if (foundQuizData && (!existingDiet || !existingWorkout) && !data.planGenerationStatus?.checkedAt) {
             const scope = existingDiet ? "workout" : existingWorkout ? "diet" : "both"
-            await generatePlans(user, scope)
+            // New activations own a durable job; never launch the legacy direct
+            // generator while that job is running or retryable.
+            const prep = await fetch("/api/activation-preparation", {headers:{Authorization:"Bearer " + await user.getIdToken()},cache:"no-store"}).then(async response => response.ok ? response.json() : null).catch(()=>null)
+            if (auth.currentUser?.uid !== user.uid) return
+            if (prep?.status === "not_started" || (!user.emailVerified && !prep)) await generatePlans(user, scope)
+            else if (prep) setPreparationStatus(prep.status)
             // A resposta 422 pode incluir uma gravação parcial válida. O Firestore é a autoridade.
             const refreshed = await getDoc(userDocRef)
             if (auth.currentUser?.uid !== user.uid) return
@@ -518,7 +567,7 @@ export default function DashboardPage() {
     { icon: Gift, label: "Complementos", action: () => goTo("/dashboard/complementos") },
     { icon: Database, label: "Meus dados", action: () => goTo("/dashboard/dados") },
     { icon: CreditCard, label: "Assinaturas", action: () => goTo("/dashboard/assinatura") },
-    { icon: Phone, label: "Entre em contato", action: () => { setSidebarOpen(false); window.open("https://wa.me/5511999999999?text=Olá! Preciso de ajuda com meu plano fitness.", "_blank", "noopener,noreferrer") } },
+    { icon: Phone, label: "Entre em contato", action: () => { setSidebarOpen(false); window.open(SUPPORT_CHAT, "_blank", "noopener,noreferrer") } },
   ]
   const navContents = (mobile: boolean) => (
     <>
@@ -599,7 +648,7 @@ export default function DashboardPage() {
               <div className={styles.macroGrid}>
                 {macros.map(({label,value}) => <div key={label} className={styles.macroItem}><span className={styles.macroLabel}>{label}</span><strong>{value === null ? "—" : <>{formatNumber(value)} <small>g</small></>}</strong></div>)}
               </div>
-              {!dietPlan && <p className={styles.emptyNote}>Plano alimentar ainda não disponível.</p>}
+              {!dietPlan && <p className={styles.emptyNote}>{preparationStatus === "preparing" ? "Preparando seu plano alimentar. Aguarde ou volte em alguns minutos." : "Plano alimentar ainda não disponível."}</p>}
             </section>
 
             <section className={styles.card} aria-labelledby="training-title">
@@ -638,7 +687,7 @@ export default function DashboardPage() {
             <section className={styles.card} aria-labelledby="goal-title">
               <div className={styles.cardHeader}><div className={styles.cardTitle}><span className={styles.cardIcon}><Target size={21} aria-hidden="true" /></span><h2 id="goal-title">Meu objetivo</h2></div></div>
               <p className={styles.metricValue}>{objective}</p>
-              {quizData?.timeToGoal && <p className={styles.metricCaption}>Meta até {quizData.timeToGoal}</p>}
+              {quizData?.timeToGoal && <p className={styles.metricCaption}>Prazo de referência: {quizData.timeToGoal}</p>}
               <button className={styles.cardLink} type="button" onClick={() => goTo("/dashboard/dados")}>Revisar objetivo <ArrowUpRight size={16} aria-hidden="true" /></button>
               <button className={styles.cardLink} type="button" onClick={() => goTo("/dashboard/progresso")}>Histórico de evolução <ArrowUpRight size={16} aria-hidden="true" /></button>
             </section>
@@ -649,7 +698,6 @@ export default function DashboardPage() {
           </div>
         </div>
       </main>
-      <FloatingChat />
     </div>
   )
 }

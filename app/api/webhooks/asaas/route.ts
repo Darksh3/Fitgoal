@@ -1,6 +1,7 @@
 import { verifyAsaasToken, reconcileWebhook, reconciliationError, reconciliationResponse, readReconcileBody } from "@/lib/checkout-fulfillment"
 import { isPaymentId, ReconciliationError } from "@/lib/checkout-fulfillment-core"
 
+export const maxDuration = 150
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 

@@ -1,6 +1,7 @@
 "use client"
 import { useEffect, useState } from "react"
-import { EmailAuthProvider, createUserWithEmailAndPassword, linkWithCredential, sendEmailVerification, signInWithEmailAndPassword, type User } from "firebase/auth"
+import { EmailAuthProvider, createUserWithEmailAndPassword, linkWithCredential, signInWithEmailAndPassword, type User } from "firebase/auth"
+import { sendFitGoalVerification } from "@/lib/send-verification-client"
 import { Mail, ShieldCheck, Loader2 } from "lucide-react"
 import { auth } from "@/lib/firebaseClient"
 import { Input } from "@/components/ui/input"
@@ -33,7 +34,7 @@ export function CheckoutIdentity({ user, initialEmail, onVerified }: { user:User
     finally {setBusy(false)}
   }
   async function sendVerification(account:User) {
-    await sendEmailVerification(account)
+    await sendFitGoalVerification(account)
     setCooldown(60)
     setNotice("Enviamos um link de confirmação. Abra-o no seu e-mail e volte para continuar.")
   }

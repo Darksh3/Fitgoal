@@ -3,6 +3,7 @@ import { configuredCheckoutMode } from "@/lib/checkout-orders"
 import { reconcileWebhook, reconciliationError, reconciliationResponse } from "@/lib/checkout-fulfillment"
 import { isPaymentId, ReconciliationError } from "@/lib/checkout-fulfillment-core"
 
+export const maxDuration = 150
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 

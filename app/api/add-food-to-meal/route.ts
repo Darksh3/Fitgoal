@@ -3,7 +3,7 @@ import { adminDb } from "@/lib/firebaseAdmin"
 import { requireUser } from "@/lib/require-user"
 import { foodNameKey, foodPreferenceContext, readAdjustmentMacros, validateAdjustmentFood } from "@/lib/food-adjustment-validation"
 import { mealCompositionErrors, getMealFoodLimit, isRicePortion, explicitFoodWeightGrams, MAX_RICE_GRAMS_PER_MEAL, MEAL_COMPOSITION_GUIDANCE, type NutritionTotals } from "@/lib/plan-optimization-rules"
-import { verifiedFoodCatalog, allowedFoodsForDiet, foodFromCatalog, type CatalogFood } from "@/lib/verified-food-catalog"
+import { verifiedFoodCatalog, allowedFoodsForProfile, allowedFoodsForDiet, foodRestrictionProfile, restrictedDietPrompt, RESTRICTED_FOOD_MESSAGE, RESTRICTION_REVIEW_MESSAGE, foodFromCatalog, type CatalogFood } from "@/lib/verified-food-catalog"
 import { generateText } from "ai"
 import { openai } from "@ai-sdk/openai"
 
@@ -43,15 +43,6 @@ function sameFood(a: unknown, b: unknown) {
   if (keyA === keyB) return true
   const first=findReference(name(a)), second=findReference(name(b))
   return !!first && first.id === second?.id
-}
-function hasRestriction(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(hasRestriction)
-  return typeof value === "string" ? value.trim().length>0 : Boolean(value)
-}
-function unrestrictedCatalog(quiz: any, preferences: any) {
-  if (quiz?.allergies !== "nao" ||
-      [quiz?.allergyDetails,quiz?.dietaryRestrictions,quiz?.foodRestrictions,quiz?.healthConditions,preferences?.allergies].some(hasRestriction)) return []
-  return allowedFoodsForDiet(quiz.diet === "onivora" ? "nao-sigo" : quiz.diet)
 }
 const hasCredit = (credit:NutritionTotals) => nutrients.some(key=>credit[key]>0)
 const fitsCredit = (food:NutritionTotals,credit:NutritionTotals) =>
@@ -125,7 +116,11 @@ export async function POST(request: NextRequest) {
     if (identity instanceof Response) return identity
     if (!adminDb) return NextResponse.json({ error: "Dados do quiz indisponíveis." }, { status: 503 })
     const userDoc = await adminDb.collection("users").doc(identity.uid).get()
-    const quiz = userDoc.data()?.quizData ?? (await adminDb.collection("leads").doc(identity.uid).get()).data()?.quizData
+    const userData=userDoc.data()||{}
+    const savedQuiz = userData.quizData ?? (await adminDb.collection("leads").doc(identity.uid).get()).data()?.quizData
+    const quiz={...savedQuiz,allergyDetails:[savedQuiz?.allergyDetails,userData.personalData?.allergies]}
+    const restrictionProfile=foodRestrictionProfile(quiz,userPreferences)
+    if(restrictionProfile.unresolved.length) return rejectChoice(RESTRICTION_REVIEW_MESSAGE,"restricao")
     const preferenceContext = foodPreferenceContext(quiz, userPreferences)
 
     const currentFoods = mealFoods || []
@@ -179,9 +174,10 @@ export async function POST(request: NextRequest) {
     }
 
     // The verified catalog is the first path for compatible, recognized
-    // foods using credit. Allergy/restriction profiles still use the
-    // existing review path; unknown foods are never limited to this catalog.
-    const allowed = unrestrictedCatalog(quiz, userPreferences)
+    // foods using credit. Restricted profiles must use the filtered
+    // catalog; unknown foods remain eligible only without restrictions.
+    const allowed = allowedFoodsForProfile(quiz, userPreferences)
+    if(restrictionProfile.active && (!reference || !allowed.some(entry=>entry.id===reference.id))) return rejectChoice(RESTRICTED_FOOD_MESSAGE,"restricao")
     const profileCatalog = allowedFoodsForDiet(quiz?.diet === "onivora" ? "nao-sigo" : quiz?.diet)
     if (reference && profileCatalog.length && !profileCatalog.some(entry=>entry.id===reference.id)) {
       return rejectChoice("Este alimento não é compatível com o tipo de dieta informado no quiz.")
@@ -204,6 +200,7 @@ REFEIÇÃO ATUAL: ${mealContext}
 ALIMENTOS JÁ NA REFEIÇÃO: ${existingFoodNames.length > 0 ? existingFoodNames.join(", ") : "nenhum"}
 MACROS DISPONÍVEIS (macroCredit): ${credit.calories} kcal, ${credit.protein}g proteína, ${credit.carbs}g carboidrato, ${credit.fats}g gordura
 ${preferenceContext}
+${restrictedDietPrompt(quiz,userPreferences)}
 
 REGRAS:
 1. Se o alimento é SIMPLES e SAUDÁVEL, considere adicioná-lo
@@ -286,6 +283,7 @@ Se REJEITAR, retorne JSON:
     if (reference && returnedReference?.id!==reference.id) {
       return rejectChoice("A sugestão não corresponde ao alimento solicitado.")
     }
+    if(restrictionProfile.active && (!returnedReference || !allowed.some(entry=>entry.id===returnedReference.id))) return rejectChoice(RESTRICTED_FOOD_MESSAGE,"restricao")
     let provenance: {catalogId:string;source:string} | undefined
     if (returnedReference) {
       if (profileCatalog.length && !profileCatalog.some(entry=>entry.id===returnedReference.id)) {

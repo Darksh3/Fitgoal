@@ -194,3 +194,7 @@
 
 .journeyLayout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:20px}
 @media(max-width:850px){.journeyLayout{grid-template-columns:1fr}}
+
+.supportLink { color: #7cbcff !important; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.supportLink:hover { color: #b7ddff !important; }
+.company { font-size: 12px; line-height: 1.7; color: var(--muted, #aab5c4); align-items: flex-start !important; display: block !important; }

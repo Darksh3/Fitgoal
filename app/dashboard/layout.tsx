@@ -1,10 +1,11 @@
 import type React from "react"
+import FloatingChat from "@/components/floating-chat"
 
 const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
   return (
     <div>
-      {/* Main content area */}
       <main>{children}</main>
+      <FloatingChat />
     </div>
   )
 }

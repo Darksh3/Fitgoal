@@ -23,6 +23,8 @@ await copy("lib/verified-food-catalog.ts", "catalog.mts")
 await copy("lib/diet-linear-solver.ts", "solver.mts")
 await transform("lib/diet-feedback-receipt.ts","receipt.mts",[["@/lib/plan-optimization-rules","./rules.mts"]])
 await copy("lib/workout-feedback-contract.ts", "workout-feedback.mts")
+await copy("lib/measurement-history.ts", "measurement-history.mts")
+await transform("lib/measurement-history-server.ts", "measurement-history-server.mts", [["@/lib/measurement-history", "./measurement-history.mts"]])
 await transform("lib/plan-feedback-audit.ts", "audit.mts", [
   ["@/lib/plan-optimization-rules", "./rules.mts"],
   ["@/lib/client-plan-view", "./view.mts"],
@@ -42,7 +44,13 @@ export const progressPhotoId = ref => typeof ref === "string" && ref.startsWith(
 export const readProgressPhoto = async (uid, ref) => { state.photoReads.push(ref); return uid === "u1" && progressPhotoId(ref) && !ref.includes("other-owner") ? { bytes:ref, contentType:"image/png" } : null }
 const snap = key => ({ exists: state.records.has(key), data: () => structuredClone(state.records.get(key)) })
 const ref = key => ({
-  key, get: async () => snap(key), collection: name => ({ doc: id => ref(key+"/"+name+"/"+id) })
+  key, get: async () => snap(key), collection: name => {
+    const path = key+"/"+name+"/"
+    return { doc: id => ref(path+id), orderBy() { return this }, limit() { return this },
+      get: async () => ({ docs: [...state.records.entries()].filter(([item]) => item.startsWith(path)).map(([item, value]) => ({
+        id: item.slice(path.length), data: () => structuredClone(value),
+      })).sort((a, b) => String(b.data().date).localeCompare(String(a.data().date))) }) }
+  }
 })
 export const adminDb = {
   collection(name) {
@@ -97,6 +105,8 @@ export default class OpenAI {
 `)
 await transform("lib/require-user.ts", "require-user.mts", [["@/lib/firebaseAdmin", "./mock.mjs"]])
 const replacements = [
+  ["@/lib/measurement-history-server", "./measurement-history-server.mts"],
+  ["@/lib/measurement-history", "./measurement-history.mts"],
   ["@/lib/require-user", "./require-user.mts"], ["@/lib/progress-photo-storage", "./mock.mjs"],
   ["next/server", "./mock.mjs"], ["@/lib/firebase-admin", "./mock.mjs"],
   ["firebase-admin/firestore", "./mock.mjs"], ["@/lib/plan-optimization-rules", "./rules.mts"],
@@ -1294,4 +1304,44 @@ test("previous comparable photo is checked and read once; current reference is e
   assert.deepEqual(state.photoReads,[current.photoUrl,prior.photoUrl])
   assert.deepEqual(state.photoContents[0].filter(c=>c.type==="image").map(c=>c.image),[prior.photoUrl,current.photoUrl])
   assert.deepEqual(state.records.get("progressPhotos/new").previousAnalysis.photos,[prior])
+})
+
+test("photo routes use current dated owner measurements and declared BF, not client-supplied history or another owner", async () => {
+  reset({ quizData:{...quizData, currentBF:"18,5", targetBF:"15"},
+    personalData:{medicalConditions:"condição sintética", allergies:"restrição sintética", email:"private-marker@example.invalid"} })
+  state.records.set("users/u1/measurements/m1",{date:"2020-01-01",weight:"76",waist:"82"})
+  state.records.set("users/u1/measurements/m2",{date:"2020-01-20",weight:"75",waist:"80"})
+  state.records.set("users/u2/measurements/other",{date:"2020-01-20",weight:"111.123",waist:"99"})
+  const photo={photoType:"front",photoUrl:"https://example.invalid/test.png"}
+  const response=await analyze(req({userId:"u1",photos:[photo],measurementHistory:[{weight:"444.123"}],userQuizData:{currentBF:99}}))
+  assert.equal(response.status,200,await response.clone().text())
+  const result=await response.json()
+  const prompt=state.calls[0]
+  assert.match(prompt,/"currentPercent": 18\.5/)
+  assert.match(prompt,/"targetPercent": 15/)
+  assert.match(prompt,/"waist": 80/)
+  assert.match(prompt,/"change": -2/)
+  assert.match(prompt,/restrição sintética/)
+  assert.doesNotMatch(prompt,/111\.123|444\.123|private-marker/)
+  assert.equal(result.analysis.composicaoCorporal.percentualGorduraEstimado,"18,5% (informado em Meus dados, não confirmado)")
+  assert.equal(result.analysis.composicaoCorporal.faixaGorduraVisual,null)
+  // Correct one historic record and delete another before the next analysis.
+  state.records.set("users/u1/measurements/m1",{date:"2020-01-01",weight:"77",waist:"84"})
+  state.records.delete("users/u1/measurements/m2")
+  const single=await analyzeSingle(req({userId:"u1",...photo}))
+  assert.equal(single.status,200,await single.clone().text())
+  assert.match(state.calls[1],/"weight": 77/)
+  assert.doesNotMatch(state.calls[1],/"waist": 80/)
+})
+
+test("photo progress comparison receives dated records only within the comparison window", async () => {
+  reset()
+  state.previousPhoto={userId:"u1",photoType:"front",photoUrl:"https://example.invalid/old.png",createdAt:"2020-01-20T14:00:00Z"}
+  state.records.set("users/u1/measurements/older",{date:"2019-10-01",weight:"88.123"})
+  state.records.set("users/u1/measurements/newer",{date:"2020-02-01",weight:"74.123"})
+  state.analysis={evolucaoGeral:"Comparação sintética",melhorias:[],areasQueProgrediriam:[],motivacao:"Mensagem sintética",proximosPassos:[],notaProgresso:"5",tempoDecorrido:"30 dias",recomendacoes:[]}
+  const response = await compareProgress(req({userId:"u1",photoType:"front",currentPhotoUrl:"https://example.invalid/newer.png"}))
+  assert.equal(response.status,200,await response.clone().text())
+  assert.match(state.calls[0],/"weight": 74\.123/)
+  assert.doesNotMatch(state.calls[0],/88\.123/)
 })

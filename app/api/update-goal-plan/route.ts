@@ -1,3 +1,5 @@
+import { foodRestrictionProfile, allowedFoodsForProfile, restrictedDietPrompt, restrictedDietErrors, sanitizeRestrictedDiet, restrictionEntries, RESTRICTION_REVIEW_MESSAGE } from "@/lib/verified-food-catalog"
+import { balanceDietPortions } from "@/lib/diet-portion-balance"
 import { type NextRequest, NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebaseAdmin"
 import OpenAI from "openai"
@@ -314,6 +316,7 @@ async function generateNewDiet(
     foodRestrictions?: string[]
     supplementType?: string
     quizContext: Record<string, unknown>
+    restrictionPrompt?: string
   },
   signal: AbortSignal
 ): Promise<string> {
@@ -351,6 +354,7 @@ ${JSON.stringify(userProfile.quizContext)}
 Respeite alergias, dieta declarada e restrições antes de considerar preferências.
 Priorize as preferências alimentares selecionadas; listas vazias não são restrições.
 Se o quiz indicar dieta vegana, vegetariana ou outra restrição explícita, não inclua alimentos incompatíveis.
+${userProfile.restrictionPrompt??""}
 
 METAS NUTRICIONAIS EXCLUSIVAS DAS REFEIÇÕES (suplementos já descontados, quando aceitos):
 - Calorias: ${targets.calories} kcal/dia
@@ -474,7 +478,13 @@ export async function POST(request: NextRequest) {
     if (!Number.isInteger(effectiveTrainingDays) || effectiveTrainingDays < 1 || effectiveTrainingDays > 7) {
       return NextResponse.json({ error: "Frequência de treino inválida." }, { status: 400 })
     }
+    const restrictionQuiz={...existingQuiz,allergyDetails:[existingQuiz.allergyDetails,existingData.personalData?.allergies],foodRestrictions:[existingQuiz.foodRestrictions,foodRestrictions]}
+    const restrictionProfile=foodRestrictionProfile(restrictionQuiz)
+    if(restrictionProfile.unresolved.length || (restrictionProfile.active && !allowedFoodsForProfile(restrictionQuiz).length))
+      return NextResponse.json({error:RESTRICTION_REVIEW_MESSAGE},{status:422})
     const supplement = acceptedSupplement(existingQuiz)
+    if(restrictionProfile.active && supplement)
+      return NextResponse.json({error:"A composição do suplemento não foi verificada para as restrições registradas. Revise a suplementação antes de atualizar a dieta."},{status:422})
     if (existingQuiz.wantsSupplement === "sim" && !supplement) {
       return NextResponse.json({ error: "Suplemento aceito sem tipo válido no quiz." }, { status: 422 })
     }
@@ -545,6 +555,7 @@ export async function POST(request: NextRequest) {
           ...(existingQuiz.allergyDetails ? [String(existingQuiz.allergyDetails)] : []),
         ].filter(value => typeof value === "string"),
         supplementType: supplement ? existingQuiz.supplementType : undefined,
+        restrictionPrompt: restrictedDietPrompt(restrictionQuiz),
         quizContext: {
           idade: age ?? existingQuiz.age ?? null,
           altura: height ?? existingQuiz.height ?? null,
@@ -557,7 +568,21 @@ export async function POST(request: NextRequest) {
         },
       }, request.signal)
       dietPlanJson = JSON.parse(raw)
-      const validation = validateGoalDiet(dietPlanJson, targets, { carbs: Math.max(0, 50 - supplementTotals.carbs) })
+      const minimums={carbs: Math.max(0,50-supplementTotals.carbs)}
+      let balanceErrors:string[]=[]
+      if(restrictionProfile.active && Array.isArray(dietPlanJson?.meals) && dietPlanJson.meals.length>=5 && dietPlanJson.meals.length<=6) {
+        // Normalize only the existing legacy fats alias; verified foods are
+        // then rebuilt and balanced using their actual catalog composition.
+        for(const meal of dietPlanJson.meals) for(const food of meal?.foods??[]) {
+          if(food.fat!=null && food.fats!=null && parseNutritionNumber(food.fat)!==parseNutritionNumber(food.fats)) balanceErrors.push("Há valores de gordura divergentes no mesmo alimento.")
+          if(food.fats==null) food.fats=food.fat
+        }
+        const balanced=balanceDietPortions(dietPlanJson,dietPlanJson.meals.map((m:any)=>m.name),targets,restrictionQuiz,undefined,minimums)
+        dietPlanJson=balanced.plan
+        balanceErrors.push(...(balanced.errors??[]))
+      }
+      const validation = validateGoalDiet(dietPlanJson, targets, minimums)
+      validation.errors.push(...balanceErrors,...restrictedDietErrors(dietPlanJson,restrictionQuiz))
       if (existingQuiz.diet === "keto" && validation.totals && validation.totals.carbs + supplementTotals.carbs > 50) {
         validation.errors.push("O plano excedeu o limite de carboidratos já estabelecido para esse perfil.")
       }
@@ -568,6 +593,7 @@ export async function POST(request: NextRequest) {
         }, { status: 422 })
       }
       mealTotals = validation.totals
+      sanitizeRestrictedDiet(dietPlanJson,restrictionQuiz)
       dietPlanJson.supplements = supplement ? [supplement] : []
       dietPlanJson.supplementation = supplement ? `${supplement.name} — ${supplement.quantity}` : "Sem suplementação"
     } catch (err) {
@@ -584,6 +610,7 @@ export async function POST(request: NextRequest) {
 
     const updatedQuizData = JSON.parse(JSON.stringify({
       ...existingQuiz,
+      ...(restrictionEntries(foodRestrictions).length ? {foodRestrictions:[...new Set([...restrictionEntries(existingQuiz.foodRestrictions),...restrictionEntries(foodRestrictions)])]} : {}),
       phase,
       currentWeight: String(currentWeight),
       targetWeight: String(targetWeight),
@@ -683,6 +710,7 @@ export async function POST(request: NextRequest) {
         const currentData = current.data() ?? {}
         const compared = [
           [existingData.quizData, currentData.quizData],
+          [existingData.personalData?.allergies,currentData.personalData?.allergies],
           [existingData.goalPlanVersion, currentData.goalPlanVersion],
           [existingData.dietPlan, currentData.dietPlan],
           [existingData.plans?.dietPlan, currentData.plans?.dietPlan],
