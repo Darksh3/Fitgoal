@@ -1,5 +1,6 @@
 import type React from "react"
 import type { Metadata, Viewport } from "next"
+import { PLAN_CATALOG } from "@/lib/checkout-catalog"
 import { Inter } from "next/font/google"
 import "./globals.css"
 import "../styles/buttons.css"
@@ -27,7 +28,6 @@ export const metadata: Metadata = {
     "como perder peso com dieta e treino",
     "plano alimentar para ganhar massa",
     "programa de fitness personalizado Brasil",
-    "dieta para perder peso rápido",
     "fitgoal",
   ],
   authors: [{ name: "FitGoal" }],
@@ -51,7 +51,7 @@ export const metadata: Metadata = {
     siteName: "FitGoal",
     title: "FitGoal — Plano de Dieta e Treino 100% Personalizado para Você",
     description:
-      "Descubra como o FitGoal cria um programa completo de dieta e treino baseado no seu perfil, objetivo e rotina. Resultados visíveis em 4 semanas.",
+      "Descubra como o FitGoal cria um programa completo de dieta e treino baseado no seu perfil, objetivo e rotina.",
     images: [
       {
         url: "https://fitgoal.com.br/og-image.jpg",
@@ -110,21 +110,15 @@ const schemaOrg = {
       "@id": "https://fitgoal.com.br/#app",
       name: "FitGoal",
       applicationCategory: "HealthApplication",
-      operatingSystem: "Web, iOS, Android",
+      operatingSystem: "Web",
       url: "https://fitgoal.com.br",
       description:
         "Aplicativo que gera planos personalizados de dieta e treino em minutos, com base em dados como peso, altura, objetivo, nível de treino e rotina do usuário.",
       offers: {
         "@type": "Offer",
-        price: "59.90",
+        price: (PLAN_CATALOG.mensal.amountCents / 100).toFixed(2),
         priceCurrency: "BRL",
         availability: "https://schema.org/InStock",
-      },
-      aggregateRating: {
-        "@type": "AggregateRating",
-        ratingValue: "4.9",
-        reviewCount: "3000",
-        bestRating: "5",
       },
     },
   ],
