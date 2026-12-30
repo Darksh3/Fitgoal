@@ -137,6 +137,40 @@ function Story() {
   </section>
 }
 
+function Testimonials() {
+  const testimonials = [
+  {
+    "name": "Pedro Costa",
+    "initials": "PC",
+    "text": "Como iniciante total, estava perdido. O plano me guiou passo a passo e hoje me sinto confiante na academia.",
+    "focus": "Iniciante"
+  },
+  {
+    "name": "Fernanda Lima",
+    "initials": "FL",
+    "text": "Mesmo com agenda lotada de reuniões, consegui seguir o plano! Os treinos curtos e a dieta prática se encaixaram perfeitamente na minha rotina.",
+    "focus": "Rotina de trabalho intensa"
+  },
+  {
+    "name": "Thiago Moreira",
+    "initials": "TM",
+    "text": "O algoritmo criou um plano perfeito para meus equipamentos limitados.",
+    "focus": "Treino em casa"
+  }
+]
+  return <section id="depoimentos" className={s.testimonials}>
+    <div className={s.sectionIntro} data-reveal><h2>Experiências com<br/><em>o FitGoal.</em></h2></div>
+    <div className={s.testimonialGrid}>
+      {testimonials.map(t => <figure key={t.name} className={s.testimonialCard} data-reveal>
+        <span aria-hidden="true" className={s.quoteMark}>“</span>
+        <blockquote><p>{t.text}</p></blockquote>
+        <figcaption><span className={s.testimonialAvatar} aria-hidden="true">{t.initials}</span><div><strong>{t.name}</strong><small>{t.focus}</small></div></figcaption>
+      </figure>)}
+    </div>
+    <p className={s.testimonialNote}>Relatos individuais. Cada experiência é única.</p>
+  </section>
+}
+
 function Plans() {
   const types: PlanType[] = ["mensal","trimestral","semestral"]
   const brl = (cents: number) => new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(cents/100)
@@ -192,6 +226,8 @@ export default function LandingPremium() {
       <section className={s.goals} data-reveal>
         <div className={s.goalsCopy}><span className={s.kicker}><i/> DO SEU JEITO</span><h2>Um objetivo.<br/> <em>Diversos caminhos.</em></h2><p>O FitGoal considera o que você quer alcançar e como você vive. Organize seu treino e sua alimentação para construir hábitos de forma consistente.</p><div className={s.objectives}><div><Dumbbell size={21}/> Hipertrofia</div><div><Activity size={21}/> Recomposição corporal</div><div><Footprints size={21}/> Condicionamento</div><div><Target size={21}/> Controle de peso</div></div><CTA>Personalizar minha rotina</CTA></div>
       </section>
+
+      <Testimonials/>
 
       <Plans/>
 

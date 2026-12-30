@@ -239,3 +239,16 @@
 .footerIdentity {display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;}
 .footerIdentity span:last-child {font-variant-numeric:tabular-nums;}
 @media(max-width:440px){.footerIdentity{flex-direction:column;align-items:flex-start;gap:5px;}}
+
+.testimonials {max-width:var(--max);margin:0 auto;padding:0 26px 90px;}
+.testimonialGrid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;}
+.testimonialCard {margin:0;display:flex;flex-direction:column;align-items:flex-start;min-width:0;padding:26px 24px;background:linear-gradient(145deg,#16201b 0%,#11181c 55%);border:1px solid #ffffff1f;border-radius:16px;transition:border-color .2s;}
+.testimonialCard:hover {border-color:#bcf64a55;}
+.quoteMark {font-size:53px;line-height:.8;font-weight:800;color:var(--lime);font-family:Georgia,serif;margin-bottom:17px;}
+.testimonialCard blockquote {flex:1;margin:0 0 23px;color:#dce5df;font-size:.98rem;line-height:1.7;}
+.testimonialCard figcaption {display:flex;gap:11px;align-items:center;width:100%;padding-top:16px;border-top:1px solid var(--edge);}
+.testimonialAvatar {display:grid;place-items:center;flex-shrink:0;height:39px;width:39px;border-radius:50%;color:var(--lime);font-size:.74rem;font-weight:700;background:#bcf64a16;border:1px solid #bcf64a30;}
+.testimonialCard figcaption strong {display:block;color:var(--ink);font-size:.87rem;font-weight:670;}
+.testimonialCard figcaption small {display:block;color:var(--muted);font-size:.75rem;margin-top:2px;}
+.testimonialNote {color:var(--muted);text-align:center;font-size:.76rem;padding-top:17px;}
+@media(max-width:800px){.testimonials{padding:0 22px 64px;}.testimonialGrid{grid-template-columns:1fr;gap:12px;max-width:550px;margin:0 auto;}.testimonialCard{padding:22px;}.testimonialCard blockquote{font-size:.95rem;margin-bottom:18px;}}
