@@ -239,3 +239,6 @@
 .footerIdentity {display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;}
 .footerIdentity span:last-child {font-variant-numeric:tabular-nums;}
 @media(max-width:440px){.footerIdentity{flex-direction:column;align-items:flex-start;gap:5px;}}
+
+
+.planPrevious{margin-top:10px;color:#a9b8bd;font-size:.78rem;line-height:1.4}.planPrevious del{margin-left:3px;font-weight:650}.planPrevious+.planPrice{margin-top:4px}

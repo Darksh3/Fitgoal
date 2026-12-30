@@ -58,7 +58,7 @@ export default function CheckoutPage() {
   const [processing, setProcessing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
-  const [selectedPlan, setSelectedPlan] = useState<"mensal" | "trimestral" | "semestral">("semestral")
+  const [selectedPlan, setSelectedPlan] = useState<"mensal" | "trimestral" | "semestral">(() => { const p=searchParams.get("planKey") ?? searchParams.get("plan"); return p==="trimestral"||p==="semestral"?p:"mensal" })
   const [prefillLoading, setPrefillLoading] = useState(false)
   const [cardRequest, setCardRequest] = useState<{
     amount: number; planType: string | null; clientUid: string; customerEmail: string; customerName: string; clientRequestId:string; attempt: string;
@@ -111,7 +111,7 @@ export default function CheckoutPage() {
   const totalPrice = getTotalPrice()
 
   useEffect(() => {
-    const initialPlan = searchParams.get("planKey")
+    const initialPlan = searchParams.get("planKey") ?? searchParams.get("plan")
     if (initialPlan === "mensal" || initialPlan === "trimestral" || initialPlan === "semestral") {
       setSelectedPlan(initialPlan)
     }
@@ -629,7 +629,7 @@ export default function CheckoutPage() {
               </ul>
             )}
             <div className={styles.inset}>
-              {!isComplementosOnly && <div className="flex justify-between gap-2 text-sm"><span className={styles.muted}>{planName}</span><span>{money(planPrice)}</span></div>}
+              {!isComplementosOnly && <div className="flex justify-between gap-2 text-sm"><span className={styles.muted}>{planName}</span><span className="text-right"><del className={styles.muted}>{money(PLAN_CATALOG[selectedPlan].previousAmountCents/100)}</del> <strong>{money(planPrice)}</strong></span></div>}
               {selectedOrderBumps.ebook && <div className="flex justify-between gap-2 text-sm"><span className={styles.muted}>Protocolo Anti-Plateau</span><span>{money(addonPrice)}</span></div>}
               {selectedOrderBumps.protocolo && <div className="flex justify-between gap-2 text-sm"><span className={styles.muted}>Protocolo S.O.S</span><span>{money(addonPrice)}</span></div>}
               <hr className={styles.divider} />
@@ -786,4 +786,5 @@ export default function CheckoutPage() {
     </main>
   )
 }
+
 

@@ -13,6 +13,8 @@ import React from "react"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import styles from "../premium-pages.module.css"
 import ExerciseVideo from "@/components/exercise-video"
+import { WorkoutWeekPanel, ExerciseCheck, useWorkoutWeek, useDailyChecks, checkedExercises } from "@/components/fitgoal-weekly-workout"
+import { todayWorkout, exerciseCheckKey } from "@/lib/workout-week"
 
 interface Exercise {
   name: string
@@ -146,6 +148,8 @@ export default function TreinoPage() {
   const [actualTrainingFrequency, setActualTrainingFrequency] = useState<string>("")
   const [isRegenerating, setIsRegenerating] = useState(false)
   const router = useRouter()
+  const week = useWorkoutWeek(user?.uid)
+  const checks = useDailyChecks(user?.uid, week.date.key)
 
   // Helper para obter trainingDaysPerWeek com fallback seguro
   const getTrainingDaysPerWeek = (quizData: any): number => {
@@ -600,83 +604,10 @@ export default function TreinoPage() {
     )
   }
 
-  return (
-    <ProtectedRoute>
-      <main className={styles.page}>
-        <div className={styles.container}>
-          <button type="button" onClick={() => window.history.back()} className={styles.backButton}>
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar
-          </button>
-          <header className={styles.header}>
-            <div className="min-w-0">
-              <h1 className={styles.headerTitle}>Seu plano de treino</h1>
-              <p className={styles.muted}>Plano personalizado para atingir seus objetivos</p>
-            </div>
-            <div className={styles.headerActions}>
-              <button type="button" onClick={downloadWorkoutPDF} className={styles.secondaryButton}>
-                <Download className="h-4 w-4" aria-hidden="true" /> Baixar PDF
-              </button>
-            </div>
-          </header>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
-            <section className={`${styles.card} p-5 sm:p-6`} aria-label="Programação semanal">
-              <div className="flex items-center gap-4">
-                <span className={styles.iconTile}><Calendar className="h-5 w-5" aria-hidden="true" /></span>
-                <div className="min-w-0">
-                  <p className={`${styles.muted} text-sm font-medium`}>Programação semanal</p>
-                  <p className={styles.metric}>{actualTrainingFrequency}</p>
-                  {process.env.NODE_ENV === "development" && (
-                    <p className={`${styles.muted} text-xs`}>
-                      Quiz: {(userData as any)?.quizData?.trainingDaysPerWeek || "N/A"} | Plan:{" "}
-                      {workoutPlan?.days?.length || "N/A"} dias
-                      <br />
-                      User: {(userData as any)?.quizData?.name || "N/A"}
-                      {workoutPlan?.days?.length !== (userData as any)?.quizData?.trainingDaysPerWeek && (
-                        <span className="text-amber-600 dark:text-amber-400"> (Discrepância detectada)</span>
-                      )}
-                    </p>
-                  )}
-                </div>
-              </div>
-            </section>
-            <section className={`${styles.card} p-5 sm:p-6`} aria-label="Tempo de treino">
-              <div className="flex items-center gap-4">
-                <span className={styles.iconTile}><Target className="h-5 w-5" aria-hidden="true" /></span>
-                <div className="min-w-0">
-                  <p className={`${styles.muted} text-sm font-medium`}>Tempo de musculação</p>
-                  <p className={styles.metric}>{workoutPlan.days[0]?.duration || "Não especificado"}</p>
-                  <p className={`${styles.muted} text-xs`}>Esteira à parte</p>
-                </div>
-              </div>
-            </section>
-          </div>
-
-          {workoutPlan?.days?.length !== (userData as any)?.quizData?.trainingDaysPerWeek && (
-            <div className={`!hidden mb-6 ${styles.warning}`}>
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="flex items-start gap-3">
-                  <AlertCircle className="h-5 w-5 flex-shrink-0 mt-0.5" aria-hidden="true" />
-                  <div>
-                    <h3 className="font-semibold text-sm mb-1">Discrepância detectada</h3>
-                    <p className="text-xs">
-                      Seu plano tem {workoutPlan?.days?.length || 0} dias, mas você selecionou{" "}
-                      {getTrainingDaysPerWeek((userData as any)?.quizData)} dias no quiz.
-                    </p>
-                  </div>
-                </div>
-                <button type="button" onClick={generatePlans} disabled={isRegenerating} className={styles.secondaryButton}>
-                  {isRegenerating ? "Regenerando..." : "Regenerar plano"}
-                </button>
-              </div>
-            </div>
-          )}
-
-          <section className="space-y-4 mb-8" aria-labelledby="workout-days">
-            <h2 id="workout-days" className={styles.sectionTitle}>Sua rotina</h2>
-            <Accordion type="multiple" className="space-y-3">
-              {workoutPlan.days.map((day, dayIndex) => (
-                <AccordionItem
+  const today = week.ready ? todayWorkout(workoutPlan.days, week.week, week.date.day) : {status: "unconfigured" as const}
+  const todayIndex = today.status === "training" ? today.option.index : -1
+  const renderDay = (day: WorkoutDay, dayIndex: number, isToday = false) => (
+    <AccordionItem
                   key={dayIndex}
                   value={`day-${dayIndex}`}
                   className={`${styles.card} !p-0 overflow-hidden`}
@@ -688,6 +619,7 @@ export default function TreinoPage() {
                         <h3 className="text-base sm:text-lg font-bold tracking-tight text-[var(--fg-text)] break-words">
                           {day.title || day.day} - {day.focus}
                         </h3>
+                        {isToday && today.status === "training" && checks.ready && <p className="text-xs text-[var(--fg-accent)] mt-1">{checkedExercises(today.option, checks.keys)}/{(day.exercises || []).length} concluídos</p>}
                         <p className={`${styles.muted} text-xs sm:text-sm leading-relaxed mt-1`}>
                           {(() => {
                             const counts = countWorkoutExercises(day.exercises ?? [])
@@ -719,6 +651,9 @@ export default function TreinoPage() {
                                 </h4>
                                 <ExerciseVideo key={exercise.name} name={exercise.name} description={exercise.description} />
                               </div>
+                              {isToday && today.status === "training" && (
+                                <ExerciseCheck name={exercise.name} checked={checks.keys.includes(exerciseCheckKey(today.option.key, exercise, exerciseIndex))} disabled={!checks.ready || checks.saving} onChange={checked=>checks.toggle(exerciseCheckKey(today.option.key, exercise, exerciseIndex),checked)} />
+                              )}
                               <ExerciseSubstituteButton
                                 exercise={exercise}
                                 dayIndex={dayIndex}
@@ -751,9 +686,104 @@ export default function TreinoPage() {
                     </div>
                   </AccordionContent>
                 </AccordionItem>
-              ))}
-            </Accordion>
+  )
+
+  return (
+    <ProtectedRoute>
+      <main className={styles.page}>
+        <div className={styles.container}>
+          <button type="button" onClick={() => window.history.back()} className={styles.backButton}>
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar
+          </button>
+          <header className={styles.header}>
+            <div className="min-w-0">
+              <h1 className={styles.headerTitle}>Seu plano de treino</h1>
+              <p className={styles.muted}>Plano personalizado para atingir seus objetivos</p>
+            </div>
+            <div className={styles.headerActions}>
+              <button type="button" onClick={downloadWorkoutPDF} className={styles.secondaryButton}>
+                <Download className="h-4 w-4" aria-hidden="true" /> Baixar PDF
+              </button>
+            </div>
+          </header>
+
+          {workoutPlan?.days?.length !== (userData as any)?.quizData?.trainingDaysPerWeek && (
+            <div className={`!hidden mb-6 ${styles.warning}`}>
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="h-5 w-5 flex-shrink-0 mt-0.5" aria-hidden="true" />
+                  <div>
+                    <h3 className="font-semibold text-sm mb-1">Discrepância detectada</h3>
+                    <p className="text-xs">
+                      Seu plano tem {workoutPlan?.days?.length || 0} dias, mas você selecionou{" "}
+                      {getTrainingDaysPerWeek((userData as any)?.quizData)} dias no quiz.
+                    </p>
+                  </div>
+                </div>
+                <button type="button" onClick={generatePlans} disabled={isRegenerating} className={styles.secondaryButton}>
+                  {isRegenerating ? "Regenerando..." : "Regenerar plano"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <section className="space-y-4 mb-8" aria-labelledby="workout-days">
+            <h2 id="workout-days" className={styles.sectionTitle}>Minha rotina</h2>
+            <WorkoutWeekPanel key={user.uid} uid={user.uid} days={workoutPlan.days} week={week.week} weekday={week.date.day} ready={week.ready} error={week.error} editable />
+            {todayIndex >= 0 && (
+              <div>
+                <Accordion key={`${week.date.key}-${todayIndex}`} type="multiple" defaultValue={[`day-${todayIndex}`]} className="space-y-3">
+                  {renderDay(workoutPlan.days[todayIndex], todayIndex, true)}
+                </Accordion>
+                {checks.error && <p role="alert" className={`${styles.muted} mt-2 text-sm`}>{checks.error}</p>}
+              </div>
+            )}
+            <details className={`${styles.card} p-4 sm:p-5`}>
+              <summary className="cursor-pointer font-semibold text-[var(--fg-text)]">{todayIndex >= 0 ? "Ver outras fichas de treino" : "Ver ficha completa"} <span className="text-xs font-normal text-[var(--fg-muted)]">· {workoutPlan.days.length - (todayIndex >= 0 ? 1 : 0)} fichas</span></summary>
+              <Accordion type="multiple" className="space-y-3 mt-4">
+                {workoutPlan.days.map((day,index)=>index!==todayIndex ? renderDay(day,index) : null)}
+              </Accordion>
+            </details>
           </section>
+
+          <details className={`${styles.card} p-4 sm:p-5 mb-6`}>
+            <summary className="cursor-pointer font-semibold">Detalhes da programação</summary>
+            <div className="mt-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <section className={`${styles.card} p-5 sm:p-6`} aria-label="Programação semanal">
+              <div className="flex items-center gap-4">
+                <span className={styles.iconTile}><Calendar className="h-5 w-5" aria-hidden="true" /></span>
+                <div className="min-w-0">
+                  <p className={`${styles.muted} text-sm font-medium`}>Programação semanal</p>
+                  <p className={styles.metric}>{actualTrainingFrequency}</p>
+                  {process.env.NODE_ENV === "development" && (
+                    <p className={`${styles.muted} text-xs`}>
+                      Quiz: {(userData as any)?.quizData?.trainingDaysPerWeek || "N/A"} | Plan:{" "}
+                      {workoutPlan?.days?.length || "N/A"} dias
+                      <br />
+                      User: {(userData as any)?.quizData?.name || "N/A"}
+                      {workoutPlan?.days?.length !== (userData as any)?.quizData?.trainingDaysPerWeek && (
+                        <span className="text-amber-600 dark:text-amber-400"> (Discrepância detectada)</span>
+                      )}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </section>
+            <section className={`${styles.card} p-5 sm:p-6`} aria-label="Tempo de treino">
+              <div className="flex items-center gap-4">
+                <span className={styles.iconTile}><Target className="h-5 w-5" aria-hidden="true" /></span>
+                <div className="min-w-0">
+                  <p className={`${styles.muted} text-sm font-medium`}>Tempo de musculação</p>
+                  <p className={styles.metric}>{workoutPlan.days[0]?.duration || "Não especificado"}</p>
+                  <p className={`${styles.muted} text-xs`}>Esteira à parte</p>
+                </div>
+              </div>
+            </section>
+          </div>
+
+            </div>
+          </details>
 
           {workoutPlan.tips && workoutPlan.tips.length > 0 && (
             <section className={`${styles.card} p-5 sm:p-6`} aria-labelledby="training-tips">
@@ -783,3 +813,4 @@ export default function TreinoPage() {
     </ProtectedRoute>
   )
 }
+

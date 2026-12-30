@@ -3,19 +3,20 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import vm from "node:vm"
 import { stripTypeScriptTypes } from "node:module"
+import { PLAN_CATALOG } from "../lib/checkout-catalog.ts"
 
 const page = fs.readFileSync(new URL("../app/quiz/results/page.tsx", import.meta.url), "utf8")
 const css = fs.readFileSync(new URL("../app/quiz/results/premium-results.module.css", import.meta.url), "utf8")
 const helpers = page.slice(page.indexOf("type QuizRecord"), page.indexOf("export default function QuizResultsPage"))
 const { describeQuiz, bodyReference, cachedQuizFor, MONTHLY_PLAN } = vm.runInNewContext(
   stripTypeScriptTypes(helpers) + "\n; ({ describeQuiz, bodyReference, cachedQuizFor, MONTHLY_PLAN })",
-  { Dumbbell: null, Utensils: null, Camera: null },
+  { Dumbbell: null, Utensils: null, Camera: null, PLAN_CATALOG },
 )
 
 test("results retains the existing available monthly plan and genuine checkout path", () => {
   assert.equal(MONTHLY_PLAN.key, "mensal")
   assert.equal(MONTHLY_PLAN.name, "Plano Mensal")
-  assert.equal(MONTHLY_PLAN.price, "59.90")
+  assert.equal(MONTHLY_PLAN.price, "29.90")
   assert.match(page, /router\.push\(\x60\/checkout\?planKey=\$\{planKey\}&planName=\$\{encodeURIComponent\(planName\)\}&planPrice=\$\{planPrice\}\x60\)/)
   assert.match(page, /router\.push\("\/trial"\)/)
   assert.match(page, /Sem cartão de crédito/)
@@ -105,3 +106,4 @@ test("styles include small screen, focus and reduced-motion handling", () => {
   assert.match(css, /prefers-reduced-motion: reduce/)
   assert.match(css, /#b5f23d/)
 })
+

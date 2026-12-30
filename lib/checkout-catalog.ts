@@ -1,9 +1,9 @@
 // Shared integer-cent catalog. Browser totals are informational; the server
 // derives all amounts and entitlements exclusively from this catalog.
 export const PLAN_CATALOG = {
-  mensal: { amountCents: 5990, days: 30, name: "Plano Mensal" },
-  trimestral: { amountCents: 17990, days: 90, name: "Plano Trimestral" },
-  semestral: { amountCents: 23990, days: 180, name: "Plano Semestral" },
+  mensal: { amountCents: 2990, previousAmountCents: 5990, days: 30, name: "Plano Mensal" },
+  trimestral: { amountCents: 7990, previousAmountCents: 17990, days: 90, name: "Plano Trimestral" },
+  semestral: { amountCents: 14990, previousAmountCents: 23990, days: 180, name: "Plano Semestral" },
 } as const
 export const ADDON_PRICE_CENTS = 1490
 export type PlanType = keyof typeof PLAN_CATALOG
@@ -145,3 +145,4 @@ export function priorReservationCanRelease(prior: unknown, uid: string, mode: Ch
 export function isGatewayId(gateway: CheckoutGateway, value: unknown): value is string {
   return typeof value === "string" && (gateway === "stripe" ? /^pi_[a-zA-Z0-9_-]{1,180}$/.test(value) : /^pay_[a-zA-Z0-9_-]{1,180}$/.test(value))
 }
+

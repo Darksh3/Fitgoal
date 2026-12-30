@@ -19,7 +19,7 @@ export default function LandingPage() {
     
     // Rastrear iniciateCheckout quando clica no CTA
     trackInitiateCheckout({
-      value: 79.90,
+      value: 29.90,
       currency: 'BRL',
       content_name: 'Plano Mensal',
     })
@@ -331,3 +331,4 @@ export default function LandingPage() {
     </div>
   )
 }
+

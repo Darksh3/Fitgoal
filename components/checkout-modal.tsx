@@ -708,24 +708,24 @@ export default function CheckoutModal({ isOpen, onClose, selectedPlan }: Checkou
       id: "mensal",
       key: "mensal",
       name: "Plano Mensal",
-      price: "R$ 79,90",
-      total: 79.9,
+      price: "R$ 29,90",
+      total: 29.9,
       description: "Acesso completo por 30 dias",
     },
     {
       id: "trimestral",
       key: "trimestral",
       name: "Plano Trimestral",
-      price: "R$ 159,90",
-      total: 159.9,
+      price: "R$ 79,90",
+      total: 79.9,
       description: "Acesso completo por 90 dias",
     },
     {
       id: "semestral",
       key: "semestral",
       name: "Plano Semestral",
-      price: "R$ 239,90",
-      total: 239.9,
+      price: "R$ 149,90",
+      total: 149.9,
       description: "Acesso completo por 180 dias",
     },
   ]
@@ -953,3 +953,4 @@ export default function CheckoutModal({ isOpen, onClose, selectedPlan }: Checkou
     </Dialog>
   )
 }
+
