@@ -28,7 +28,7 @@
 .header { position: sticky; top: 0; z-index: 40; background: #080b0deb; border-bottom: 1px solid var(--edge); backdrop-filter: blur(18px); }
 .headerInner { height: 76px; max-width: var(--max); margin: auto; padding: 0 26px; display: flex; align-items: center; justify-content: space-between; gap: 25px; }
 .logo { display: inline-flex; align-items: center; flex-shrink: 0; }
-.logo img { display: block; width: 138px; height: 41px; object-fit: contain; }
+.logo img { display: block; width: 138px; height: 52px; object-fit: cover; }
 .nav { display: flex; gap: 30px; align-items: center; color: #b8c1c0; font-size: .86rem; font-weight: 550; }
 .nav a:hover,.login:hover,.secondary:hover,.footer a:hover { color: var(--lime); }
 .headerActions { display: flex; align-items:center; gap: 18px; }
@@ -39,7 +39,7 @@
 .headerCTA svg { width: 16px; }
 .menuButton { display: none; border:0; background:transparent; padding:6px; }
 .mobileNav { display:none; }
-.hero { position: relative; isolation: isolate; min-height: 715px; border-bottom: 1px solid var(--edge); }
+.hero { position: relative; isolation: isolate; min-height: 715px; overflow:clip; border-bottom: 1px solid var(--edge); }
 .heroAmbient { position:absolute; inset:0; z-index:-1; background: radial-gradient(ellipse at 76% 42%,#273d269e,transparent 49%),radial-gradient(ellipse at 11% 80%,#111d1d,transparent 55%),#080b0d; }
 .heroAmbient::after { content:""; position:absolute; inset:0; background-image:linear-gradient(#ffffff06 1px,transparent 1px),linear-gradient(90deg,#ffffff06 1px,transparent 1px); background-size:64px 64px; mask-image: linear-gradient(110deg,transparent 15%,black 65%,transparent); }
 .heroInner { min-height: 640px; max-width: var(--max); margin: auto; padding: 82px 26px 65px; display:grid; grid-template-columns: .93fr 1.07fr; align-items:center; gap:36px; }
@@ -67,7 +67,7 @@
 .heroBottom svg { color:var(--lime); flex-shrink:0; }
 .appDemo { --app-bg:#0b1019; --app-card:#171f2d; --app-text:#eef1f4; --app-muted:#98a8bb; font-size:12px; color:var(--app-text); border:1px solid #63746b69; background:var(--app-bg); border-radius:18px; overflow:hidden; box-shadow: 0 30px 90px #0007,0 0 0 5px #38433c34; text-align:left; }
 .appBar { height:48px; display:flex; align-items:center; justify-content:space-between; padding:0 17px; border-bottom:1px solid #ffffff12; background:#111821; }
-.demoBrand img { width:91px; height:27px; object-fit:contain; display:block; }
+.demoBrand img { width:91px; height:35px; object-fit:cover; display:block; }
 .demoStatus { display:flex; gap:6px; align-items:center; font-size:10px; color:#c1d2c8; }
 .demoStatus i,.appFoot i { width:5px; height:5px; }
 .demoBody { display:grid; grid-template-columns:113px minmax(0,1fr); min-height:355px; }
@@ -228,7 +228,7 @@
  .pricing{padding:0 22px 65px}.plans{grid-template-columns:1fr;gap:24px;max-width:550px;margin:34px auto 0}.planPrice{font-size:2.5rem}.plan{padding:23px}.faq{padding:55px 22px 65px;grid-template-columns:1fr;gap:25px}.finalCTA{padding:70px 20px}.footer{padding:34px 22px 20px;grid-template-columns:1fr 1fr;gap:27px}.footer>div:first-child{grid-column:1/-1}
 }
 @media(max-width:440px){
- .logo img{width:116px;height:34px}.hero h1{font-size:clamp(3.55rem,13vw,5rem)}.heroActions{gap:14px}.heroActions .cta{width:100%;justify-content:space-between}.heroActions .secondary{font-size:.84rem}.heroVisual{min-height:0;padding-top:40px}.floatCard{top:15px}.floatIcon{width:30px;height:30px}.floatCard strong{font-size:.75rem}.floatCard span{font-size:.65rem}
+ .logo img{width:116px;height:44px}.hero h1{font-size:clamp(3.55rem,13vw,5rem)}.heroActions{gap:14px}.heroActions .cta{width:100%;justify-content:space-between}.heroActions .secondary{font-size:.84rem}.heroVisual{min-height:0;padding-top:40px}.floatCard{top:15px}.floatIcon{width:30px;height:30px}.floatCard strong{font-size:.75rem}.floatCard span{font-size:.65rem}
  .appDemo{border-radius:13px;box-shadow:0 18px 48px #0007,0 0 0 3px #38433c34}.appBar{height:39px;padding:0 10px}.demoBody{grid-template-columns:34px minmax(0,1fr);min-height:305px}.demoNav{padding:12px 3px;gap:7px}.demoNav>div,.demoNav>button{justify-content:center;padding:8px 3px}.demoNav span{display:none}.demoContent{padding:11px 9px 12px}.demoHeading h3{font-size:18px}.demoHeading{margin-bottom:10px}.demoPane{min-height:0}.ring{--ring-size:63px;padding:5px}.ring strong{font-size:14px}.ring svg{width:13px;height:13px;margin-bottom:1px}.calorieCard{gap:9px;padding:9px}.calorieCard h4{font-size:13px}.macro{padding:7px 5px}.macro>span{font-size:8px}.macro strong{font-size:12px}.macroRow{gap:4px}.demoSectionTitle{font-size:10px;margin-top:10px}.mealCard,.workoutCard,.exercise{gap:6px;padding:7px}.mealIcon{width:28px;height:28px}.mealIcon svg{width:17px;height:17px}.miniButton{padding:5px}.miniButton span{display:none}.appFoot{font-size:8px;padding:7px 10px}.demoNote{font-size:9px}
  .heroBottom>div{font-size:.7rem;gap:7px}.heroBottom svg{width:17px}.how,.story{padding-left:19px;padding-right:19px}.howStep{grid-template-columns:48px 1fr;gap:12px}.stepIcon{height:48px;width:48px}.stepIcon svg{width:22px}.goals{margin-left:19px;margin-right:19px}.goalsCopy{padding:40px 18px}.goals::before{background-image:linear-gradient(90deg,#0a0f12ef,#0a0f12cc),url("/images/fitgoal-campaign-premium.webp")}.objectives>div{font-size:.73rem;padding:8px 6px}.objectives svg{width:19px}.goalsCopy .cta{white-space:normal;width:100%}
 }

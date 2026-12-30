@@ -175,7 +175,7 @@ export default function LandingPremium() {
       <section className={s.hero} ref={hero}>
         <div className={s.heroAmbient}/><div className={s.heroInner}>
           <div className={s.heroCopy}><span className={s.kicker}><i/> FITNESS INTELIGENTE, DO SEU JEITO</span><h1>Seu objetivo.<br/>Seu ritmo.<br/><em>Seu FitGoal.</em></h1><p>Treino, alimentação e acompanhamento com inteligência artificial. Um plano construído em torno da sua rotina — e não o contrário.</p><div className={s.heroActions}><CTA>Montar meu plano</CTA><a className={s.secondary} href="#recursos">Conhecer o app <ArrowDown size={16}/></a></div><div className={s.heroBenefits}><span><Check size={15}/> Quiz sem custo</span><span><Check size={15}/> Plano personalizado</span></div></div>
-          <div className={s.heroVisual}><div className={s.orbit} aria-hidden="true"/><div className={s.heroDevice}><AppDemo screen="overview" hero/></div><div className={s.floatCard}><div className={s.floatIcon}><Target size={23}/></div><div><span>Seu plano</span><strong>Adaptado a você</strong></div></div><div className={s.floatHint}><i/> TREINO + NUTRIÇÃO + EVOLUÇÃO</div></div>
+          <div className={s.heroVisual}><div className={s.orbit} aria-hidden="true"/><div className={s.heroDevice}><AppDemo screen="overview" hero/></div><div className={s.floatCard}><div className={s.floatIcon}><Target size={23}/></div><div><span>Seu plano</span><strong>Adaptado a você</strong></div></div></div>
         </div>
         <div className={s.heroBottom}><div><Dumbbell size={20}/> Treino personalizado</div><div><Salad size={20}/> Alimentação flexível</div><div><TrendingUp size={20}/> Acompanhamento</div><div><Sparkles size={20}/> Assistência por IA</div></div>
       </section>
