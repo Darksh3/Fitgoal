@@ -470,3 +470,15 @@
 .profilePhotoPrimary { background: var(--fg-action); color: var(--fg-action-ink); border-color: transparent; }
 .profileDialogAction:disabled, .profileClose:disabled { opacity: .55; cursor: not-allowed; }
 .profilePhotoError { color: var(--fg-text); background: var(--fg-soft); border: 1px solid var(--fg-border); border-radius: 10px; padding: 10px; margin-top: 10px !important; }
+
+
+.dailyDetails{border:1px solid var(--fg-border);background:var(--fg-soft);border-radius:12px;margin-top:14px;min-width:0;overflow:hidden}
+.dailyDetails>summary{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:12px 13px;cursor:pointer;font-size:13px;font-weight:650;list-style:none;color:var(--fg-text)}
+.dailyDetails>summary::-webkit-details-marker{display:none}
+.dailyDetails[open]>summary svg{transform:rotate(90deg)}
+.dailyDetails>.trainingData{padding:5px 13px 13px}
+.mealPreviewList{padding:0 12px}
+.mealPreview{display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:10px;padding:11px 0;border-top:1px solid var(--fg-border);font-size:13px}
+.mealPreview .cardIcon{width:32px;height:32px;border-radius:9px}
+.mealPreview strong,.mealPreview small{display:block;overflow-wrap:anywhere}
+.mealPreview small,.mealPreview time{font-size:11px;color:var(--fg-muted);margin-top:3px}

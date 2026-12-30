@@ -5,7 +5,8 @@ import type React from "react"
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
-import { Clock, Flame, ArrowRight } from "lucide-react"
+import { PLAN_CATALOG } from "@/lib/checkout-catalog"
+import { ArrowRight } from "lucide-react"
 
 interface PricingSectionProps {
   gender: string
@@ -16,7 +17,8 @@ const plans = [
   {
     id: "monthly",
     name: "PLANO MENSAL",
-    targetPrice: 79.9,
+    targetPrice: PLAN_CATALOG.mensal.amountCents/100,
+    original: PLAN_CATALOG.mensal.previousAmountCents/100,
     period: "por dia",
     tag: null,
     key: "mensal",
@@ -24,41 +26,28 @@ const plans = [
   {
     id: "quarterly",
     name: "PLANO TRIMESTRAL",
-    targetPrice: 159.9,
+    targetPrice: PLAN_CATALOG.trimestral.amountCents/100,
+    original: PLAN_CATALOG.trimestral.previousAmountCents/100,
     period: "por dia (méd.)",
-    tag: "MAIS POPULAR",
-    off: "62% OFF",
+    tag: "TRÊS MESES",
     key: "trimestral",
   },
   {
     id: "semiannual",
     name: "PLANO SEMESTRAL",
-    targetPrice: 239.9,
+    targetPrice: PLAN_CATALOG.semestral.amountCents/100,
+    original: PLAN_CATALOG.semestral.previousAmountCents/100,
     period: "por dia (méd.)",
     tag: "MELHOR VALOR",
-    off: "67% OFF",
     key: "semestral",
   },
 ]
 
-const recentBuyers = [
-  { name: "lucas***", plan: "1 month plan" },
-  { name: "jeremy***", plan: "3 month plan" },
-  { name: "pedro***", plan: "6 month plan" },
-]
-
-export function PricingSection({ gender, discount }: PricingSectionProps) {
+export function PricingSection({ gender }: PricingSectionProps) {
   const router = useRouter()
-  const [timeLeft, setTimeLeft] = useState(600) // 10 minutes
   const [selectedPlan, setSelectedPlan] = useState("quarterly")
   const [particles, setParticles] = useState<Array<{ id: number; tx: string; ty: string }>>([])
   const [particleId, setParticleId] = useState(0)
-
-  useEffect(() => {
-    if (timeLeft <= 0) return
-    const timer = setInterval(() => setTimeLeft((prev) => prev - 1), 1000)
-    return () => clearInterval(timer)
-  }, [timeLeft])
 
   useEffect(() => {
     const particleInterval = setInterval(() => {
@@ -78,31 +67,12 @@ export function PricingSection({ gender, discount }: PricingSectionProps) {
     return () => clearInterval(particleInterval)
   }, [particleId])
 
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60)
-    const secs = seconds % 60
-    return `${mins}:${secs.toString().padStart(2, "0")}`
-  }
-
   const getCharacterImage = () => {
     return gender === "male" ? "/images/homemfinal.webp" : "/images/mulherfinal.webp"
   }
 
-  const calculateOriginalPrice = (target: number) => {
-    const factor = discount > 0 ? 1 - discount / 100 : 0.6
-    return target / factor
-  }
-
   return (
     <div className="w-full max-w-md mx-auto bg-black text-white p-4 space-y-6">
-      <div className="bg-zinc-900 flex justify-between items-center p-3 rounded-md border border-zinc-800">
-        <span className="font-bold text-sm">O desconto expira em:</span>
-        <div className="flex items-center gap-2 text-orange-500 font-bold text-xl">
-          {formatTime(timeLeft)}
-          <Clock className="w-5 h-5 fill-orange-500/20" />
-        </div>
-      </div>
-
       <div
         className="relative w-full mx-auto flex justify-center items-center overflow-visible"
         style={{ aspectRatio: "4/5", maxHeight: "20rem", perspective: "1000px" }}
@@ -145,31 +115,11 @@ export function PricingSection({ gender, discount }: PricingSectionProps) {
         </div>
       </div>
 
-      <div className="text-center space-y-3">
-        <p className="font-bold text-sm px-4">156 pessoas compraram os planos de treino na última hora</p>
-        <div className="flex justify-center gap-2 overflow-hidden">
-          {recentBuyers.map((buyer, i) => (
-            <div key={i} className="bg-zinc-800 text-[10px] px-3 py-1 rounded-full whitespace-nowrap text-zinc-400">
-              {buyer.name} • plano de{" "}
-              {buyer.plan === "1 month plan" ? "1 mês" : buyer.plan === "3 month plan" ? "3 meses" : "6 meses"}
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="relative overflow-hidden bg-gradient-to-r from-orange-600/20 to-orange-400/20 border-2 border-orange-500 rounded-xl p-4 text-center">
-        <div className="absolute top-0 right-0 p-2 opacity-20">
-          <Flame className="w-8 h-8 text-orange-500" />
-        </div>
-        <h3 className="text-xl font-bold mb-1">Parabéns! 🎉</h3>
-        <p className="text-sm text-zinc-300">Você ganhou o maior desconto extra!</p>
-      </div>
-
       <h2 className="text-2xl font-bold text-center pt-2">Escolha o melhor plano para você</h2>
 
       <div className="space-y-3">
         {plans.map((plan) => {
-          const shownOriginalPrice = calculateOriginalPrice(plan.targetPrice)
+          const shownOriginalPrice = plan.original
           const finalPrice = plan.targetPrice
 
           const days = plan.id === "monthly" ? 30 : plan.id === "quarterly" ? 90 : 180
@@ -209,7 +159,7 @@ export function PricingSection({ gender, discount }: PricingSectionProps) {
                     </div>
                   </div>
                   <div className="mt-2 inline-block bg-orange-600/20 text-orange-500 text-[10px] font-bold px-2 py-0.5 rounded border border-orange-500/30">
-                    {discount}% EXTRA OFF APLICADO
+                    Oferta de lançamento
                   </div>
                 </div>
               </div>
@@ -223,20 +173,10 @@ export function PricingSection({ gender, discount }: PricingSectionProps) {
         })}
       </div>
 
-      <div className="flex items-start gap-3 p-2 text-[11px] text-zinc-400">
-        <Flame className="w-5 h-5 text-orange-500 shrink-0" />
-        <div className="space-y-1">
-          <p className="text-zinc-200">
-            Pessoas que usam o plano por 3 meses alcançam o dobro de resultados comparado a 1 mês
-          </p>
-          <p className="italic">*De acordo com um estudo da Mad Muscles, 2022</p>
-        </div>
-      </div>
-
       <button
         onClick={() => {
           const planKey = plans.find((p) => p.id === selectedPlan)?.key || "mensal"
-          router.push(`/checkout?plan=${planKey}&discount=${discount}`)
+          router.push(`/checkout?planKey=${planKey}`)
         }}
         className="w-full bg-white rounded-full h-16 text-xl font-bold text-black flex items-center justify-center gap-2 hover:bg-gray-100 transition-colors shadow-lg"
       >
@@ -246,3 +186,4 @@ export function PricingSection({ gender, discount }: PricingSectionProps) {
     </div>
   )
 }
+

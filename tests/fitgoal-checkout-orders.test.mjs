@@ -10,15 +10,17 @@ import {
 
 test("catalog computes exact integer cents without trusting client totals", () => {
   assert.equal(ADDON_PRICE_CENTS,1490)
-  assert.deepEqual(Object.values(PLAN_CATALOG).map(p=>[p.amountCents,p.days]),[[5990,30],[17990,90],[23990,180]])
+  assert.deepEqual(Object.values(PLAN_CATALOG).map(p=>[p.amountCents,p.days]),[[2990,30],[7990,90],[14990,180]])
+  assert.deepEqual(Object.values(PLAN_CATALOG).map(p=>p.previousAmountCents),[5990,17990,23990])
+  assert.throws(()=>requireDisplayedAmount("59.90",2990),CheckoutError)
   assert.deepEqual(parseCheckoutSelection({planType:"mensal",orderBumps:{ebook:true,protocolo:true},amount:1}),{
-    planType:"mensal",days:30,orderBumps:{ebook:true,protocolo:true},amountCents:8970,currency:"BRL",
+    planType:"mensal",days:30,orderBumps:{ebook:true,protocolo:true},amountCents:5970,currency:"BRL",
   })
   assert.deepEqual(parseCheckoutSelection({planType:null,orderBumps:{ebook:true}}),{
     planType:null,days:0,orderBumps:{ebook:true,protocolo:false},amountCents:1490,currency:"BRL",
   })
-  for(const value of ["1","NaN",NaN,Infinity,-59.90,59.90001,"5.99e1",{},true]) assert.throws(()=>requireDisplayedAmount(value,5990),CheckoutError)
-  for(const value of [59.90,"59.90"]) assert.doesNotThrow(()=>requireDisplayedAmount(value,5990))
+  for(const value of ["1","NaN",NaN,Infinity,-59.90,59.90001,"5.99e1",{},true]) assert.throws(()=>requireDisplayedAmount(value,2990),CheckoutError)
+  for(const value of [29.90,"29.90"]) assert.doesNotThrow(()=>requireDisplayedAmount(value,2990))
   for(const body of [{planType:"hasOwnProperty"},{planType:"annual"},{planType:null},{planType:"mensal",orderBumps:{ebook:"true"}},{planType:"mensal",orderBumps:{arbitrary:true}}]) {
     assert.throws(()=>parseCheckoutSelection(body),CheckoutError)
   }
@@ -178,7 +180,7 @@ function request(route,body,token="owner"){
   const headers={"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})}
   return new Request("https://fitgoal.example.test/api/"+route,{method:"POST",headers,body:JSON.stringify(body)})
 }
-const body=(overrides={})=>({clientRequestId:randomUUID(),clientUid:"owner",email:"owner@example.test",name:"Pessoa Teste",planType:"mensal",amount:59.90,...overrides})
+const body=(overrides={})=>({clientRequestId:randomUUID(),clientUid:"owner",email:"owner@example.test",name:"Pessoa Teste",planType:"mensal",amount:29.90,...overrides})
 const asaasBody=(overrides={})=>body({cpf:"529.982.247-25",phone:"(11) 99999-9999",paymentMethod:"pix",...overrides})
 test("order APIs: no unauthenticated, wrong-account, tampered-price, raw-card, or live-preview charge", async()=>{
   setup()
@@ -206,12 +208,12 @@ test("Stripe retry uses immutable owner order, one intent and a single payment m
   const [res1,res2]=await Promise.all([stripe.POST(request("create-stripe-payment-intent",payload)),stripe.POST(request("create-stripe-payment-intent",payload))])
   assert.equal(res1.status,200);assert.equal(res2.status,200)
   const a=await res1.json(),b=await res2.json()
-  assert.equal(a.amountCents,5990);assert.equal(a.mode,"test");assert.equal(a.paymentId,b.paymentId)
+  assert.equal(a.amountCents,2990);assert.equal(a.mode,"test");assert.equal(a.paymentId,b.paymentId)
   assert.equal(intents.size,1)
   assert.equal(store.get("checkoutOrders/"+payload.clientRequestId).status,"pending")
   assert.deepEqual(store.get("payments/"+a.paymentId).uid,"owner")
   assert.equal(store.get("payments/"+a.paymentId).test,true)
-  assert.equal(store.get("payments/"+a.paymentId).amountCents,5990)
+  assert.equal(store.get("payments/"+a.paymentId).amountCents,2990)
   assert.equal(store.get("users/owner").hasPaid,undefined)
   const retry=await stripe.POST(request("create-stripe-payment-intent",payload))
   assert.equal((await retry.json()).paymentId,a.paymentId)
@@ -222,7 +224,7 @@ test("Stripe retry uses immutable owner order, one intent and a single payment m
   const cross=await stripe.POST(request("create-stripe-payment-intent",body({clientRequestId:payload.clientRequestId,clientUid:"other",email:"other@example.test"}),"other"))
   assert.equal(cross.status,404)
   assert.equal((await cross.json()).existingOrderId,undefined)
-  assert.equal((await stripe.POST(request("create-stripe-payment-intent",{...payload,planType:"trimestral",amount:179.90}))).status,409)
+  assert.equal((await stripe.POST(request("create-stripe-payment-intent",{...payload,planType:"trimestral",amount:79.90}))).status,409)
   assert.equal(intents.size,1)
 })
 test("Asaas: network loss after accepted POST is recovered by reference, never creates twice",async()=>{
@@ -237,7 +239,7 @@ test("Asaas: network loss after accepted POST is recovered by reference, never c
   const recovered=await asaas.POST(request("create-asaas-payment",payload))
   assert.equal(recovered.status,200)
   const data=await recovered.json()
-  assert.equal(data.amountCents,5990)
+  assert.equal(data.amountCents,2990)
   assert.equal(data.pixCopyPaste,"mockPayerCode")
   assert.equal(calls.asaasCreate,1);assert.equal(calls.customers,1)
   assert.equal([...store.keys()].filter(k=>k.startsWith("payments/")).length,1)
@@ -308,3 +310,4 @@ test.after(()=>{
   for(const [key,value] of Object.entries(oldEnv)) {if(value===undefined) delete process.env[key]; else process.env[key]=value}
   delete globalThis.checkoutMock
 })
+

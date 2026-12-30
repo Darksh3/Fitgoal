@@ -8,6 +8,7 @@ import styles from "../premium-pages.module.css"
 import { Badge } from "@/components/ui/badge"
 import { Clock, RefreshCw, Replace, Download, Plus, RotateCcw, Trash2, Flame, PieChart } from "lucide-react"
 import ProtectedRoute from "@/components/protected-route"
+import { NutritionRing, MacroIndicator } from "@/components/fitgoal-nutrition-indicators"
 import { Button } from "@/components/ui/button"
 import { StyledButton } from "@/components/ui/styled-button"
 import { useRouter } from "next/navigation"
@@ -848,7 +849,8 @@ export default function DietPage() {
   }
 
   const calculatedTotals = formattedNutrition(planNutrition(dietPlan))
-  const adjustedTotals = formattedNutrition(planNutrition(dietPlan, manualAdjustments))
+  const actualNutrition = planNutrition(dietPlan, manualAdjustments)
+  const adjustedTotals = formattedNutrition(actualNutrition)
   const displayTotals = adjustedTotals
 
   const downloadDietPDF = async () => {
@@ -1439,7 +1441,9 @@ export default function DietPage() {
                   <span className={styles.iconTile}><Flame size={20} aria-hidden="true" /></span>
                   <h2 id="diet-energy-title" className={styles.sectionTitle}>Calorias do plano</h2>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="flex flex-wrap items-center gap-4">
+                  <NutritionRing value={actualNutrition.calories} target={scientificTarget}/>
+                  <div className="grid grid-cols-2 gap-3 flex-1 min-w-[180px]">
                   <div className="min-w-0">
                     <p className="text-sm text-[var(--fg-muted)]">Total registrado</p>
                     <p className={`${styles.metric} mt-1 break-words`}>{adjustedTotals.calories}</p>
@@ -1450,6 +1454,7 @@ export default function DietPage() {
                       {scientificTarget === null ? "—" : `${scientificTarget} kcal`}
                     </p>
                   </div>
+                </div>
                 </div>
                 {(manualAdjustments.addedFoods.length > 0 || manualAdjustments.removedFoods.length > 0) && (
                   <p className="text-xs text-[var(--fg-muted)] mt-4">Plano sem ajustes sobrepostos: {calculatedTotals.calories}</p>
@@ -1462,13 +1467,14 @@ export default function DietPage() {
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { label: "Proteínas", total: adjustedTotals.protein, target: macroTargets.protein },
-                    { label: "Carboidratos", total: adjustedTotals.carbs, target: macroTargets.carbs },
-                    { label: "Gorduras", total: adjustedTotals.fats, target: macroTargets.fats },
-                  ].map(({ label, total, target }) => (
+                    { label: "Proteínas", total: adjustedTotals.protein, target: macroTargets.protein, kind:"protein" as const },
+                    { label: "Carboidratos", total: adjustedTotals.carbs, target: macroTargets.carbs, kind:"carbs" as const },
+                    { label: "Gorduras", total: adjustedTotals.fats, target: macroTargets.fats, kind:"fats" as const },
+                  ].map(({ label, total, target, kind }) => (
                     <div key={label} className="min-w-0 rounded-xl bg-[var(--fg-soft)] p-2.5 sm:p-3">
                       <p className="text-xs text-[var(--fg-muted)] break-words">{label}</p>
                       <p className="mt-2 font-semibold text-base sm:text-xl tracking-tight tabular-nums text-[var(--fg-text)] break-words">{total}</p>
+                      <MacroIndicator value={actualNutrition[kind]} target={target} kind={kind}/>
                       <p className="mt-1 text-xs text-[var(--fg-muted)] break-words">Meta: {target === null ? "—" : `${target.toLocaleString("pt-BR",{maximumFractionDigits:1})}g`}</p>
                     </div>
                   ))}
@@ -2326,3 +2332,4 @@ export default function DietPage() {
     </ProtectedRoute>
   )
 }
+

@@ -9,13 +9,15 @@ import { ThemeToggle } from "@/components/theme-toggle"
 import { SUPPORT_CHAT } from "@/lib/fitgoal-contact"
 import ProfilePhoto from "@/components/profile-photo"
 import { readProfilePhoto } from "@/lib/profile-photo"
-import { nutritionNumber, planNutrition, readUserCache, writeUserCache, type ManualDietAdjustments } from "@/lib/client-plan-view"
+import { nutritionNumber, planNutrition, mealNutrition, visibleMealFoods, readUserCache, writeUserCache, type ManualDietAdjustments } from "@/lib/client-plan-view"
 import {
   User, TrendingUp, Database, Phone, CreditCard, LogOut, MessageCircle, Utensils,
   Dumbbell, Menu, Lock, LockOpen, Gift, Lightbulb, Target, X, ArrowRight,
   ArrowUpRight, ChevronRight, CalendarDays, Clock3, Scale, LayoutDashboard, Camera,
 } from "lucide-react"
 import styles from "./premium-dashboard.module.css"
+import { WorkoutWeekPanel, useWorkoutWeek } from "@/components/fitgoal-weekly-workout"
+import { MacroIndicator } from "@/components/fitgoal-nutrition-indicators"
 
 const formatNumber = (value: number, decimals = 1) => new Intl.NumberFormat("pt-BR", { maximumFractionDigits: decimals }).format(value)
 function readWeight(value: unknown): number | null {
@@ -82,9 +84,12 @@ export default function DashboardPage() {
   const [preparationStatus, setPreparationStatus] = useState<string>("")
   const [dietPlan, setDietPlan] = useState<DietPlan | null>(null)
   const [scientificTarget, setScientificTarget] = useState<number | null>(null)
+  const [macroTargets, setMacroTargets] = useState<{protein:number|null;carbs:number|null;fats:number|null}>({protein:null,carbs:null,fats:null})
+
   const [manualAdjustments, setManualAdjustments] = useState<ManualDietAdjustments | undefined>()
   const [currentTime, setCurrentTime] = useState("")
   const [isDemoMode, setIsDemoMode] = useState(false)
+  const workoutWeek = useWorkoutWeek(isDemoMode ? null : user?.uid)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const drawerRef = useRef<HTMLDialogElement>(null)
   const menuRef = useRef<HTMLButtonElement>(null)
@@ -154,6 +159,7 @@ export default function DashboardPage() {
       setDietPlan(null)
       setPreparationStatus("")
       setScientificTarget(null)
+      setMacroTargets({protein:null,carbs:null,fats:null})
       setManualAdjustments(undefined)
       setSubscriptionExpired(false)
       setSubscriptionExpiresAt(null)
@@ -228,6 +234,7 @@ export default function DashboardPage() {
       setDietPlan(diet || null)
       setScientificTarget(nutritionNumber(data.scientificCalculations?.finalCalories) ?? nutritionNumber(data.finalResults?.scientificTarget))
       setManualAdjustments(data.manualDietAdjustments)
+      setMacroTargets({protein:nutritionNumber(data.scientificCalculations?.protein),carbs:nutritionNumber(data.scientificCalculations?.carbs),fats:nutritionNumber(data.scientificCalculations?.fats)})
     }, () => {})
   }, [user?.uid,isDemoMode])
 
@@ -343,6 +350,7 @@ export default function DashboardPage() {
           setScientificTarget(nutritionNumber(data.scientificCalculations?.finalCalories) ??
             nutritionNumber(data.finalResults?.scientificTarget))
           setManualAdjustments(data.manualDietAdjustments)
+          setMacroTargets({protein:nutritionNumber(data.scientificCalculations?.protein),carbs:nutritionNumber(data.scientificCalculations?.carbs),fats:nutritionNumber(data.scientificCalculations?.fats)})
 
           if (foundQuizData && (!existingDiet || !existingWorkout) && !data.planGenerationStatus?.checkedAt) {
             const scope = existingDiet ? "workout" : existingWorkout ? "diet" : "both"
@@ -362,6 +370,7 @@ export default function DashboardPage() {
             setScientificTarget(nutritionNumber(fresh?.scientificCalculations?.finalCalories) ??
               nutritionNumber(fresh?.finalResults?.scientificTarget))
             setManualAdjustments(fresh?.manualDietAdjustments)
+            setMacroTargets({protein:nutritionNumber(fresh?.scientificCalculations?.protein),carbs:nutritionNumber(fresh?.scientificCalculations?.carbs),fats:nutritionNumber(fresh?.scientificCalculations?.fats)})
           }
         } else {
           console.warn("No user document found in Firestore for this UID.")
@@ -594,9 +603,9 @@ export default function DashboardPage() {
     </>
   )
   const macros = [
-    { label: "Proteínas", value: totals.protein },
-    { label: "Carboidratos", value: totals.carbs },
-    { label: "Gorduras", value: totals.fats },
+    { label: "Proteínas", value: totals.protein, kind: "protein" as const },
+    { label: "Carboidratos", value: totals.carbs, kind: "carbs" as const },
+    { label: "Gorduras", value: totals.fats, kind: "fats" as const },
   ]
 
   return (
@@ -646,8 +655,17 @@ export default function DashboardPage() {
                 )}
               </div>
               <div className={styles.macroGrid}>
-                {macros.map(({label,value}) => <div key={label} className={styles.macroItem}><span className={styles.macroLabel}>{label}</span><strong>{value === null ? "—" : <>{formatNumber(value)} <small>g</small></>}</strong></div>)}
+                {macros.map(({label,value,kind}) => <div key={label} className={styles.macroItem}><span className={styles.macroLabel}>{label}</span><strong>{value === null ? "—" : <>{formatNumber(value)} <small>g</small></>}</strong><MacroIndicator value={value} target={macroTargets[kind]} kind={kind}/>{macroTargets[kind] !== null && <p className={styles.metricCaption}>Meta: {formatNumber(macroTargets[kind]!)}g</p>}</div>)}
               </div>
+              {!!dietPlan?.meals?.length && <details className={styles.dailyDetails}>
+                <summary>Refeições do plano <ChevronRight size={16} aria-hidden="true"/></summary>
+                <div className={styles.mealPreviewList}>{dietPlan.meals.map((meal, index) => {
+                  if (!meal) return null
+                  const nutrients=mealNutrition(meal,index,manualAdjustments)
+                  const foodNames=[...visibleMealFoods(meal.foods,index,manualAdjustments?.removedFoods).map(({food}:any)=>typeof food==="string"?food:food?.name),...(manualAdjustments?.addedFoods??[]).filter(food=>food.mealIndex===index).map(food=>food.name)].filter(Boolean)
+                  return <div key={index} className={styles.mealPreview}><span className={styles.cardIcon}><Utensils size={15} aria-hidden="true"/></span><div><strong>{meal.name || "Refeição"}</strong><small>{foodNames.slice(0,3).join(" · ")}{foodNames.length>3?` +${foodNames.length-3}`:""}</small><small>{nutrients.calories===null?"Calorias indisponíveis":`${formatNumber(nutrients.calories)} kcal`}</small></div><time>{meal.time}</time></div>
+                })}</div>
+              </details>}
               {!dietPlan && <p className={styles.emptyNote}>{preparationStatus === "preparing" ? "Preparando seu plano alimentar. Aguarde ou volte em alguns minutos." : "Plano alimentar ainda não disponível."}</p>}
             </section>
 
@@ -655,12 +673,16 @@ export default function DashboardPage() {
               <div className={styles.cardHeader}>
                 <div className={styles.cardTitle}><span className={styles.cardIcon}><Dumbbell size={21} aria-hidden="true" /></span><h2 id="training-title">Treino</h2></div>
               </div>
-              <div className={styles.trainingData}>
+              {!isDemoMode && <WorkoutWeekPanel key={user?.uid || "none"} uid={user?.uid} days={workoutWeek.days} week={workoutWeek.week} weekday={workoutWeek.date.day} ready={workoutWeek.ready} error={workoutWeek.error} onOpenTraining={()=>goTo("/dashboard/treino")} />}
+              <details className={styles.dailyDetails}>
+                <summary>Detalhes do treino <ChevronRight size={16} aria-hidden="true"/></summary>
+                <div className={styles.trainingData}>
                 <div className={styles.trainingRow}><CalendarDays size={20} aria-hidden="true" /><div><p className={styles.metricLabel}>Frequência escolhida</p><strong>{frequency}</strong></div></div>
                 <div className={styles.trainingRow}><Clock3 size={20} aria-hidden="true" /><div><p className={styles.metricLabel}>Tempo disponível</p><strong>{workoutTimeLabel(quizData?.workoutTime)}</strong></div></div>
                 {progressData.completedWorkouts > 0 && <div className={styles.trainingRow}><Dumbbell size={20} aria-hidden="true" /><div><p className={styles.metricLabel}>Treinos registrados</p><strong>{formatNumber(progressData.completedWorkouts, 0)}</strong></div></div>}
               </div>
-              <button className={styles.cardLink} type="button" onClick={() => goTo("/dashboard/treino")}>Ver ficha de treino <ArrowUpRight size={16} aria-hidden="true" /></button>
+                </details>
+              {isDemoMode && <button className={styles.cardLink} type="button" onClick={() => goTo("/dashboard/treino")}>Ver ficha de treino <ArrowUpRight size={16} aria-hidden="true" /></button>}
             </section>
           </div>
           <div className={styles.detailGrid}>
@@ -701,3 +723,4 @@ export default function DashboardPage() {
     </div>
   )
 }
+

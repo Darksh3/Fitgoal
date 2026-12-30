@@ -13,11 +13,12 @@ import { onAuthStateChanged } from "firebase/auth"
 import { usePixel } from "@/components/pixel-tracker"
 import styles from "./premium-results.module.css"
 import { SUPPORT_EMAIL, SUPPORT_MAILTO, SUPPORT_WHATSAPP, SUPPORT_PHONE, BUSINESS_LEGAL_NAME, BUSINESS_CNPJ } from "@/lib/fitgoal-contact"
+import { PLAN_CATALOG } from "@/lib/checkout-catalog"
 import { GoalJourney, JourneyTimeline } from "@/components/onboarding-journey"
 
 type QuizRecord = Record<string, unknown>
 
-const MONTHLY_PLAN = { key: "mensal", name: "Plano Mensal", price: "59.90" } as const
+const MONTHLY_PLAN = { key: "mensal", name: PLAN_CATALOG.mensal.name, price: (PLAN_CATALOG.mensal.amountCents / 100).toFixed(2) } as const
 
 const GOALS = [
   { value: "perder-peso", label: "Redução de gordura" },
@@ -429,6 +430,7 @@ export default function QuizResultsPage() {
 
             <article className={styles.planCard}>
               <h3>Plano mensal</h3>
+              <p className={styles.pricePrevious}>Preço anterior <del>{(PLAN_CATALOG.mensal.previousAmountCents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"})}</del> · Oferta de lançamento</p>
               <div className={styles.price}>{Number(MONTHLY_PLAN.price).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}<span>por mês</span></div>
               <ul className={styles.planList}>
                 <li><Check size={18} aria-hidden="true" /> 30 dias de acesso ao FitGoal</li>
@@ -480,3 +482,4 @@ export default function QuizResultsPage() {
     </div>
   )
 }
+
