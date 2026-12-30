@@ -407,9 +407,9 @@ export default function DietPage() {
         window.location.reload()
       } else {
         const preserved = result?.plansStatus?.diet === "preserved"
-        setError(preserved
+        setError(result?.dietFailureMessage || (preserved
           ? "Não foi possível validar a nova dieta. Sua dieta anterior foi preservada."
-          : result?.error || "Não foi possível gerar uma dieta validada. Tente novamente.")
+          : result?.error || "Não foi possível gerar uma dieta validada. Tente novamente."))
       }
     } catch (err) {
       console.error("[v0] Error regenerating diet:", err)

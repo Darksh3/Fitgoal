@@ -86,6 +86,69 @@ Mantenha as restrições e preferências. Respeite a regra de composição das r
 
 }
 
+// Restricted profiles have a single source of truth: the catalog ID.
+// Do not let the model supply a second name, composition, recipe, or swap.
+export function restrictedDietResponseFormat(quiz: any, names: readonly string[]) {
+  const ids = referenceCatalog(quiz).map(food => food.id)
+  return {
+    type: "json_schema" as const,
+    json_schema: {
+      name: "restricted_diet_selection",
+      strict: true,
+      schema: {
+        type: "object", additionalProperties: false, required: ["meals"],
+        properties: { meals: { type: "array", items: {
+          type: "object", additionalProperties: false, required: ["name", "foods"],
+          properties: {
+            name: { type: "string", enum: [...names] },
+            foods: { type: "array", items: {
+              type: "object", additionalProperties: false, required: ["id", "grams"],
+              properties: { id: { type: "string", enum: ids }, grams: { type: "integer" } },
+            } },
+          },
+        } } },
+      },
+    },
+  }
+}
+
+export function restrictedDietSelectionPrompt(quiz: any) {
+  const rows = referenceCatalog(quiz).map(f =>
+    `${f.id} | ${f.name} | ${f.calories} / ${f.protein} / ${f.carbs} / ${f.fats} | máximo ${f.maxGrams ?? 500}g`).join("\n")
+  return `CATÁLOGO EXCLUSIVO — ID | preparação | kcal / proteína / carboidratos / gorduras por 100g | limite:
+${rows}
+Retorne apenas {"meals":[{"name":"nome exato da refeição","foods":[{"id":"ID da lista acima","grams":peso inteiro}]}]}.
+Selecione IDs exclusivamente dessa lista, sem repetições na mesma refeição. O servidor converte cada ID para o nome exato e calcula os nutrientes a partir do peso. Não devolva nome do alimento, macros, receitas nem substituições. Se as metas não puderem ser atendidas com alimentos compatíveis, não invente referências.`
+}
+
+export function materializeRestrictedDietSelection(raw: any, quiz: any, names: readonly string[], times: Record<string, string>) {
+  const catalog = new Map(referenceCatalog(quiz).map(f => [f.id, f]))
+  const exactKeys = (object: any, keys: string[]) =>
+    object && typeof object === "object" && !Array.isArray(object) &&
+    Object.keys(object).length === keys.length && keys.every(key => Object.hasOwn(object, key))
+  if (!foodRestrictionProfile(quiz).active || !catalog.size || !exactKeys(raw, ["meals"]) ||
+      !Array.isArray(raw.meals) || raw.meals.length !== names.length) {
+    throw new Error("Estrutura de refeições restritas incompatível.")
+  }
+  return { meals: raw.meals.map((meal: any, index: number) => {
+    if (!exactKeys(meal, ["name", "foods"]) || meal.name !== names[index] ||
+        !Array.isArray(meal.foods) || !meal.foods.length || meal.foods.length > getMealFoodLimit(meal.name)) {
+      throw new Error(`Refeição ${index + 1}: estrutura ou ordem inválida.`)
+    }
+    const seen = new Set<string>()
+    const foods = meal.foods.map((food: any) => {
+      const entry = catalog.get(food?.id)
+      if (!exactKeys(food, ["id", "grams"]) || !entry || seen.has(entry.id) ||
+          !Number.isSafeInteger(food.grams) || food.grams < 1 || food.grams > (entry.maxGrams ?? 500)) {
+        throw new Error(`Refeição ${index + 1}: referência ou peso incompatível com o perfil.`)
+      }
+      seen.add(entry.id)
+      return foodFromCatalog(entry, food.grams)
+    })
+    return { name: meal.name, time: times[meal.name] ?? "19:00", foods, alternatives: [] }
+  }) }
+}
+
 type Portion = {
   meal: number; index: number; entry: CatalogFood; original: number
   min: number; max: number; grams: number; perGram: number[]

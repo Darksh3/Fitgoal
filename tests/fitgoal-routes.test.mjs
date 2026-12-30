@@ -58,7 +58,7 @@ const { POST: goal } = await localImport("goal.mts")
 const { POST: substitute } = await localImport("substitute.mts")
 const { POST: add } = await localImport("add.mts")
 const { state, reset } = await localImport("mocks.mts")
-const { balanceDietPortions, referenceFoodPrompt } = await localImport("balance.mts")
+const { balanceDietPortions, referenceFoodPrompt, materializeRestrictedDietSelection } = await localImport("balance.mts")
 const { foodFromCatalog, verifiedFoodCatalog } = await localImport("catalog.mts")
 const { validateAndCalculateDiet, getMealCountByGoal, withinNutritionTarget, getMealFoodLimit, mealCompositionErrors } = await localImport("rules.mts")
 const { calculateScientificCaloriesDetails, getNutritionGoalMode } = await localImport("calorie-calculator.mts")
@@ -644,13 +644,36 @@ await run("chicken allergy keeps the reference catalog and permits a verified fi
   assert.equal(result.status,"balanced",JSON.stringify(result))
   assert.equal(restrictedDietErrors(result.plan,profile).length,0)
   assert.ok(validateAndCalculateDiet(result.plan,names.length,target).isValid)
-  reset({...existing,quizData:profile},{dietCandidate:candidate})
+  const selection={meals:names.map((name,i)=>({name,foods:seeds[i].map(([row,grams])=>({id:"taco-"+row,grams}))}))}
+  reset({...existing,quizData:profile},{dietCandidate:selection})
   const response=await generate(req({userId:"u1",scope:"diet"}))
   assert.equal(response.status,200,await response.clone().text())
   assert.ok(state.data.dietPlan.meals.every(meal=>meal.alternatives.length===0))
   assert.ok(state.data.dietPlan.meals.flatMap(meal=>meal.foods).every(food=>catalog.some(entry=>entry.id===food.catalogId)))
   assert.match(state.data.dietPlan.generalNotes,/contaminação cruzada/)
   assert.doesNotMatch(state.prompts[0],/taco-410 \| Peito de frango/)
+  assert.equal(state.formats[0].type,"json_schema")
+  const ids=state.formats[0].json_schema.schema.properties.meals.items.properties.foods.items.properties.id.enum
+  assert.ok(ids.includes("taco-301"))
+  assert.ok(!ids.includes("taco-410"))
+  assert.deepEqual(state.data.workoutPlan,oldWorkout)
+  // Reject conflicting names, restricted IDs, guessed nutrients, invalid amounts.
+  for(const invalid of [
+    {...selection.meals[0].foods[0],id:"taco-410"},
+    {...selection.meals[0].foods[0],name:"Frango"},
+    {...selection.meals[0].foods[0],calories:0},
+    {...selection.meals[0].foods[0],grams:9999},
+  ]){
+    const bad=structuredClone(selection)
+    bad.meals[0].foods[0]=invalid
+    assert.throws(()=>materializeRestrictedDietSelection(bad,profile,names,{}))
+    reset({...existing,quizData:profile},{dietCandidate:bad})
+    const rejected=await generate(req({userId:"u1",scope:"diet"}))
+    assert.equal(rejected.status,422)
+    assert.match((await rejected.json()).dietFailureMessage,/restrições/)
+    assert.deepEqual(state.data.dietPlan,oldDiet)
+    assert.deepEqual(state.data.workoutPlan,oldWorkout)
+  }
 })
 
 await run("restriction screen handles chicken derivatives, multiple structured restrictions, and ambiguous input", async()=>{

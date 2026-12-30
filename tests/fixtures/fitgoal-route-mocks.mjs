@@ -1,9 +1,9 @@
 // Synthetic test doubles; never contact external services.
 export const state = {
-  data: {}, writes: [], prompts: [], models: [], invalidDiet: false, dietCandidate: null, foodCounts: null, invalidWorkout: false, workoutCandidate: null, mutateBeforeCommit: false, throwModel: false, adjustmentResponse:null, adjustmentLogs:[],
+  data: {}, writes: [], prompts: [], models: [], formats: [], invalidDiet: false, dietCandidate: null, foodCounts: null, invalidWorkout: false, workoutCandidate: null, mutateBeforeCommit: false, throwModel: false, adjustmentResponse:null, adjustmentLogs:[],
 }
 export function reset(data = {}, options={}) {
-  Object.assign(state, {data: structuredClone(data), writes: [], prompts: [], models: [], invalidDiet:false, dietCandidate:null, foodCounts:null, invalidWorkout:false, workoutCandidate:null, mutateBeforeCommit:false, throwModel:false, adjustmentResponse:null, adjustmentLogs:[]}, options)
+  Object.assign(state, {data: structuredClone(data), writes: [], prompts: [], models: [], formats: [], invalidDiet:false, dietCandidate:null, foodCounts:null, invalidWorkout:false, workoutCandidate:null, mutateBeforeCommit:false, throwModel:false, adjustmentResponse:null, adjustmentLogs:[]}, options)
 }
 export const auth = { async verifyIdToken(token, revocation) {
   if (token !== "test-user") throw new Error("invalid token")
@@ -37,6 +37,7 @@ export default class OpenAI {
   const p=cfg.messages.at(-1).content
   state.prompts.push(p)
   state.models.push(cfg.model)
+  state.formats.push(cfg.response_format)
   if(state.throwModel || opt?.signal?.aborted) throw new Error("model denied")
   const isGoal=p.includes("METAS NUTRICIONAIS EXCLUSIVAS")
   const isWorkout=!isGoal&&cfg.messages[0].content.includes("treinamento")
@@ -66,6 +67,7 @@ export const openai = model => model
 export async function generateText(cfg) {
   state.prompts.push(cfg.prompt)
   state.models.push(cfg.model)
+  state.formats.push(cfg.response_format)
   if (state.throwModel) throw new Error("model denied")
   const response = typeof state.adjustmentResponse === "function" ? state.adjustmentResponse(state.prompts.length) : state.adjustmentResponse
   return { text: typeof response === "string" ? response : JSON.stringify(response) }
