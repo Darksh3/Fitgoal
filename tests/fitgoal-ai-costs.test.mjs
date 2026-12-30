@@ -47,7 +47,7 @@ test("all known model call sites are wrapped and exercise substitution uses auth
 })
 test("legal pricing is derived from checkout and legacy login route remains",()=>{
   const policy=readFileSync(new URL("../app/politica-assinatura/page.tsx",import.meta.url),"utf8")
-  assert.match(policy,/Object.values\(PLAN_CATALOG\)/);assert.match(policy,/Sem renovação automática/)
+  assert.match(policy,/Object.values\(PLAN_CATALOG\)/);assert.match(policy,/pagamento único não renova/);assert.match(policy,/exige autorização expressa/)
   const legacy=readFileSync(new URL("../app/auth/page.tsx",import.meta.url),"utf8")
   assert.match(legacy,/redirect\("\/login"\)/)
 })

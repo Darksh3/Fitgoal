@@ -6,6 +6,7 @@ import { ArrowUpRight, BarChart3, TrendingUp, Users, Wallet, AlertCircle, Gift, 
 import { Card } from "@/components/ui/card"
 
 type Overview = {
+  recurring?: {active:number;canceled:number;mrr:number;upcomingCount:number;upcomingValue:number;review:number};
   totalLeads: number; paidLeads: number; conversionRate: number | null;
   totalUsers: number; activePaid: number; activeTrials: number; accessUnknown: number;
   revenue7d: number | null; failedPayments7d: number; paymentDataIssues: number;
@@ -87,6 +88,7 @@ export function DashboardContent() {
         </Card>
         <LeadActivity data={data}/>
       </div>
+      {data.recurring&&<Card className={panel+" p-5 sm:p-6"}><div className="flex items-center gap-3"><div className="rounded-xl bg-indigo-400/15 text-indigo-200 p-2.5"><RefreshCw className="h-5 w-5"/></div><div><h2 className="font-semibold text-white">Receita recorrente</h2><p className="text-xs text-slate-400">Contratos reais registrados · projeção, não receita recebida</p></div></div><div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-5"><div><p className="text-sm text-slate-400">MRR estimada</p><p className="text-2xl font-semibold text-white">{brl(data.recurring.mrr)}</p></div><div><p className="text-sm text-slate-400">Assinaturas ativas</p><p className="text-2xl font-semibold text-white">{data.recurring.active}</p></div><div><p className="text-sm text-slate-400">Canceladas (histórico)</p><p className="text-2xl font-semibold text-white">{data.recurring.canceled}</p></div><div><p className="text-sm text-slate-400">Renovações previstas · próximos 30 dias</p><p className="text-xl font-semibold text-white">{brl(data.recurring.upcomingValue)}</p><p className="text-xs text-slate-400">{data.recurring.upcomingCount} cobranças</p></div></div>{data.recurring.review>0&&<p className="text-sm text-amber-300 mt-3">{data.recurring.review} contrato(s) aguardando conferência ou cancelamento.</p>}</Card>}
       <Link href="/admin/ai-costs" className={panel+" p-4 sm:p-5 flex items-center gap-3 hover:border-indigo-300/30 transition-colors"}><span className="rounded-xl bg-indigo-400/15 p-2.5 text-indigo-200"><Cpu size={21}/></span><div className="flex-1"><p className="font-semibold text-white">Custos de IA</p><p className="text-xs text-slate-400 mt-1">Consumo e custo por cliente, trial e modelo</p></div><ChevronRight size={18} className="text-slate-400"/></Link><p className="text-xs text-slate-400">Totais gerais e situação atual das contas (independentes do período).</p>
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         {metrics.map(({label,value,icon:Icon,href})=><Link key={label} href={href} className={panel+" p-4 sm:p-5 hover:border-indigo-300/30 transition-colors min-w-0"}>

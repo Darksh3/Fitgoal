@@ -154,6 +154,12 @@ export async function reserveCheckoutOrder(orderId: string, expected: ImmutableC
       requireMatchingOrder(existing.data(), expected)
       return { isNew: false, record: existing.data() as OrderRecord }
     }
+    if (expected.planType) {
+      const recurring = (await tx.get(db.collection("asaasRecurringLocks").doc(reserveRef.id))).data()
+      if (recurring && recurring.status !== "canceled" && recurring.status !== "expired") {
+        throw new CheckoutError(409, "RECURRING_EXISTS", "Existe uma renovação ou pedido de assinatura em andamento. Consulte Assinaturas antes de comprar outro plano.")
+      }
+    }
     const selectedAddons = ADDONS.filter(key => expected.orderBumps[key])
     const requestedSlots: string[] = [...selectedAddons, ...(expected.planType ? ["plan"] : [])]
     const reservation = (await tx.get(reserveRef)).data() ?? {}

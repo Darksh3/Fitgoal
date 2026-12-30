@@ -1,3 +1,4 @@
+import { handleRecurringCheckoutEvent, handleRecurringPaymentEvent, handleRecurringSubscriptionEvent } from "@/lib/recurring-server"
 import { verifyAsaasToken, reconcileWebhook, reconciliationError, reconciliationResponse, readReconcileBody } from "@/lib/checkout-fulfillment"
 import { isPaymentId, ReconciliationError } from "@/lib/checkout-fulfillment-core"
 
@@ -12,6 +13,9 @@ export async function POST(request: Request) {
     verifyAsaasToken(request)
     const event = await readReconcileBody(request, 256_000)
     if (typeof event.event !== "string") throw new ReconciliationError(400,"INVALID_EVENT","Notificação inválida.")
+    if (event.event.startsWith("CHECKOUT_") || event.event.startsWith("SUBSCRIPTION_")) {
+      if (await handleRecurringCheckoutEvent(event) || await handleRecurringSubscriptionEvent(event)) return reconciliationResponse({ accepted:true })
+    }
     if (!event.event.startsWith("PAYMENT_")) return reconciliationResponse({ accepted:true,ignored:true })
     if (!isPaymentId(event.payment?.id) || !event.payment.id.startsWith("pay_") || typeof event.id !== "string") {
       throw new ReconciliationError(400,"INVALID_EVENT","Notificação inválida.")
@@ -19,6 +23,7 @@ export async function POST(request: Request) {
     // Treat a verified reversal notification as a reason to review even if the
     // provider's current GET has not reflected the reversal yet.
     const reversalHint = refundEvents.has(event.event) ? "ASAAS_REFUND" : chargebackEvents.has(event.event) ? "ASAAS_CHARGEBACK" : undefined
+    if (await handleRecurringPaymentEvent(event,reversalHint)) return reconciliationResponse({ accepted:true })
     return await reconcileWebhook("asaas", event.payment.id, event.id, reversalHint)
   } catch (error) { return reconciliationError(error) }
 }

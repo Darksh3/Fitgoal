@@ -39,6 +39,8 @@ export function CheckoutReadinessPanel() {
           ["Ambiente do site",data.deployment==="production"?"Produção":data.deployment==="preview"?"Homologação":"Local"],
           ["Asaas",data.asaasMode==="sandbox"?"Sandbox":data.asaasMode==="production"?"Produção":"Não definido"],
           ["Chave / token webhook",data.keyPresent&&data.webhookPresent?"Cadastrados":data.keyPresent?"Token pendente":"Configuração incompleta"],
+          ["Recorrência",data.recurringStatus==="configured"?"Configuração presente":"Standby — homologação"],
+          ["Lembretes",data.reminderConfigured?"Configuração presente":"Configuração pendente"],
           ["Stripe",data.stripeStatus==="standby"?"Standby":data.stripeStatus==="enabled"?"Habilitado":"Revisar flags"],
         ].map(([label,value])=><div key={label} className="rounded-xl border border-white/5 bg-black/10 p-3"><p className="text-xs text-slate-400">{label}</p><p className="text-sm font-medium text-white mt-1">{value}</p></div>)}
       </div>

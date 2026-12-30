@@ -177,7 +177,7 @@ function Plans() {
   return <section className={s.pricing} id="planos">
     <div className={s.sectionIntro} data-reveal><span className={s.kicker}><i/> SEU ACESSO</span><h2>Invista em uma rotina<br/><em>que faz sentido para você.</em></h2><p>O mesmo FitGoal. Escolha o período que melhor combina com seus planos.</p></div>
     <div className={s.plans}>{types.map(type=>{const plan=PLAN_CATALOG[type];const months=plan.days/30; const featured=type==="semestral";return <article key={type} className={`${s.plan} ${featured?s.featured:""}`} data-reveal>{featured&&<div className={s.planBadge}><Sparkles size={14}/> Menor valor médio mensal</div>}<span className={s.planName}>{plan.name}</span><div className={s.planPrevious}>Preço anterior <del>{brl(plan.previousAmountCents)}</del></div><div className={s.planPrice}>{brl(plan.amountCents)}</div><p>{plan.days} dias de acesso · {brl(plan.amountCents/months)}/mês em média</p><ul>{["Plano de alimentação personalizado","Ficha de treino personalizada","Acompanhamento de evolução","Assistente Iza"].map(f=><li key={f}><Check size={15}/>{f}</li>)}</ul><Link className={featured?s.cta:s.planButton} href={`/checkout?planKey=${type}`}>Escolher plano<ArrowRight size={17}/></Link></article>})}</div>
-    <div className={s.priceNote}>Oferta de lançamento. Valores totais por período, sem renovação automática. Condições de pagamento no checkout.</div>
+    <div className={s.priceNote}>Oferta de lançamento. Valores totais por período. Escolha a forma de contratação no checkout; renovação somente com autorização.</div>
   </section>
 }
 

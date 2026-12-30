@@ -31,6 +31,9 @@ export async function POST(request: NextRequest) {
       const leadRef = db.collection("leads").doc(identity.uid)
       const userDoc = await tx.get(userRef)
       const leadDoc = await tx.get(leadRef)
+      const recurringRef=db.collection("asaasRecurringLocks").doc(createHash("sha256").update("live:"+identity.uid).digest("hex"))
+      const recurring=(await tx.get(recurringRef)).data()
+      if(recurring&&recurring.status!=="canceled"&&recurring.status!=="expired")throw new Error("ACTIVE_RECURRING")
       const used = userDoc.data()?.trialActivatedAt || userDoc.data()?.hasTrialActivated || leadDoc.data()?.hasTrialActivated
       if (used && identity.emailVerified && identity.email) {
         const claimId = createHash("sha256").update("fitgoal-trial-v1:" + identity.email.toLowerCase().trim()).digest("hex")
@@ -48,8 +51,10 @@ export async function POST(request: NextRequest) {
       message: "Conta e registros principais do UID excluídos.",
       details: { authUserDeleted: true, usedUid: identity.uid, collectionsCleared: ["users", "leads"] },
     })
-  } catch {
+  } catch(error) {
+    if(error instanceof Error&&error.message==="ACTIVE_RECURRING")return NextResponse.json({error:"Cancele a renovação na aba Assinaturas e aguarde a confirmação antes de excluir sua conta."},{status:409})
     console.error("[CLEANUP] Falha ao excluir conta.")
     return NextResponse.json({ error: "Não foi possível concluir a exclusão. Entre em contato com o suporte." }, { status: 500 })
   }
 }
+

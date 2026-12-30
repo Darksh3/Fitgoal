@@ -1,3 +1,4 @@
+import { recurringConfigured } from "./recurring-core.ts"
 import { checkoutModeFromEnvironment, CheckoutError } from "./checkout-catalog.ts"
 
 /** A configuration-only diagnostic. It must never return credential values,
@@ -28,6 +29,8 @@ export function checkoutReadiness(env: Record<string, string | undefined>, fireb
     status: blocked.length ? "blocked" as const : "configuration_present" as const,
     blocked, stripeStatus: stripeServer && stripeClient ? "enabled" as const :
       stripeServer || stripeClient ? "flags_mismatch" as const : "standby" as const,
+    recurringStatus: firebaseAvailable && recurringConfigured(env) ? "configured" : "standby",
+    reminderConfigured: Boolean(env.RESEND_API_KEY?.trim() && (env.CRON_SECRET?.trim().length??0)>=16),
     verification: "configuration_only" as const,
     webhookPath: "/api/webhooks/asaas",
   }
