@@ -1,3 +1,4 @@
+import { meterAI } from "@/lib/ai-cost-meter"
 import { foodRestrictionProfile, allowedFoodsForProfile, restrictedDietPrompt, restrictedDietErrors, sanitizeRestrictedDiet, restrictionEntries, RESTRICTION_REVIEW_MESSAGE } from "@/lib/verified-food-catalog"
 import { balanceDietPortions } from "@/lib/diet-portion-balance"
 import { type NextRequest, NextResponse } from "next/server"
@@ -318,7 +319,7 @@ async function generateNewDiet(
     quizContext: Record<string, unknown>
     restrictionPrompt?: string
   },
-  signal: AbortSignal
+  signal: AbortSignal, uid: string, userSnapshot: Record<string, any>
 ): Promise<string> {
   const phaseLabel = macros.phase === "cutting"
     ? "CUTTING (perda de gordura / recomposição corporal)"
@@ -405,13 +406,13 @@ RESPONDA APENAS COM JSON válido neste formato:
   "supplementation": "string"
 }`
 
-  const resp = await openai.chat.completions.create({
+  const resp = await meterAI(uid, "goal_update", process.env.FITGOAL_DIET_MODEL?.trim() || "gpt-4o", userSnapshot, () => openai.chat.completions.create({
     model: process.env.FITGOAL_DIET_MODEL?.trim() || "gpt-4o",
     messages: [{ role: "user", content: prompt }],
     temperature: 0.7,
     max_tokens: 4000,
     response_format: { type: "json_object" },
-  }, { signal })
+  }, { signal }))
 
   return resp.choices[0]?.message?.content ?? "{}"
 }
@@ -566,7 +567,7 @@ export async function POST(request: NextRequest) {
           experiencia: existingQuiz.experience ?? existingQuiz.strengthTraining ?? null,
           duracaoTreino: workoutTime ?? existingQuiz.workoutTime ?? null,
         },
-      }, request.signal)
+      }, request.signal, userId, existingData)
       dietPlanJson = JSON.parse(raw)
       const minimums={carbs: Math.max(0,50-supplementTotals.carbs)}
       let balanceErrors:string[]=[]

@@ -1,11 +1,21 @@
+import { meterAI } from "@/lib/ai-cost-meter"
 import { type NextRequest, NextResponse } from "next/server"
 import { openai } from "@ai-sdk/openai"
 import { generateText } from "ai"
+import { requireUser } from "@/lib/require-user"
 import { adminDb } from "@/lib/firebaseAdmin"
 
 export async function POST(request: NextRequest) {
   try {
-    const { userId, dayIndex, exerciseIndex, currentExercise, userPreferences } = await request.json()
+    const { userId: claimedUserId, dayIndex, exerciseIndex, currentExercise, userPreferences } = await request.json()
+
+    if (typeof claimedUserId !== "string" || !claimedUserId) return NextResponse.json({ success:false,error:"Usuário inválido." },{status:400})
+    const identity = await requireUser(request, claimedUserId)
+    if (identity instanceof Response) return identity
+    const userId=identity.uid
+    if (!adminDb) return NextResponse.json({success:false,error:"Banco indisponível."},{status:503})
+    const userSnapshot=(await adminDb.collection("users").doc(userId).get()).data()
+    if (!userSnapshot) return NextResponse.json({success:false,error:"Usuário não encontrado."},{status:404})
 
     console.log("[SUBSTITUTE_EXERCISE] Request received:", {
       userId,
@@ -61,11 +71,11 @@ IMPORTANTE:
 
     console.log("[SUBSTITUTE_EXERCISE] Calling OpenAI...")
 
-    const result = await generateText({
+    const result = await meterAI(identity.uid, "exercise_substitution", "gpt-4o", userSnapshot, () => generateText({
       model: openai("gpt-4o"),
       prompt,
       temperature: 0.7,
-    })
+    }))
 
     console.log("[SUBSTITUTE_EXERCISE] OpenAI response:", result.text)
 

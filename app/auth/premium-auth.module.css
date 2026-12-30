@@ -155,3 +155,10 @@
   .formInner { padding: 34px 0 27px; }
 }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: .01ms !important; } }
+
+/* The supplied logo artwork includes transparent margins; enlarge just the
+   image canvas while keeping the content and form aligned. */
+.brand { overflow: hidden; width: 150px; height: 48px; position: relative; }
+.logoLight, .logoDark { width: 270px; height: 86px; flex: 0 0 auto; max-width: none; transform: translate(-12px, 0); }
+.footer { flex-wrap: wrap; gap: 12px; }
+.footer a:hover { color: var(--fg-accent); }

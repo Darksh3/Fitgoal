@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { ArrowUpRight, BarChart3, TrendingUp, Users, Wallet, AlertCircle, Gift, Layers, Lightbulb, RefreshCw, CreditCard, UserRound, ChevronRight } from "lucide-react"
+import { ArrowUpRight, BarChart3, TrendingUp, Users, Wallet, AlertCircle, Gift, Layers, Lightbulb, RefreshCw, Cpu, CreditCard, UserRound, ChevronRight } from "lucide-react"
 import { Card } from "@/components/ui/card"
 
 type Overview = {
@@ -87,7 +87,7 @@ export function DashboardContent() {
         </Card>
         <LeadActivity data={data}/>
       </div>
-      <p className="text-xs text-slate-400">Totais gerais e situação atual das contas (independentes do período).</p>
+      <Link href="/admin/ai-costs" className={panel+" p-4 sm:p-5 flex items-center gap-3 hover:border-indigo-300/30 transition-colors"}><span className="rounded-xl bg-indigo-400/15 p-2.5 text-indigo-200"><Cpu size={21}/></span><div className="flex-1"><p className="font-semibold text-white">Custos de IA</p><p className="text-xs text-slate-400 mt-1">Consumo e custo por cliente, trial e modelo</p></div><ChevronRight size={18} className="text-slate-400"/></Link><p className="text-xs text-slate-400">Totais gerais e situação atual das contas (independentes do período).</p>
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         {metrics.map(({label,value,icon:Icon,href})=><Link key={label} href={href} className={panel+" p-4 sm:p-5 hover:border-indigo-300/30 transition-colors min-w-0"}>
           <div className="flex justify-between items-center mb-4"><div className="rounded-xl p-2.5 bg-white/[0.05]"><Icon className="w-5 h-5 text-indigo-300"/></div><ChevronRight className="w-4 h-4 text-slate-500"/></div><p className="text-3xl font-semibold text-white tabular-nums">{value}</p><p className="text-xs sm:text-sm text-slate-400 mt-1">{label}</p>

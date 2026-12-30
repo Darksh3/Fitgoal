@@ -1,3 +1,4 @@
+import { meterAI } from "@/lib/ai-cost-meter"
 import { type NextRequest, NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebaseAdmin"
 import { requireUser } from "@/lib/require-user"
@@ -156,12 +157,12 @@ Retorne JSON com nova refeição equivalente. Informe os valores de cada aliment
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       let aiResponse
       try {
-        const result = await generateText({
+        const result = await meterAI(identity.uid, "food_substitution", "gpt-4o", userData, () => generateText({
           model: openai("gpt-4o"),
           prompt: attempt === 1 ? prompt : prompt + `\nCORREÇÃO: A proposta anterior foi rejeitada. Motivo(s): ${correction}. Refaça a refeição completa, confira as quatro somas usando as porções reais e respeite todas as restrições. Não copie os totais alvo; retorne o JSON completo.`,
           temperature: attempt === 1 ? 0.7 : 0.3,
           maxTokens: 1000,
-        })
+        }))
         aiResponse = result.text
       } catch (aiError) {
         console.error("[v0] OpenAI API error:", aiError)

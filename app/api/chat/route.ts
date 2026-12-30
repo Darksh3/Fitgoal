@@ -1,3 +1,4 @@
+import { meterAI } from "@/lib/ai-cost-meter"
 import { generateText } from "ai"
 import { openai } from "@ai-sdk/openai"
 import { adminDb } from "@/lib/firebaseAdmin"
@@ -109,7 +110,7 @@ export async function POST(req: Request) {
           Object.values(PLAN_CATALOG).map(p => p.name + ", " + p.days + " dias, R$ " + (p.amountCents / 100).toFixed(2).replace(".", ",")).join("; "),
       ] : []),
     ].join("\n")
-    const result = await generateText({
+    const result = await meterAI(identity.uid, "iza_chat", "gpt-4o-mini", user, () => generateText({
       model: openai("gpt-4o-mini"),
       system: systemPrompt,
       messages: [{ role: "user", content: source }, ...payload.messages],
@@ -117,7 +118,7 @@ export async function POST(req: Request) {
       temperature: 0.35,
       maxRetries: 0,
       abortSignal: AbortSignal.any([req.signal, AbortSignal.timeout(22_000)]),
-    })
+    }))
     const reply = parseIzaReply(result.text)
     return reply ? output(reply) : output(fallback, 502)
   } catch {

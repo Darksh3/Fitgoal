@@ -70,3 +70,5 @@ export async function generateText(cfg) {
   const response = typeof state.adjustmentResponse === "function" ? state.adjustmentResponse(state.prompts.length) : state.adjustmentResponse
   return { text: typeof response === "string" ? response : JSON.stringify(response) }
 }
+
+export async function meterAI(_uid,_feature,_model,_user,invoke){ return await invoke() }

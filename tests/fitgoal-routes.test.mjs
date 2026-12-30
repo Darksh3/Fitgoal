@@ -27,7 +27,9 @@ await transform("lib/diet-portion-balance.ts", "balance.mts", [
 ])
 await copy("tests/fixtures/fitgoal-route-mocks.mjs", "mocks.mts")
 await transform("lib/require-user.ts", "auth.mts", [["@/lib/firebaseAdmin", "./mocks.mts"]])
+// The isolated route fixtures do not use the real database or Next after().
 const commonImports = [
+  ["@/lib/ai-cost-meter","./mocks.mts"],
   ['from "openai"', 'from "./mocks.mts"'],
   ["@/lib/require-user", "./auth.mts"],
   ["@/lib/firebaseAdmin", "./mocks.mts"],

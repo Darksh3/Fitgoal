@@ -4,7 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
   LayoutDashboard, Users, Zap, TrendingUp, Settings, Wallet, ListTodo, X,
-  Layers, Lightbulb, MessageSquare, Gift, ChartNoAxesCombined, ScanLine,
+  Layers, Lightbulb, MessageSquare, Gift, ChartNoAxesCombined, ScanLine, Activity,
 } from "lucide-react"
 
 const navGroups = [
@@ -15,6 +15,7 @@ const navGroups = [
       { label: "Leads", href: "/admin/leads", icon: Zap },
       { label: "Usuários", href: "/admin/users", icon: Users },
       { label: "Pagamentos", href: "/admin/payments", icon: Wallet },
+      { label: "Custos de IA", href: "/admin/ai-costs", icon: Activity },
       { label: "Planos", href: "/admin/plans", icon: ListTodo },
       { label: "Trial gratuito", href: "/admin/trial", icon: Gift },
     ],

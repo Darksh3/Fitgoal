@@ -1,3 +1,4 @@
+import { meterAI } from "@/lib/ai-cost-meter"
 import { requireUser } from "@/lib/require-user"
 import { MEASUREMENT_ANALYSIS_GUIDANCE, relevantProgressProfile } from "@/lib/measurement-history"
 import { readMeasurementContext } from "@/lib/measurement-history-server"
@@ -552,7 +553,7 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
 
     let text: string
     try {
-      const response = await generateText({
+      const response = await meterAI(identity.uid, "photo_analysis", "gpt-5.1", currentPlans, () => generateText({
         model: openai("gpt-5.1"),
         messages: [
           {
@@ -562,7 +563,7 @@ ${ACTIONABLE_FEEDBACK_GUIDANCE}
         ],
         maxTokens: 5000,
         temperature: 0.7,
-      })
+      }))
       text = response.text
       console.log("[v0] API: ✅ AI call successful, response length:", text.length)
     } catch (aiError) {

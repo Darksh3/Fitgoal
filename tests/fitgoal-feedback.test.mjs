@@ -78,6 +78,7 @@ export const adminDb = {
     return result
   }
 }
+export const meterAI = async (_uid,_feature,_model,_user,invoke) => await invoke()
 export const openai = model => model
 export const generateText = async cfg => {
   state.calls.push(cfg.messages[0].content[0].text)
@@ -105,6 +106,7 @@ export default class OpenAI {
 `)
 await transform("lib/require-user.ts", "require-user.mts", [["@/lib/firebaseAdmin", "./mock.mjs"]])
 const replacements = [
+  ["@/lib/ai-cost-meter","./mock.mjs"],
   ["@/lib/measurement-history-server", "./measurement-history-server.mts"],
   ["@/lib/measurement-history", "./measurement-history.mts"],
   ["@/lib/require-user", "./require-user.mts"], ["@/lib/progress-photo-storage", "./mock.mjs"],

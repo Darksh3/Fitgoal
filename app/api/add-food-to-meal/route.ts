@@ -1,3 +1,4 @@
+import { meterAI } from "@/lib/ai-cost-meter"
 import { type NextRequest, NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebaseAdmin"
 import { requireUser } from "@/lib/require-user"
@@ -234,12 +235,12 @@ Se REJEITAR, retorne JSON:
   "reason": "Motivo concreto (ex: duplicata do mesmo alimento, restrição do quiz, porção não cabe no saldo ou horário incompatível)"
 }`
 
-    const response = await generateText({
+    const response = await meterAI(identity.uid, "food_addition", "gpt-4o", userData, () => generateText({
       model: openai("gpt-4o"),
       prompt,
       temperature: 0.3,
       maxTokens: 500,
-    })
+    }))
 
 
 

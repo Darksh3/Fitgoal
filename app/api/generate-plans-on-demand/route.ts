@@ -1,3 +1,4 @@
+import { meterAI } from "@/lib/ai-cost-meter"
 import OpenAI from "openai"
 import { balanceDietPortions, referenceFoodPrompt } from "@/lib/diet-portion-balance"
 import { foodRestrictionProfile, allowedFoodsForProfile, restrictedDietErrors, sanitizeRestrictedDiet, RESTRICTION_REVIEW_MESSAGE } from "@/lib/verified-food-catalog"
@@ -965,7 +966,7 @@ JSON OBRIGATÓRIO:
             ? process.env.FITGOAL_DIET_MODEL?.trim() || (process.env.VERCEL_ENV === "preview" ? "gpt-4o" : "gpt-4o-mini")
             : "gpt-4o-mini"
           if (type === "diet") console.log("[DIET MODEL]", { model, attempt })
-          return await openai.chat.completions.create({
+          return await meterAI(userId, type === "diet" ? "diet_generation" : "workout_generation", model, userData, () => openai.chat.completions.create({
             model,
             messages: [
               {
@@ -977,7 +978,7 @@ JSON OBRIGATÓRIO:
             temperature: 0.2,
             response_format: { type: "json_object" },
             max_tokens: 7000,
-          }, { signal: controller.signal, timeout: timeoutMs })
+          }, { signal: controller.signal, timeout: timeoutMs }))
         } finally {
           clearTimeout(timer)
           req.signal.removeEventListener("abort", cancel)

@@ -1,3 +1,4 @@
+import { meterAI } from "@/lib/ai-cost-meter"
 import { requireUser } from "@/lib/require-user"
 import { MEASUREMENT_ANALYSIS_GUIDANCE, measurementToday, relevantProgressProfile } from "@/lib/measurement-history"
 import { readMeasurementContext } from "@/lib/measurement-history-server"
@@ -85,7 +86,7 @@ export async function POST(request: NextRequest) {
     Seja específico sobre as mudanças visíveis e muito motivacional!
     `
 
-    const { text } = await generateText({
+    const { text } = await meterAI(identity.uid, "photo_comparison", "gpt-4o", userData, () => generateText({
       model: openai("gpt-4o"),
       messages: [
         {
@@ -99,7 +100,7 @@ export async function POST(request: NextRequest) {
       ],
       maxTokens: 1000,
       temperature: 0.7,
-    })
+    }))
 
     let comparison
     try {

@@ -1,3 +1,4 @@
+import { meterAI } from "@/lib/ai-cost-meter"
 import { requireUser } from "@/lib/require-user"
 import { MEASUREMENT_ANALYSIS_GUIDANCE, relevantProgressProfile } from "@/lib/measurement-history"
 import { readMeasurementContext } from "@/lib/measurement-history-server"
@@ -245,7 +246,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "AI service not configured" }, { status: 500 })
     }
 
-    const { text } = await generateText({
+    const { text } = await meterAI(identity.uid, "photo_analysis", "gpt-4o", currentPlans, () => generateText({
       model: openai("gpt-4o"),
       messages: [
         {
@@ -258,7 +259,7 @@ export async function POST(request: NextRequest) {
       ],
       maxTokens: 1500,
       temperature: 0.7,
-    })
+    }))
 
     console.log("[v0] API: AI analysis completed, parsing response")
 
