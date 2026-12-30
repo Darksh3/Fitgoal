@@ -1,12 +1,14 @@
 "use client"
 
 import { useState,useEffect } from "react"
+import { AdminDietEditor } from "@/components/admin/admin-plan-editor"
+import { adminPrimary } from "@/components/admin/admin-ui"
 import { ClipboardList, Utensils, ChevronDown } from "lucide-react"
 import { AdminEmpty,AdminLoading,AdminMetric,AdminNotice,adminPanel } from "@/components/admin/admin-ui"
 import { formattedNutrition,mealNutrition,planNutrition,readNutrition,visibleMealFoods,type ManualDietAdjustments } from "@/lib/client-plan-view"
 
 const labels={calories:"Calorias",protein:"Proteínas",carbs:"Carboidratos",fats:"Gorduras"} as const
-type DietData={diet:any;source:"user"|"lead"|null;adjustments:ManualDietAdjustments;needsReview:boolean}
+type DietData={diet:any;source:"user"|"lead"|null;adjustments:ManualDietAdjustments;needsReview:boolean;editor?:any}
 function FoodRows({foods}:{foods:any[]}){
   return <ul className="divide-y divide-white/[0.07]">{foods.map((food,index)=>{
     const item=typeof food==="string"?{name:food}:food||{}
@@ -16,6 +18,8 @@ function FoodRows({foods}:{foods:any[]}){
 }
 export function AdminDietManager({userId}:{userId:string}){
   const [data,setData]=useState<DietData|null>(null)
+  const [editing,setEditing]=useState(false)
+  const [saved,setSaved]=useState(false)
   const [loading,setLoading]=useState(true)
   const [error,setError]=useState("")
   const [reload,setReload]=useState(0)
@@ -31,9 +35,10 @@ export function AdminDietManager({userId}:{userId:string}){
   if(error)return <AdminNotice onRetry={()=>setReload(n=>n+1)}>{error}</AdminNotice>
   const plan=data?.diet
   if(!Array.isArray(plan?.meals)||!plan.meals.length)return <div className={adminPanel}><AdminEmpty title="Nenhuma dieta registrada" icon={Utensils} description="O cliente ainda não tem um plano alimentar disponível."/></div>
+  if(editing&&data?.editor?.editable)return <AdminDietEditor userId={userId} editor={data.editor} onCancel={()=>setEditing(false)} onSaved={()=>{setEditing(false);setSaved(true);setReload(n=>n+1)}}/>
   const totals=formattedNutrition(planNutrition(plan,data?.adjustments))
   return <div className="space-y-4">
-    <AdminNotice tone="warning">Consulta do plano registrado, incluindo ajustes manuais. A edição direta pelo Admin aguarda integração ao validador nutricional para evitar alterações incompletas nos macros.</AdminNotice>
+    <div className="flex justify-end">{data?.editor?.editable?<button onClick={()=>{setSaved(false);setEditing(true)}} className={adminPrimary}>Editar dieta</button>:<AdminNotice tone="warning">{data?.editor?.reason||"Plano indisponível para edição."}</AdminNotice>}</div>{saved&&<p role="status" className="text-sm text-lime-300">Dieta atualizada na conta do cliente.</p>}
     {data?.source==="lead"&&<AdminNotice tone="warning">Plano vinculado ao lead do mesmo usuário.</AdminNotice>}
     {data?.needsReview&&<AdminNotice tone="warning">A dieta foi modificada ou está pendente de confirmação no aplicativo.</AdminNotice>}
     <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{Object.entries(labels).map(([key,label])=><AdminMetric key={key} label={label+" registrados"} value={totals[key as keyof typeof totals]} />)}</div>

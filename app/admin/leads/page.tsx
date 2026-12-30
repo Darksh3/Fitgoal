@@ -10,6 +10,8 @@ interface Lead {
   name?: string
   firstName?: string
   phone?: string
+  whatsapp?: string
+  dateSource?: string
   stage?: string
   goal?: string
   primaryGoals?: string[]
@@ -20,7 +22,7 @@ interface Lead {
 }
 
 const stageLabels: Record<string,string> = {
-  novo:"Novo", qualified:"Qualificado", contacted:"Contatado", proposta:"Proposta", cliente:"Cliente",
+  trial:"Trial ativado", novo:"Novo", qualified:"Qualificado", contacted:"Contatado", proposta:"Proposta", cliente:"Cliente",
   perdido:"Perdido", quiz_completed:"Quiz completo", payment_completed:"Pagamento registrado",
 }
 function Stage({ stage }: { stage?: string }) {
@@ -40,6 +42,7 @@ function downloadFile(blob: Blob, filename: string) {
 
 export default function LeadsPage() {
   const [leads,setLeads]=useState<Lead[]>([])
+  const [total,setTotal]=useState(0)
   const [loading,setLoading]=useState(true)
   const [error,setError]=useState("")
   const [notice,setNotice]=useState("")
@@ -56,8 +59,8 @@ export default function LeadsPage() {
       const response=await fetch("/api/admin/leads?limit=100",{cache:"no-store"})
       const data=await response.json()
       if(!response.ok || !Array.isArray(data.leads)) throw new Error(data.error||"Não foi possível consultar os leads.")
-      setLeads(data.leads)
-    }catch(err){setLeads([]);setError(err instanceof Error?err.message:"Não foi possível consultar os leads.")}
+      setLeads(data.leads);setTotal(Number.isInteger(data.total)?data.total:data.leads.length)
+    }catch(err){setLeads([]);setTotal(0);setError(err instanceof Error?err.message:"Não foi possível consultar os leads.")}
     finally{setLoading(false)}
   }
   useEffect(()=>{void fetchLeads()},[])
@@ -101,7 +104,7 @@ export default function LeadsPage() {
   return <AdminPage title="Leads" description="Acompanhe os contatos recentes e os estágios de aquisição." actions={<button type="button" onClick={fetchLeads} disabled={loading} className={adminSecondary+" flex items-center gap-2"}><RefreshCw className={"h-4 w-4 "+(loading?"animate-spin":"")}/>Atualizar</button>}>
     <p className="text-xs text-slate-400">Indicadores dos até 100 registros mais recentes · pagamentos conforme registros internos, sem conciliação.</p>
     <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-      <AdminMetric label="Leads na amostra" value={visibleValue(leads.length)} icon={Users}/>
+      <AdminMetric label="Leads registrados" value={visibleValue(total)} icon={Users}/>
       <AdminMetric label="Marcados como pagos" value={visibleValue(paid)} icon={UserCheck}/>
       <AdminMetric label="Qualificados sem pagamento" value={visibleValue(leads.filter(l=>!l.hasPaid&&l.stage==="qualified").length)} icon={Filter}/>
       <AdminMetric label="Conversão registrada" value={visibleValue(leads.length?Math.round(paid/leads.length*100)+"%":"—")} icon={Percent}/>
@@ -139,11 +142,12 @@ export default function LeadsPage() {
           </tbody>
         </table>
       </div>
-      <div className="flex flex-wrap justify-between gap-2 border-t border-white/[0.07] px-4 py-3 text-xs text-slate-400"><span>{loading?"Consultando...":filteredLeads.length+" lead(s) exibido(s)"}</span><span>Amostra: {loading?"—":leads.length} de até 100</span></div>
+      <div className="flex flex-wrap justify-between gap-2 border-t border-white/[0.07] px-4 py-3 text-xs text-slate-400"><span>{loading?"Consultando...":filteredLeads.length+" lead(s) exibido(s)"}</span><span>Amostra: {loading?"—":leads.length} de {total}</span></div>
     </div>
     {detail&&<AdminDialog title="Detalhes do lead" onClose={()=>setDetail(null)}>
       <div className="mb-4 flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="text-lg font-semibold break-words">{detail.name||detail.firstName||"Sem nome"}</h3><p className="text-sm break-all text-slate-400">{detail.email||"—"}</p></div><Stage stage={detail.stage}/></div>
-      <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3">{[["Telefone",detail.phone||"—"],["Objetivo",detail.goal||detail.primaryGoals?.join(", ")||"—"],["Origem",detail.utm_source||"—"],["Campanha",detail.utm_campaign||"—"],["Cadastro",adminDate(detail.createdAt,true)],["Pagamento registrado",detail.hasPaid===true?"Sim":detail.hasPaid===false?"Não":"Não informado"]].map(([label,value])=><div className="rounded-xl border border-white/5 bg-white/[0.02] p-3" key={label}><dt className="text-xs text-slate-400">{label}</dt><dd className="mt-1 text-sm break-words text-white">{value}</dd></div>)}</dl>
+      <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3">{[["Telefone",detail.phone||"—"],["Objetivo",detail.goal||detail.primaryGoals?.join(", ")||"—"],["Origem",detail.utm_source||"—"],["Campanha",detail.utm_campaign||"—"],[detail.dateSource==="activity"?"Primeira atividade registrada":"Cadastro",adminDate(detail.createdAt,true)],["Pagamento registrado",detail.hasPaid===true?"Sim":detail.hasPaid===false?"Não":"Não informado"]].map(([label,value])=><div className="rounded-xl border border-white/5 bg-white/[0.02] p-3" key={label}><dt className="text-xs text-slate-400">{label}</dt><dd className="mt-1 text-sm break-words text-white">{value}</dd></div>)}</dl>
+      {detail.whatsapp&&<a href={detail.whatsapp} target="_blank" rel="noopener noreferrer" className={adminSecondary+" inline-flex items-center gap-2 mt-5 mr-2"}>WhatsApp<ArrowUpRight className="h-4 w-4"/></a>}
       {detail.email&&<a href={"mailto:"+detail.email} className={adminSecondary+" inline-flex items-center gap-2 mt-5"}>Abrir email<ArrowUpRight className="h-4 w-4"/></a>}
     </AdminDialog>}
   </AdminPage>

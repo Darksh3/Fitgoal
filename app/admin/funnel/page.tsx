@@ -11,6 +11,7 @@ interface FunnelData {
     quiz_completed: number
     checkout_started: number
     payment_completed: number
+    trial_activated: number
   }
   conversions: {
     quiz_start_rate: string
@@ -19,6 +20,8 @@ interface FunnelData {
     payment_rate: string
   }
   missingDates?: number
+  recoveredDates?: number
+  allTime?: boolean
   campaigns: Array<{
     name: string
     total: number
@@ -102,7 +105,9 @@ export default function FunnelPage() {
         <p className="text-slate-400">Coorte de leads pela data de cadastro; etapas reconstituídas dos estados registrados. Para sessões e abandono real do quiz, use Quiz Analytics. Conversões registradas ainda não foram conciliadas com os gateways.</p>
       </div>
 
-      {!!funnelData.missingDates && <p className="text-amber-300">{funnelData.missingDates} registro(s) sem data de cadastro foram excluídos do período.</p>}
+      {!!funnelData.missingDates && <p className="text-amber-300">{funnelData.missingDates} registro(s) sem data conhecida {funnelData.allTime?"incluídos no total histórico.":"não entram neste período; selecione Todo o histórico para consultá-los."}</p>}
+      {!!funnelData.recoveredDates && <p className="text-xs text-slate-400">{funnelData.recoveredDates} registro(s) usam a primeira atividade documentada como referência de cadastro.</p>}
+      <div className="rounded-xl border border-indigo-400/15 bg-indigo-400/5 p-4 flex justify-between items-center"><div><p className="text-sm text-slate-300">Trials ativados</p><p className="text-xs text-slate-400">Não são vendas; etapa alternativa após o quiz.</p></div><strong className="text-2xl text-indigo-200">{funnelData.funnel.trial_activated||0}</strong></div>
       {/* Filters */}
       <Card className="bg-[#111521] border-white/[0.07] p-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -133,6 +138,7 @@ export default function FunnelPage() {
               <option value="30">Últimos 30 dias</option>
               <option value="90">Últimos 90 dias</option>
               <option value="365">Último ano</option>
+              <option value="all">Todo o histórico</option>
             </select>
           </div>
         </div>

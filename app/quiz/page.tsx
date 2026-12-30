@@ -20,10 +20,11 @@ import { db, auth } from "@/lib/firebaseClient"
 
 import { usePixel } from "@/components/pixel-tracker"
 
-import { doc, setDoc, getDoc } from "firebase/firestore"
+import { doc, setDoc, getDoc, runTransaction } from "firebase/firestore"
 
 import { onAuthStateChanged, signInAnonymously } from "firebase/auth"
 
+import { quizRegistrationFields, isoDate } from "@/lib/admin-metrics"
 import { calculateScientificCalories } from "@/lib/calorieCalculator"
 
 interface QuizData {
@@ -759,39 +760,24 @@ export default function QuizPage() {
       const userDocRef = doc(db, "users", currentUser.uid)
       const leadDocRef = doc(db, "leads", currentUser.uid)
 
-      // Buscar documento existente para verificar se initialWeight já foi setado
-      const existingUserDoc = await getDoc(userDocRef)
-      if (auth.currentUser?.uid !== currentUser.uid) throw new Error("Sessão alterada")
-      const existingInitialWeight = existingUserDoc.data()?.quizData?.initialWeight
-
-      // Se initialWeight não existe ainda, setá-lo com o weight do quiz (só uma vez!)
-      const finalQuizData = {
-        ...updatedQuizData,
-        initialWeight: existingInitialWeight || updatedQuizData.weight, // Só seta uma vez!
-      }
-
-      await setDoc(
-        userDocRef,
-        {
-          quizData: finalQuizData,
-          email: updatedQuizData.email,
-          name: updatedQuizData.name,
-          updatedAt: new Date().toISOString(),
-        },
-        { merge: true },
-      )
-
-      if (auth.currentUser?.uid !== currentUser.uid) throw new Error("Sessão alterada")
-      await setDoc(
-        leadDocRef,
-        {
-          quizData: finalQuizData,
-          email: updatedQuizData.email,
-          name: updatedQuizData.name,
-          updatedAt: new Date().toISOString(),
-        },
-        { merge: true },
-      )
+      // Read both documents before committing. Re-answering the quiz updates
+      // the same UID without resetting trial/payment or the original date.
+      await runTransaction(db, async tx => {
+        const [existingUserDoc, existingLeadDoc] = await Promise.all([tx.get(userDocRef),tx.get(leadDocRef)])
+        if(auth.currentUser?.uid!==currentUser.uid) throw new Error("Sessão alterada")
+        const existingUser=existingUserDoc.data()??{}, existingLead=existingLeadDoc.data()??{}
+        const now=new Date().toISOString()
+        const finalQuizData={...updatedQuizData,initialWeight:existingUser.quizData?.initialWeight||updatedQuizData.weight}
+        const leadFields=quizRegistrationFields(existingLead,now)
+        tx.set(userDocRef,{
+          quizData:finalQuizData,email:updatedQuizData.email,name:updatedQuizData.name,updatedAt:now,
+          ...(!isoDate(existingUser.createdAt)?{createdAt:isoDate(existingLead.createdAt)??leadFields.createdAt??now}:{}),
+        },{merge:true})
+        tx.set(leadDocRef,{
+          quizData:finalQuizData,email:updatedQuizData.email,name:updatedQuizData.name,
+          primaryGoals:updatedQuizData.goal,leadSource:"quiz_completion",...leadFields,
+        },{merge:true})
+      })
 
       try {
         localStorage.setItem("quizData", JSON.stringify(updatedQuizData))

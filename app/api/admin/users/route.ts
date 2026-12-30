@@ -1,17 +1,17 @@
 import { NextRequest, NextResponse } from "next/server"
 import { adminDb, auth } from "@/lib/firebaseAdmin"
 import { isAdminRequest } from "@/lib/adminServerVerify"
-import { accessStatus, expirationDate, isoDate, limitParam } from "@/lib/admin-metrics"
+import { accessStatus, expirationDate, isoDate, limitParam, adminPhone, leadRegistrationDate } from "@/lib/admin-metrics"
 
 const validId = (id: unknown): id is string => typeof id === "string" && id.length > 0 && id.length <= 128 && !id.includes("/")
 function presentUser(id: string, data: Record<string, any>, lead: Record<string, any> = {}) {
   return {
-    id, uid: id, email: data.email || lead.email || null, name: data.name || lead.name || null,
+    id, uid: id, phone:adminPhone(data.phone,data.personalData?.phone,data.quizData?.phone,lead.phone,lead.quizData?.phone), email: data.email || lead.email || null, name: data.name || lead.name || null,
     subscriptionStatus: data.subscriptionStatus ?? null, accessStatus: accessStatus(data, Date.now()),
     plan: data.planName || data.plan || data.planType || data.subscription || null,
     visitedResults: data.visitedResults ?? lead.visitedResults ?? false,
     visitedCheckout: data.visitedCheckout ?? lead.visitedCheckout ?? false,
-    createdAt: isoDate(data.createdAt), expirationDate: expirationDate(data),
+    createdAt: isoDate(data.createdAt)??leadRegistrationDate(lead).date??isoDate(data.trialActivatedAt), createdAtEstimated:!isoDate(data.createdAt), expirationDate: expirationDate(data),
     blocked: data.blocked === true || data.isBlocked === true,
   }
 }
@@ -29,7 +29,14 @@ export async function GET(request: NextRequest) {
       const data = doc.data()!
       const leadId = validId(data.leadId) ? data.leadId : userId
       const lead = await adminDb.collection("leads").doc(leadId).get()
-      return NextResponse.json({ users: [presentUser(doc.id, data, lead.data() || {})], total: 1 })
+      const view=presentUser(doc.id,data,lead.data()||{})
+      if((!isoDate(data.createdAt)||!view.phone)&&auth){
+        const account=await auth.getUser(userId).catch(()=>null)
+        const created=isoDate(account?.metadata.creationTime)
+        if(created&&!isoDate(data.createdAt)){view.createdAt=created;view.createdAtEstimated=false}
+        if(!view.phone&&account?.phoneNumber)view.phone=adminPhone(account.phoneNumber)
+      }
+      return NextResponse.json({ users: [view], total: 1 },{headers:{"Cache-Control":"private, no-store"}})
     }
     const limit = limitParam(searchParams.get("limit"), 200)
     const snapshot = await users.limit(limit + 1).get()

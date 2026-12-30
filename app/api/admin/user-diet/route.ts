@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebaseAdmin"
 import { isAdminRequest } from "@/lib/adminServerVerify"
+import { adminDietEditor } from "@/lib/admin-plan-edit"
+import { saveAdminPlan } from "@/lib/admin-plan-route"
 
 export async function GET(request: Request) {
   if (!(await isAdminRequest())) return NextResponse.json({error:"Não autorizado"},{status:401})
@@ -23,11 +25,9 @@ export async function GET(request: Request) {
     const adjustment=user.manualDietAdjustments
     return NextResponse.json({ diet:diet||null,source,
       adjustments:{addedFoods:Array.isArray(adjustment?.addedFoods)?adjustment.addedFoods:[],removedFoods:Array.isArray(adjustment?.removedFoods)?adjustment.removedFoods:[]},
+      editor:source==="user"?adminDietEditor(user):{editable:false,reason:"Gere e sincronize a dieta na conta antes de editar."},
       needsReview:user.finalResults?.valuesMatch===false||user.finalResults?.macrosMatch===false,
     },{headers:{"Cache-Control":"private, no-store"}})
   }catch{return NextResponse.json({error:"Não foi possível consultar a dieta"},{status:500})}
 }
-export async function POST(){
-  if (!(await isAdminRequest())) return NextResponse.json({error:"Não autorizado"},{status:401})
-  return NextResponse.json({error:"Edição administrativa de dietas indisponível até integração ao validador nutricional."},{status:405})
-}
+export async function POST(request:Request){return saveAdminPlan(request,"dietPlan")}

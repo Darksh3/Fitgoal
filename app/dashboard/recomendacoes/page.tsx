@@ -44,10 +44,8 @@ export default function RecomendacoesPage() {
     try {
       const response = await fetch("/api/submit-feedback", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization:"Bearer "+await user.getIdToken() },
         body: JSON.stringify({
-          userId: user.uid,
-          email: user.email,
           feedbackText: feedback,
         }),
       })

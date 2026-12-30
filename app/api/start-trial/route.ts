@@ -96,6 +96,7 @@ export async function POST(request: NextRequest) {
       tx.create(trialClaimRef, { activatedAt: now.toISOString() })
       tx.set(leadRef, {
         email: cleanEmail,
+        ...(phone ? { phone } : {}),
         hasTrialActivated: true, trialActivatedAt: now.toISOString(), linkedUserId: uid,
       }, { merge: true })
       return { expiry, alreadyActive: false, current }

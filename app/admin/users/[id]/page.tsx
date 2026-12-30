@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useParams } from "next/navigation"
 import { useState, useEffect } from "react"
-import { ArrowLeft, CalendarDays, ClipboardList, Dumbbell, UserRound, Wallet } from "lucide-react"
+import { ArrowLeft, CalendarDays, ClipboardList, Dumbbell, UserRound, Wallet, MessageCircle } from "lucide-react"
 import { AdminPlanManager } from "@/components/admin/plan-manager"
 import { AdminDietManager } from "@/components/admin/diet-manager"
 import { AdminWorkoutManager } from "@/components/admin/workout-manager"
@@ -16,6 +16,8 @@ interface UserInfo {
   plan?: string
   subscriptionStatus?: string
   createdAt?: string
+  createdAtEstimated?: boolean
+  phone?: {display:string;whatsapp:string}|null
   expirationDate?: string
   accessStatus?: string
   blocked?: boolean
@@ -60,7 +62,8 @@ export default function UserDetailPage() {
       <div role="group" aria-label="Seções do perfil" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">{tabs.map(({key,label,icon:Icon})=><button key={key} type="button" aria-pressed={activeTab===key} onClick={()=>setActiveTab(key)} className={"rounded-xl text-sm flex items-center justify-center gap-2 px-4 py-3 border font-medium transition-colors "+(activeTab===key?"bg-indigo-400/15 border-indigo-300/25 text-white":"border-white/[0.08] text-slate-400 hover:text-white hover:bg-white/[0.04]")}><Icon className="h-4 w-4 shrink-0"/>{label}</button>)}</div>
       {activeTab==="info"&&<div className={adminPanel+" space-y-4 p-5 sm:p-6"}>
         <div className="flex justify-between gap-2 flex-wrap"><h3 className="font-semibold text-white flex items-center gap-2"><CalendarDays className="h-4 w-4 text-indigo-300"/>Cadastro e assinatura</h3><button onClick={()=>setReload(n=>n+1)} className="text-sm text-indigo-300 hover:text-indigo-200">Atualizar</button></div>
-        <dl className="grid gap-3 sm:grid-cols-2">{[["Identificador",user.id],["Nome",user.name||"—"],["Email",user.email||"—"],["Status",accessLabels[status]||"Revisar"],["Criado em",adminDate(user.createdAt)],["Vencimento",adminDate(user.expirationDate)]].map(([label,value])=><div key={label} className="rounded-xl bg-white/[0.035] p-4 min-w-0"><dt className="text-xs text-slate-400">{label}</dt><dd className="mt-1 text-sm break-all font-medium text-white">{value}</dd></div>)}</dl>
+        <dl className="grid gap-3 sm:grid-cols-2">{[["Identificador",user.id],["Nome",user.name||"—"],["Email",user.email||"—"],["Telefone",user.phone?.display||"Não cadastrado"],["Status",accessLabels[status]||"Revisar"],[user.createdAtEstimated?"Primeira atividade registrada":"Criado em",adminDate(user.createdAt)],["Vencimento",adminDate(user.expirationDate)]].map(([label,value])=><div key={label} className="rounded-xl bg-white/[0.035] p-4 min-w-0"><dt className="text-xs text-slate-400">{label}</dt><dd className="mt-1 text-sm break-all font-medium text-white">{value}</dd></div>)}</dl>
+        {user.phone?.whatsapp&&<a href={user.phone.whatsapp} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center gap-2 rounded-xl bg-emerald-500/15 border border-emerald-400/25 text-emerald-200 p-3 font-medium"><MessageCircle className="h-5 w-5"/>Conversar no WhatsApp</a>}
       </div>}
       {activeTab==="plano"&&<AdminPlanManager key={id} userId={id}/>}
       {activeTab==="dieta"&&<AdminDietManager key={id} userId={id}/>}

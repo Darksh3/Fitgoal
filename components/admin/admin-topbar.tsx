@@ -1,5 +1,6 @@
 "use client"
 
+import { AdminNotifications } from "@/components/admin/admin-notifications"
 import { useState } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { LogOut, ShieldCheck, Menu, Loader2 } from "lucide-react"
@@ -41,6 +42,7 @@ export function AdminTopbar({ onToggleSidebar, sidebarOpen }: AdminTopbarProps) 
         </div>
 
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <AdminNotifications pathname={pathname}/>
           <div className="flex items-center gap-2.5">
             <div className="flex size-9 items-center justify-center rounded-full border border-indigo-300/15 bg-indigo-400/10">
               <ShieldCheck className="size-[17px] text-indigo-200" aria-hidden="true" />

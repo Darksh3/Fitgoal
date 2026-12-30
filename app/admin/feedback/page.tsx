@@ -40,7 +40,7 @@ export default function AdminFeedbackPage(){
     try{
       const response=await fetch("/api/admin/update-feedback-status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({feedbackId,status})})
       if(!response.ok)throw new Error("Não foi possível atualizar o status.")
-      setFeedbacks(old=>old.map(f=>f.id===feedbackId?{...f,status}:f))
+      setFeedbacks(old=>old.map(f=>f.id===feedbackId?{...f,status}:f));window.dispatchEvent(new Event("fitgoal:feedback-updated"))
     }catch(err){setError(err instanceof Error?err.message:"Não foi possível atualizar o status.")}
     finally{setBusy(null)}
   }
@@ -51,7 +51,7 @@ export default function AdminFeedbackPage(){
     try{
       const response=await fetch("/api/admin/delete-feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({feedbackId})})
       if(!response.ok)throw new Error("Não foi possível excluir o feedback.")
-      setFeedbacks(old=>old.filter(f=>f.id!==feedbackId));setToDelete(null)
+      setFeedbacks(old=>old.filter(f=>f.id!==feedbackId));setToDelete(null);window.dispatchEvent(new Event("fitgoal:feedback-updated"))
     }catch(err){setError(err instanceof Error?err.message:"Não foi possível excluir o feedback.");setToDelete(null)}
     finally{setBusy(null)}
   }

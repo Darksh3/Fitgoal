@@ -25,6 +25,42 @@ export function isoDate(value: unknown): string | null {
     return Number.isFinite(date.getTime()) ? date.toISOString() : null
   } catch { return null }
 }
+// A verified historical milestone can recover an undated legacy lead; it
+// is never substituted with today's date in a read-only report.
+export function leadRegistrationDate(data: AdminRecord, now = Date.now()) {
+  const valid = (v: unknown) => { const date=isoDate(v); return date && Date.parse(date)<=now ? date : null }
+  const created=valid(data.createdAt)
+  if(created) return { date:created, source:data.createdAtSource==="activity"?"activity":"created" }
+  const evidence=[data.completedAt,data.quizCompletedAt,data.visitedResultsAt,data.visitedCheckoutAt,data.trialActivatedAt,data.documentCreatedAt].map(valid).filter((d):d is string=>!!d).sort()
+  return { date:evidence[0]??null, source:evidence.length?"activity":"unknown" }
+}
+export function quizRegistrationFields(data: AdminRecord, now: string) {
+  const existing=leadRegistrationDate(data,Date.parse(now))
+  return {
+    ...(!isoDate(data.createdAt) ? {createdAt:existing.date??now, ...(existing.date?{createdAtSource:"activity"}:{createdAtSource:"quiz"})}:{}),
+    completedAt:isoDate(data.completedAt)??now,
+    quizCompletedAt:now, quizCompleted:true, updatedAt:now, lastActivity:now,
+    ...(!data.status||data.status==="quiz_started"?{status:"quiz_completed"}:{}),
+  }
+}
+export function leadFunnelFlags(data: AdminRecord) {
+  const paid=registeredPaidLead(data)
+  const trial=data.hasTrialActivated===true||!!isoDate(data.trialActivatedAt)
+  const checkout=paid||data.visitedCheckout===true||data.stage==="proposta"
+  const completed=checkout||trial||data.quizCompleted===true||!!isoDate(data.completedAt)||!!isoDate(data.quizCompletedAt)||data.visitedResults===true||data.status==="quiz_completed"||data.stage==="qualified"
+  const started=completed||data.status==="quiz_started"
+  return {paid,trial,checkout,completed,started}
+}
+export function adminPhone(...values: unknown[]): {display:string;whatsapp:string}|null {
+  for(const v of values){
+    if(typeof v!=="string"||!/^\+?[\d().\s-]{10,25}$/.test(v.trim()))continue
+    const raw=v.replace(/\D/g,""), digits=raw.length===10||raw.length===11?"55"+raw:raw
+    if(!/^55[1-9][0-9][2-9][0-9]{7,8}$/.test(digits))continue
+    const local=digits.slice(4)
+    return {display:"+55 ("+digits.slice(2,4)+") "+local.slice(0,-4)+"-"+local.slice(-4),whatsapp:"https://wa.me/"+digits}
+  }
+  return null
+}
 export function expirationDate(data: AdminRecord): string | null {
   return isoDate(data.subscriptionExpiresAt) ?? isoDate(data.expirationDate) ?? isoDate(data.planExpiresAt)
 }
@@ -87,34 +123,54 @@ export function paymentStats(payments: NormalizedPayment[]) {
     incompleteValues: missing,
   }
 }
-export function summarizeOverview(leads: AdminRecord[], users: AdminRecord[], payments: NormalizedPayment[], now: number) {
-  const start = now - 7 * 86400000
+const localDay = (time:number) => new Intl.DateTimeFormat("en-CA", {timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(time))
+export function overviewPeriod(params:URLSearchParams,now:number){
+  const today=localDay(now), kind=params.get("period")||"7"
+  const midnight=(day:string)=>Date.parse(day+"T00:00:00-03:00")
+  const date=(v:string|null)=>v&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(midnight(v))&&localDay(midnight(v))===v?v:null
+  let from:string,to=today,label:string
+  if(kind==="today"){from=today;label="Hoje"}
+  else if(kind==="yesterday"){from=to=localDay(midnight(today)-86400000);label="Ontem"}
+  else if(kind==="custom"){
+    const a=date(params.get("from")),b=date(params.get("to"))
+    if(!a||!b||b>today||a>b||midnight(b)-midnight(a)>365*86400000)throw Error("Selecione um intervalo válido de até 366 dias, sem datas futuras.")
+    from=a;to=b;label="Período personalizado"
+  }else{
+    if(!["5","7","15","30","90"].includes(kind))throw Error("Período inválido.")
+    from=localDay(midnight(today)-(Number(kind)-1)*86400000);label="Últimos "+kind+" dias"
+  }
+  return {from,to,label,start:midnight(from),end:Math.min(now,midnight(to)+86400000-1)}
+}
+export function summarizeOverview(leads: AdminRecord[], users: AdminRecord[], payments: NormalizedPayment[], now: number, period=overviewPeriod(new URLSearchParams(),now)) {
+  const {start,end}=period
+  const inRange=(date:string|null)=>!!date&&Date.parse(date)>=start&&Date.parse(date)<=end
   const cleanPayments = payments.filter(p => !p.test)
   const confirmed = cleanPayments.filter(p => p.status === "CONFIRMED")
   const undated = confirmed.filter(p => !p.confirmedDate).length
-  const inPeriod = confirmed.filter(p => p.confirmedDate && Date.parse(p.confirmedDate) >= start && Date.parse(p.confirmedDate) <= now)
+  const inPeriod = confirmed.filter(p => inRange(p.confirmedDate))
   const stats = paymentStats(inPeriod)
   const paidLeads = leads.filter(registeredPaidLead).length
-  const toLocalDay = (time: number) => new Intl.DateTimeFormat("en-CA", {timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(time))
-  const leadDays = Array.from({length:7}, (_,i)=>({day:toLocalDay(now-(6-i)*86400000), count:0}))
-  const byDay = new Map(leadDays.map(d=>[d.day,d]))
-  let undatedLeads = 0
-  for (const lead of leads) {
-    const date = isoDate(lead.createdAt)
-    if (!date) { undatedLeads++; continue }
-    const time = Date.parse(date)
-    if (time > now) continue
-    const row = byDay.get(toLocalDay(time))
-    if (row) row.count++
+  const length=Math.round((Date.parse(period.to+"T00:00:00-03:00")-start)/86400000)+1
+  const bucket=length>31?Math.ceil(length/31):1
+  const leadDays=Array.from({length:Math.ceil(length/bucket)},(_,i)=>({day:localDay(start+i*bucket*86400000),endDay:localDay(start+Math.min(length-1,(i+1)*bucket-1)*86400000),count:0}))
+  let undatedLeads=0,periodPaidLeads=0,periodLeads=0
+  for(const lead of leads){
+    const date=leadRegistrationDate(lead,now).date
+    if(!date){undatedLeads++;continue}
+    if(!inRange(date))continue
+    const i=Math.floor((Date.parse(date)-start)/86400000/bucket)
+    if(leadDays[i])leadDays[i].count++
+    periodLeads++;if(registeredPaidLead(lead))periodPaidLeads++
   }
-  const statuses = users.map(u => accessStatus(u, now))
+  const statuses=users.map(u=>accessStatus(u,now))
   return {
-    totalLeads: leads.length, paidLeads, leadDays, undatedLeads, conversionRate: leads.length ? paidLeads / leads.length * 100 : null,
-    totalUsers: users.length, activePaid: statuses.filter(s => s === "paid").length,
-    activeTrials: statuses.filter(s => s === "trial").length, accessUnknown: statuses.filter(s => s === "unknown").length,
-    revenue7d: undated ? null : stats.totalValue, paymentDataIssues: undated + stats.incompleteValues,
-    excludedTestPayments: payments.filter(p => p.test).length,
-    failedPayments7d: cleanPayments.filter(p => ["FAILED", "OVERDUE"].includes(p.status) && p.activityDate && Date.parse(p.activityDate) >= start && Date.parse(p.activityDate) <= now).length,
-    undatedFailed: cleanPayments.filter(p => ["FAILED", "OVERDUE"].includes(p.status) && !p.activityDate).length,
+    period:{from:period.from,to:period.to,label:period.label},periodLeads,periodPaidLeads,periodConversionRate:periodLeads?periodPaidLeads/periodLeads*100:null,
+    totalLeads:leads.length,paidLeads,leadDays,undatedLeads,conversionRate:leads.length?paidLeads/leads.length*100:null,
+    totalUsers:users.length,activePaid:statuses.filter(s=>s==="paid").length,
+    activeTrials:statuses.filter(s=>s==="trial").length,accessUnknown:statuses.filter(s=>s==="unknown").length,
+    revenue7d:undated?null:stats.totalValue,paymentDataIssues:undated+stats.incompleteValues,
+    excludedTestPayments:payments.filter(p=>p.test).length,
+    failedPayments7d:cleanPayments.filter(p=>["FAILED","OVERDUE"].includes(p.status)&&inRange(p.activityDate)).length,
+    undatedFailed:cleanPayments.filter(p=>["FAILED","OVERDUE"].includes(p.status)&&!p.activityDate).length,
   }
 }
