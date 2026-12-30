@@ -4,6 +4,7 @@ import { useState, useEffect } from "react"
 import { Search, RefreshCw } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { CheckoutReadinessPanel } from "@/components/admin/checkout-readiness"
 
 interface Payment {
   id: string
@@ -90,6 +91,7 @@ export default function PaymentsPage() {
         <button onClick={fetchPayments} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2 text-sm text-white hover:bg-white/[0.08] disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Atualizar</button>
       </div>
 
+      <CheckoutReadinessPanel />
       <p className="text-xs text-slate-400 leading-relaxed">Valores e estados conforme registros internos. A conciliação independente com os gateways ainda está pendente; não utilize estes números como receita liquidada.</p>
       {error && <p className="text-red-300" role="alert">{error}</p>}
       {notice && <p className="text-amber-300">{notice}</p>}

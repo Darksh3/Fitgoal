@@ -28,3 +28,14 @@ Este trabalho é entregue em branch de preview. Não publicar na main antes da h
 3. Repetir requisição e webhook, simular expiração e recarga, resposta perdida, rejeição de valor/método/UID; verificar que não duplica cobranças ou prazo.
 4. Abrir Admin autenticado em desktop e celular, testar filtros, exportações, detalhes, trial sem cobrança e logout; verificar todas as rotas de admin/API sem sessão.
 5. Executar testes Firestore emulator e validar geração de planos/entregas no ambiente apropriado. Só então aprovar publicação e configuração real.
+
+## Checklist do proprietário
+- Abrir Admin > Pagamentos > Configuração do checkout. O diagnóstico verifica somente a configuração local, sem expor segredos nem chamar o provedor.
+- No Asaas Sandbox, obter a chave de API e criar um webhook de testes, com token de autenticação. Não modificar o webhook de produção já funcional.
+- No projeto Vercel, criar sobrescritas restritas à branch preview/admin-phase1-security para ASAAS_ENVIRONMENT=sandbox, ASAAS_API_KEY (chave sandbox), ASAAS_WEBHOOK_TOKEN (token sandbox). A configuração geral/produção existente é preservada. Não colar segredos no chat ou no Git.
+- Solicitar redeploy e confirmar URL de teste final. O endpoint é /api/webhooks/asaas. Preview protegido pode impedir notificações externas: revisar acesso do webhook com o responsável antes de usar qualquer bypass; não desativar a proteção do projeto inteiro.
+- Criar contas fictícias com e-mails verificáveis, testar compra de cada método, valores, complementos, status e resultado de simulação. Não usar cartão/dinheiro real.
+- Confirmar quando tiver concluído os testes e aprovar lançamento em separado. Não habilitar CHECKOUT_LIVE_ENABLED agora.
+- Se a publicação das regras não estiver acessível pela integração, abrir Firebase Console > Firestore Database > Rules junto ao responsável técnico. Não colar regras sem validar no projeto/ambiente correto.
+
+A edição dinâmica do questionário e dos prompts é opcional para o MVP. A produção continua usando o quiz e as regras do gerador versionados no código; nenhum campo de personalização ou imagem do quiz será removido para implementar um editor futuro.
