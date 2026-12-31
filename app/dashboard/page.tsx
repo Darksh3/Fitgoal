@@ -585,8 +585,8 @@ export default function DashboardPage() {
     <>
       <div className={styles.brand}>
         <button type="button" onClick={() => goTo("/dashboard")} aria-label="FitGoal — visão geral">
-          <img src="/images/fitgoal-logo-black.webp" alt="FitGoal" className={styles.logoLight} />
-          <img src="/images/fitgoal-logo.webp" alt="FitGoal" className={styles.logoDark} />
+          <img src="/brand/fitgoal-light.png" alt="FitGoal" className={styles.logoLight} />
+          <img src="/brand/fitgoal-dark.png" alt="FitGoal" className={styles.logoDark} />
         </button>
         {mobile && <button className={styles.iconButton} type="button" aria-label="Fechar navegação" onClick={() => setSidebarOpen(false)}><X size={21} aria-hidden="true" /></button>}
       </div>

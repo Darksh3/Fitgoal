@@ -5,7 +5,7 @@ import { foodRestrictionProfile, allowedFoodsForProfile, restrictedDietErrors, s
 import { requireUser } from "@/lib/require-user"
 import { calculateScientificCaloriesDetails, getNutritionGoalMode } from "@/lib/calorieCalculator"
 import { adminDb, admin } from "@/lib/firebaseAdmin"
-import { getExerciseCountRange, normalizeWorkoutTime, validWorkoutExerciseCount, workoutExerciseKind, hasTreadmillEquipment, parseTreadmillMinutes, validTreadmillMinutes, WORKOUT_COMPLEMENT_GUIDANCE, getMealCountByGoal, validateAndCalculateDiet, NUTRITION_TARGET_TOLERANCE, withinNutritionTarget, mealCompositionErrors, MEAL_COMPOSITION_GUIDANCE, MAX_RICE_GRAMS_PER_MEAL, normalizeMealName, type NutritionTotals } from "@/lib/plan-optimization-rules"
+import { getExerciseCountRange, normalizeWorkoutTime, validWorkoutExerciseCount, workoutExerciseKind, hasTreadmillEquipment, parseTreadmillMinutes, validTreadmillMinutes, WORKOUT_COMPLEMENT_GUIDANCE, getMealCountByGoal, validateAndCalculateDiet, NUTRITION_TARGET_TOLERANCE, withinNutritionTarget, mealCompositionErrors, dailyDietPracticalityErrors, MEAL_COMPOSITION_GUIDANCE, MAX_RICE_GRAMS_PER_MEAL, normalizeMealName, type NutritionTotals } from "@/lib/plan-optimization-rules"
 
 export const maxDuration = 100
 
@@ -652,6 +652,7 @@ Tolerância: ${NUTRITION_TARGET_TOLERANCE * 100}% de cada total; mínimos: ${JSO
 Máximo de seis itens no almoço/jantar, cinco nos demais, dois na ceia. Reserve feijão, lentilha e arroz simples para almoço/jantar. Não use óleo isolado nos lanches. Arroz pronto: até ${MAX_RICE_GRAMS_PER_MEAL}g somados por refeição. Aveia: até 60g; pão: até 70g. Ceia, se prevista: 200–450 kcal. 
 Escolha preparações coerentes. Dê atenção às fontes compatíveis de todos os quatro nutrientes; não concentre a dieta em um único alimento. O ajuste de gramagem será feito pelo servidor, por isso selecione variedade suficiente de fontes e pesos plausíveis.
 Prefira refeições práticas e comuns no Brasil, com proteína compatível no almoço e jantar. Não inclua suplementos, caldos, ingredientes compostos ou preparações fora da lista.
+${MEAL_COMPOSITION_GUIDANCE}
 ${restrictedDietSelectionPrompt(dietRestrictionQuiz)}
 `
       const dietPrompt = wantsDiet ? `
@@ -1074,7 +1075,7 @@ JSON OBRIGATÓRIO:
             const parsed = balance.plan
             const validation = validateAndCalculateDiet(parsed, mealConfig.count, targets, minimumMealTotals)
             if (balance.errors?.length) validation.errors.push(...balance.errors)
-            validation.errors.push(...restrictedDietErrors(parsed,dietRestrictionQuiz))
+            validation.errors.push(...restrictedDietErrors(parsed,dietRestrictionQuiz), ...dailyDietPracticalityErrors(parsed))
             if (quizData.diet === "keto" && validation.totals && validation.totals.carbs + supplementMacros.carbs > 50) {
               validation.errors.push("O plano excedeu o limite de carboidratos já estabelecido para esse perfil.")
             }

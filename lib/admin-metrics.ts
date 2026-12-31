@@ -12,6 +12,7 @@ export function isoDate(value: unknown): string | null {
   let date: Date
   try {
     if (value instanceof Date) date = value
+    else if (typeof value === "number" && Number.isFinite(value) && value > 0) date = new Date(value < 1e11 ? value * 1000 : value)
     else if (typeof value === "string" && value.trim()) {
       // Asaas dates without a time refer to a calendar date in Brazil.
       const input = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value + "T00:00:00-03:00" : value
@@ -62,7 +63,7 @@ export function adminPhone(...values: unknown[]): {display:string;whatsapp:strin
   return null
 }
 export function expirationDate(data: AdminRecord): string | null {
-  return isoDate(data.subscriptionExpiresAt) ?? isoDate(data.expirationDate) ?? isoDate(data.planExpiresAt)
+  return isoDate(data.subscriptionExpiresAt) ?? isoDate(data.expirationDate) ?? isoDate(data.planExpiresAt) ?? isoDate(data.trialExpiresAt)
 }
 const paidPlans = new Set(["mensal", "trimestral", "semestral", "anual", "monthly", "quarterly", "semiannual", "annual", "yearly", "6months", "3months"])
 function planKey(value: unknown): string { return typeof value === "string" ? value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"") : "" }
@@ -72,16 +73,26 @@ export function isTestRecord(data: AdminRecord): boolean {
 export function registeredPaidLead(data: AdminRecord): boolean {
   return !isTestRecord(data) && (data.hasPaid === true || data.status === "customer" || data.stage === "cliente")
 }
+const trialPlans = new Set(["trial", "trial gratuito", "trial-gratuito", "trial_gratuito", "free trial", "free_trial", "free-trial", "teste gratuito"])
 export function accessStatus(data: AdminRecord, now: number) {
   if (data.blocked === true || data.isBlocked === true) return "blocked"
+  const status = planKey(data.subscriptionStatus)
+  const plans = [data.plan, data.planType, data.planName, data.subscription].map(planKey).filter(Boolean)
+  const explicitTrial = plans.some(p => trialPlans.has(p))
+  const paidPlan = plans.some(p => paidPlans.has(p))
+  const trialEvidence = !!isoDate(data.trialActivatedAt) || data.hasTrialActivated === true
+  const canonicalTrial = trialPlans.has(planKey(data.plan)) && data.hasPaid !== true
+  const trial = canonicalTrial || (explicitTrial && (!paidPlan || data.hasPaid === false)) ||
+    (trialEvidence && data.hasPaid !== true && (!paidPlan || data.hasPaid === false))
+  if (status !== "active" && !(trial && ["trialing", "trial", "trial_active"].includes(status))) return "inactive"
   const expiry = expirationDate(data)
-  if (data.subscriptionStatus !== "active") return "inactive"
   if (!expiry) return "unknown"
   if (Date.parse(expiry) <= now) return "expired"
-  // These are registered entitlement states, not proof of gateway settlement.
+  // Trials represent real access, not gateway revenue. Even a test account
+  // with an explicitly granted, valid trial contributes to the access count.
+  if (trial) return "trial"
   if (isTestRecord(data)) return "unknown"
-  const plan = planKey(data.planType) || planKey(data.plan) || planKey(data.planName)
-  if (plan === "trial") return "trial"
+  const plan = planKey(data.planType) || planKey(data.plan) || planKey(data.planName) || planKey(data.subscription)
   if (paidPlans.has(plan) && data.hasPaid !== false) return "paid"
   if (!plan && data.hasPaid === true) return "paid"
   return "unknown"

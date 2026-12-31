@@ -2969,7 +2969,7 @@ export default function QuizPage() {
               <ArrowLeft size={19} aria-hidden="true"/>
               <span>Voltar</span>
             </button>
-            <div className={styles.logo} aria-label="FitGoal">Fit<span>Goal</span></div>
+            <div className={styles.logo}><img src="/brand/fitgoal-dark.png" width="130" height="40" alt="FitGoal" /></div>
             <span className={styles.stepCount} aria-live="polite">Etapa {progressIndex}/{visibleSteps.length}</span>
           </div>
           <div className={styles.progressRow}>

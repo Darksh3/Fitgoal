@@ -44,7 +44,7 @@ const exercises = [
   ["Rosca com halteres", "3 séries", "12 reps"],
 ]
 function Logo() {
-  return <Link href="/" className={s.logo} aria-label="FitGoal, início"><img src="/images/fitgoal-logo.webp" width="148" height="44" alt="FitGoal" /></Link>
+  return <Link href="/" className={s.logo} aria-label="FitGoal, início"><img src="/brand/fitgoal-dark.png" width="148" height="44" alt="FitGoal" /></Link>
 }
 
 function CTA({ children = "Criar meu plano", className = "" }: { children?: React.ReactNode; className?: string }) {
@@ -67,7 +67,7 @@ function AppDemo({ screen, onScreen, hero = false }: { screen: Screen; onScreen?
   const nav = [{ key: "overview", label: "Resumo", icon: LayoutGrid }, ...chapters] as const
   const title = screen === "overview" ? "Seu resumo" : screen === "diet" ? "Minha alimentação" : screen === "workout" ? "Meu treino" : screen === "progress" ? "Minha evolução" : "Converse com a Iza"
   return <div className={`${s.appDemo} ${hero ? s.heroDemo : ""}`}>
-    <div className={s.appBar}><div className={s.demoBrand}><img src="/images/fitgoal-logo.webp" alt="FitGoal" width="92" height="26" /></div><span className={s.demoStatus}><i/> Demonstração</span></div>
+    <div className={s.appBar}><div className={s.demoBrand}><img src="/brand/fitgoal-dark.png" alt="FitGoal" width="92" height="26" /></div><span className={s.demoStatus}><i/> Demonstração</span></div>
     <div className={s.demoBody}>
       <div className={s.demoNav} aria-label="Seções da demonstração">
         {nav.map(({key, label, icon: Icon}) => onScreen ? <button type="button" key={key} aria-pressed={screen === key} onClick={() => onScreen(key)} className={screen === key ? s.demoSelected : ""}><Icon size={15}/><span>{label}</span></button> : <div key={key} className={screen === key ? s.demoSelected : ""}><Icon size={15}/><span>{label}</span></div>)}

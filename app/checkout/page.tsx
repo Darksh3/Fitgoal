@@ -598,7 +598,7 @@ export default function CheckoutPage() {
   const CheckoutHeader = () => (
     <header className={styles.header}>
       {!hasPendingPayment && !cardPrepared && !processing ? <button type="button" onClick={() => router.back()} className={styles.back}><ArrowLeft size={16} aria-hidden="true" /> Voltar</button> : <span />}
-      <div className={styles.logo}><Image src="/fitgoal-logo.webp" alt="FitGoal" width={126} height={48} priority /></div>
+      <div className={styles.logo}><Image src="/brand/fitgoal-dark.png" alt="FitGoal" width={126} height={48} priority /></div>
       <div className={styles.headerInfo}><Lock size={15} aria-hidden="true" /><span>Pagamento seguro</span></div>
     </header>
   )

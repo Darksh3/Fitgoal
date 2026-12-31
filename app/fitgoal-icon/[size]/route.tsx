@@ -13,8 +13,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ siz
         display: "flex", alignItems: "center", justifyContent: "center",
         width: size * .65, height: size * .65, borderRadius: size * .16,
         background: "linear-gradient(145deg, #d7ff72, #a8e938)", color: "#101810",
-        fontSize: size * .29, fontWeight: 800, letterSpacing: -size * .035, paddingRight: size * .026,
-      }}>FG</div>
+        fontSize: size * .40, fontWeight: 800, fontStyle: "italic", paddingRight: size * .02,
+      }}>F</div>
     </div>,
     { width: size, height: size, headers: { "Cache-Control": "public, max-age=86400, stale-while-revalidate=86400" } },
   )

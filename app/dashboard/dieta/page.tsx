@@ -18,6 +18,7 @@ import { FoodAutocomplete } from "@/components/food-autocomplete"
 import { addToMacroCredit, hasMacroCredit, spendMacroCredit, transferMacroCreditToNextMeal } from "@/lib/macroCreditUtils"
 import { MacroCreditDisplay } from "@/components/macro-credit-display"
 import { validateAISuggestions } from "@/lib/foodValidation"
+import { renderDietPDF } from "@/lib/premium-plan-pdf"
 import { calculateScientificCalories } from "@/lib/calorieCalculator"
 import { dietPreferences, formattedNutrition, mealNutrition, nutritionNumber, planNutrition, readNutrition, supplementQuantity, visibleMealFoods, type ManualDietAdjustments } from "@/lib/client-plan-view"
 
@@ -40,6 +41,7 @@ export default function DietPage() {
   const [recommendedCreditFunded, setRecommendedCreditFunded] = useState(false)
   const [userPreferences, setUserPreferences] = useState<any>(null)
   const [quizData, setQuizData] = useState<any>(null)
+  const [profileName, setProfileName] = useState<string>("")
   const [manualAdjustments, setManualAdjustments] = useState<ManualDietAdjustments>({ addedFoods: [], removedFoods: [] })
   const [scientificTarget, setScientificTarget] = useState<number | null>(null)
   const [macroTargets, setMacroTargets] = useState<{protein:number|null;carbs:number|null;fats:number|null}>({protein:null,carbs:null,fats:null})
@@ -294,6 +296,7 @@ export default function DietPage() {
     setLoadedUid(null)
     setDietPlan(null)
     setQuizData(null)
+    setProfileName("")
     setUserPreferences(null)
     setManualAdjustments({ addedFoods: [], removedFoods: [] })
     setScientificTarget(null)
@@ -328,6 +331,7 @@ export default function DietPage() {
           }
         }
         setQuizData(quiz || null)
+        setProfileName(userData?.name || profile?.name || user.displayName || "")
         setUserPreferences(dietPreferences(quiz, profile))
         setDietPlan(selected || null)
         const adjustments = userData?.manualDietAdjustments
@@ -854,496 +858,23 @@ export default function DietPage() {
   const displayTotals = adjustedTotals
 
   const downloadDietPDF = async () => {
-    if (!dietPlan) return
-
+    if (!dietPlan || !user || loadedUid !== user.uid || auth?.currentUser?.uid !== user.uid) return
     try {
-      // Create PDF content as HTML string
-      const pdfContent = `
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <meta charset="UTF-8">
-          <title>Plano de Dieta Personalizado</title>
-          <style>
-            * { margin: 0; padding: 0; box-sizing: border-box; }
-            html, body { width: 100%; height: 100%; }
-            body { 
-              font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
-              color: #1f2937; 
-              background: white; 
-              padding: 20px 18px;
-              line-height: 1.4;
-              font-size: 13px;
-            }
-            
-            .header { 
-              text-align: center; 
-              margin-bottom: 15px; 
-              padding: 12px 15px;
-              background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%);
-              border-radius: 8px;
-              border-bottom: 2px solid #f59e0b;
-            }
-            
-            .header h1 { 
-              color: #b45309; 
-              margin: 0; 
-              font-size: 22px;
-              font-weight: 700;
-              margin-bottom: 6px;
-              letter-spacing: -0.5px;
-            }
-            
-            .header-subtitle {
-              color: #92400e;
-              font-size: 11px;
-              margin-top: 4px;
-            }
-            
-            .macros-grid { 
-              display: grid; 
-              grid-template-columns: repeat(4, 1fr); 
-              gap: 10px; 
-              margin: 12px 0;
-            }
-            
-            .macro-card { 
-              background: white;
-              padding: 10px; 
-              border-radius: 8px; 
-              text-align: center; 
-              border: 1px solid #e5e7eb;
-              box-shadow: 0 1px 2px rgba(0,0,0,0.02);
-            }
-            
-            .macro-card.active {
-              border-color: #f59e0b;
-              background: #fffbeb;
-            }
-            
-            .macro-title { 
-              font-weight: 600; 
-              color: #6b7280; 
-              font-size: 10px; 
-              margin-bottom: 4px;
-              text-transform: uppercase;
-              letter-spacing: 0.3px;
-            }
-            
-            .macro-value { 
-              font-size: 20px; 
-              font-weight: 700;
-            }
-            
-            .macro-icon {
-              font-size: 16px;
-              margin-bottom: 3px;
-            }
-            
-            .calories { color: #f59e0b; }
-            .protein { color: #ef4444; }
-            .carbs { color: #f97316; }
-            .fats { color: #10b981; }
-            
-            .meal { 
-              margin: 10px 0; 
-              padding: 10px; 
-              border: 1px solid #e5e7eb;
-              border-radius: 6px;
-              background: white;
-              page-break-inside: avoid;
-            }
-            
-            .meal-header { 
-              display: flex; 
-              justify-content: space-between; 
-              align-items: center;
-              margin-bottom: 8px; 
-              border-bottom: 1px solid #f59e0b; 
-              padding-bottom: 6px;
-            }
-            
-            .meal-info{
-              flex: 1;
-            }
-            
-            .meal-title { 
-              font-size: 13px; 
-              font-weight: 700; 
-              color: #1f2937;
-              margin-bottom: 2px;
-            }
-            
-            .meal-calories { 
-              color: #9ca3af; 
-              font-size: 11px;
-              font-weight: 500;
-            }
-            
-            .meal-time { 
-              background: #fbbf24;
-              color: #78350f; 
-              padding: 3px 8px; 
-              border-radius: 4px; 
-              font-size: 10px;
-              font-weight: 600;
-              white-space: nowrap;
-              display: inline-block;
-            }
-            
-            .meal-foods{
-              padding: 6px 0;
-            }
-            
-            .food-item { 
-              display: flex; 
-              justify-content: space-between;
-              align-items: flex-start;
-              padding: 6px 8px; 
-              border-radius: 4px;
-              background: #f9fafb;
-              margin-bottom: 4px;
-              border-left: 2px solid #f59e0b;
-              font-size: 11px;
-            }
-            
-            .food-item:last-child {
-              margin-bottom: 0;
-            }
-            
-            .food-info{
-              flex: 1;
-            }
-            
-            .food-name { 
-              font-weight: 600;
-              color: #1f2937;
-              font-size: 11px;
-              margin-bottom: 2px;
-            }
-            
-            .food-quantity { 
-              color: #f59e0b; 
-              font-size: 10px;
-              font-weight: 600;
-              margin-bottom: 1px;
-            }
-            
-            .food-macros { 
-              font-size: 9px; 
-              color: #6b7280;
-            }
-            
-            .food-calories { 
-              color: #f59e0b; 
-              font-size: 11px;
-              font-weight: 700;
-              text-align: right;
-            }
-            
-            .tips { 
-              margin: 12px 0;
-              padding: 10px;
-              background: #fffbeb;
-              border-radius: 8px;
-              border-top: 2px solid #f59e0b;
-            }
-            
-            .tips h2 {
-              color: #1f2937;
-              margin-bottom: 8px;
-              font-size: 13px;
-              font-weight: 700;
-            }
-            
-            .tips-grid { 
-              display: grid; 
-              grid-template-columns: repeat(2, 1fr); 
-              gap: 8px;
-            }
-            
-            .tip { 
-              padding: 8px 10px; 
-              border-radius: 6px;
-              border-left: 3px solid #f59e0b;
-              background: white;
-            }
-            
-            .tip-1 { background: #ecf0f1; border-left-color: #3b82f6; }
-            .tip-2 { background: #d1f8e8; border-left-color: #10b981; }
-            .tip-3 { background: #fef3c7; border-left-color: #f59e0b; }
-            .tip-4 { background: #fee2e2; border-left-color: #ef4444; }
-            
-            .tip-title { 
-              font-weight: 700;
-              margin-bottom: 3px;
-              font-size: 11px;
-              color: #1f2937;
-            }
-            
-            .tip-text{
-              font-size: 10px;
-              color: #4b5563;
-              line-height: 1.3;
-            }
-            
-            .footer { 
-              margin-top: 12px; 
-              text-align: center; 
-              color: #6b7280; 
-              font-size: 9px; 
-              border-top: 1px solid #e5e7eb; 
-              padding-top: 8px;
-            }
-            
-            .logo{
-              font-size: 10px;
-              font-weight: 700;
-              color: #f59e0b;
-              margin-bottom: 3px;
-            }
-          </style>
-        </head>
-        <body>
-          <div class="header">
-            <h1>🍽️ Plano de Dieta Personalizado</h1>
-            <div class="header-subtitle">
-              Gerado em ${new Date().toLocaleDateString("pt-BR")} • Plano científico e personalizado
-            </div>
-          </div>
-
-          <div class="macros-grid">
-            <div class="macro-card active">
-              <div class="macro-icon">🔥</div>
-              <div class="macro-title">Calorias</div>
-              <div class="macro-value calories">${displayTotals.calories}</div>
-            </div>
-            <div class="macro-card">
-              <div class="macro-icon">🍗</div>
-              <div class="macro-title">Proteína</div>
-              <div class="macro-value protein">${displayTotals.protein}</div>
-            </div>
-            <div class="macro-card">
-              <div class="macro-icon">🌾</div>
-              <div class="macro-title">Carbos</div>
-              <div class="macro-value carbs">${displayTotals.carbs}</div>
-            </div>
-            <div class="macro-card">
-              <div class="macro-icon">🥑</div>
-              <div class="macro-title">Gorduras</div>
-              <div class="macro-value fats">${displayTotals.fats}</div>
-            </div>
-          </div>
-
-          ${Array.isArray(dietPlan.supplements) && dietPlan.supplements.length > 0
-            ? '<div class="meal"><div class="meal-header"><div class="meal-title">Suplementação registrada</div></div><div class="meal-foods">' +
-              dietPlan.supplements.map(supplement => {
-                const nutrition = formattedNutrition(readNutrition(supplement))
-                const clean = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-                return '<div class="food-item"><div class="food-info"><div class="food-name">' +
-                  clean(supplement.name) + '</div><div class="food-quantity">' + clean(supplementQuantity(supplement)) +
-                  '</div><div class="food-macros">P: ' + nutrition.protein + ' | C: ' + nutrition.carbs + ' | G: ' + nutrition.fats +
-                  '</div></div><div class="food-calories">' + nutrition.calories + '</div></div>'
-              }).join("") + '</div></div>'
-            : ""}
-
-          ${dietPlan.meals
-            .map((meal, index) => {
-              if (!meal || typeof meal !== "object") return ""
-              const displayedFoods = [
-                ...visibleMealFoods(meal.foods, index, manualAdjustments.removedFoods).map(item => item.food),
-                ...manualAdjustments.addedFoods.filter(food => food.mealIndex === index).map(food => ({
-                  ...food, quantity: "Quantidade não informada",
-                })),
-              ]
-
-              return `
-            <div class="meal">
-              <div class="meal-header">
-                <div class="meal-info">
-                  <div class="meal-title">🍴 ${meal.name || "Refeição " + (index + 1)}</div>
-                  <div class="meal-calories">${calculateMealCalories(meal, index)}</div>
-                </div>
-                <div class="meal-time">⏰ ${meal.time || "Horário não definido"}</div>
-              </div>
-              
-              <div class="meal-foods">
-                ${
-                  displayedFoods.length > 0
-                    ? displayedFoods
-                        .map((food) => {
-                          let foodName = ""
-                          let foodQuantity = ""
-                          let foodCalories = ""
-                          let macros = ""
-
-                          if (typeof food === "string") {
-                            const patterns = [
-                              /(\d+g?)\s*de?\s*(.+)/i,
-                              /(.+?)\s*-\s*(\d+g?)/i,
-                              /(\d+)\s*unidades?\s*de?\s*(.+)/i,
-                              /(\d+)\s*(.+)/i,
-                            ]
-
-                            let matched = false
-                            for (const pattern of patterns) {
-                              const match = food.match(pattern)
-                              if (match) {
-                                if (/\d/.test(match[1])) {
-                                  foodQuantity = match[1]
-                                  foodName = match[2]?.trim()
-                                } else {
-                                  foodName = match[1]?.trim()
-                                  foodQuantity = match[2]
-                                }
-                                matched = true
-                                break
-                              }
-                            }
-
-                            if (!matched) {
-                              foodName = food.trim()
-                            }
-
-                            foodName = foodName
-                              .replace(/^(de\s+|da\s+|do\s+)/i, "")
-                              .replace(/\s+/g, " ")
-                              .trim()
-                          } else if (food && typeof food === "object") {
-                            foodName = food.name || "Alimento"
-                            foodQuantity = food.quantity || ""
-                            foodCalories = food.calories ? food.calories + " kcal" : ""
-
-                            if (food.protein || food.carbs || food.fats) {
-                              const macrosParts = []
-                              if (food.protein) macrosParts.push("P: " + food.protein + "g")
-                              if (food.carbs) macrosParts.push("C: " + food.carbs + "g")
-                              if (food.fats) macrosParts.push("G: " + food.fats + "g")
-                              macros = macrosParts.join(" | ")
-                            }
-                          } else {
-                            foodName = "Alimento"
-                          }
-
-                          if (!foodName || foodName.trim() === "") {
-                            foodName = "Alimento"
-                          }
-
-                          return `
-                            <div class="food-item">
-                              <div class="food-info">
-                                <div class="food-name">${foodName}</div>
-                                ${foodQuantity ? '<div class="food-quantity">' + foodQuantity + '</div>' : ""}
-                                ${macros ? '<div class="food-macros">' + macros + '</div>' : ""}
-                              </div>
-                              ${foodCalories ? '<div class="food-calories">' + foodCalories + '</div>' : ""}
-                            </div>
-                          `
-                        })
-                        .join("")
-                    : '<div class="food-item"><div class="food-info"><div class="food-name">Nenhum alimento especificado</div></div></div>'
-                }
-              </div>
-            </div>
-          `
-            })
-            .join("")}
-
-          ${
-            dietPlan.tips && Array.isArray(dietPlan.tips) && dietPlan.tips.length > 0
-              ? `
-            <div class="tips">
-              <h2>💡 Dicas Nutricionais Importantes</h2>
-              <div class="tips-grid">
-                ${dietPlan.tips
-                  .map(
-                    (tip, index) => {
-                      const icons = ["💡", "🥗", "⚡", "🎯"];
-                      return `
-                  <div class="tip tip-${(index % 4) + 1}">
-                    <div class="tip-title">${icons[index % 4]} Dica ${index + 1}</div>
-                    <div class="tip-text">${tip}</div>
-                  </div>
-                `;
-                    }
-                  )
-                  .join("")}
-              </div>
-            </div>
-          `
-              : ""
-          }
-
-          <div class="footer">
-            <div class="logo">🍽️ FitGoal</div>
-            <p>Seu plano de dieta personalizado e otimizado para seus objetivos</p>
-            <p style="margin-top: 10px; font-size: 10px; color: #9ca3af;">
-              Gerado em ${new Date().toLocaleDateString("pt-BR")} às ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
-            </p>
-          </div>
-        </body>
-        </html>
-      `
-
-      // Import html2canvas and jsPDF
-      const html2canvas = (await import("html2canvas")).default
-      const jsPDF = (await import("jspdf")).jsPDF
-
-      // Create a container with proper dimensions
-      const container = document.createElement("div")
-      container.innerHTML = pdfContent
-      container.style.position = "fixed"
-      container.style.top = "0"
-      container.style.left = "0"
-      container.style.width = "800px"
-      container.style.height = "auto"
-      container.style.backgroundColor = "white"
-      container.style.zIndex = "-9999"
-      document.body.appendChild(container)
-
-      // Wait for layout to settle
-      await new Promise((resolve) => setTimeout(resolve, 50))
-
-      // Capture canvas
-      const canvas = await html2canvas(container, {
-        scale: 2,
-        useCORS: true,
-        backgroundColor: "#ffffff",
-        logging: false,
+      const { jsPDF } = await import("jspdf")
+      const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait", compress: true })
+      const dietaryLabels: Record<string, string> = { vegano: "Vegano", vegetariano: "Vegetariano", mediterraneo: "Mediterrâneo", keto: "Cetogênico" }
+      const restrictions = [
+        dietaryLabels[userPreferences?.dietType],
+        typeof userPreferences?.allergies === "string" ? userPreferences.allergies : "",
+      ].filter(Boolean).join(" · ")
+      renderDietPDF(pdf, {
+        plan: dietPlan, changes: manualAdjustments, name: profileName || user.displayName,
+        goal: quizData?.goal, restrictions, needsReview,
+        targets: { calories: scientificTarget, ...macroTargets },
       })
-
-      // Create PDF
-      const pdf = new jsPDF({
-        unit: "mm",
-        format: "a4",
-        orientation: "portrait",
-      })
-
-      const imgWidth = 210 // A4 width in mm
-      const imgHeight = (canvas.height * imgWidth) / canvas.width
-      let heightLeft = imgHeight
-      let position = 0
-
-      const imgData = canvas.toDataURL("image/jpeg", 0.98)
-
-      // Add pages as needed
-      while (heightLeft > 0) {
-        pdf.addImage(imgData, "JPEG", 0, position, imgWidth, imgHeight)
-        heightLeft -= 297 // A4 height in mm
-        if (heightLeft > 0) {
-          pdf.addPage()
-          position = -297
-        }
-      }
-
-      // Download
       pdf.save(`plano-dieta-${new Date().toLocaleDateString("pt-BR").replace(/\//g, "-")}.pdf`)
-
-      // Clean up
-      document.body.removeChild(container)
-    } catch (error) {
-      console.error("[v0] Erro ao gerar PDF:", error)
-      alert("Erro ao gerar PDF. Tente novamente.")
+    } catch {
+      alert("Não foi possível gerar o PDF. Tente novamente.")
     }
   }
 

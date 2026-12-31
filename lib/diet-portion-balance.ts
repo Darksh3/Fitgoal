@@ -1,6 +1,6 @@
 import { solveLinearProgram } from "@/lib/diet-linear-solver"
 import { allowedFoodsForProfile, foodRestrictionProfile, restrictedDietErrors, foodFromCatalog, type CatalogFood } from "@/lib/verified-food-catalog"
-import { parseNutritionNumber, validateAndCalculateDiet, NUTRITION_TARGET_TOLERANCE, withinNutritionTarget, getMealFoodLimit, isRicePortion, explicitFoodWeightGrams, mealCompositionErrors, MAX_RICE_GRAMS_PER_MEAL, type NutritionTotals } from "@/lib/plan-optimization-rules"
+import { parseNutritionNumber, validateAndCalculateDiet, NUTRITION_TARGET_TOLERANCE, withinNutritionTarget, getMealFoodLimit, isRicePortion, explicitFoodWeightGrams, mealCompositionErrors, dailyDietPracticalityErrors, isYogurtPortion, MAX_YOGURT_GRAMS_PER_MEAL, MAX_YOGURT_GRAMS_PER_DAY, MAX_RICE_GRAMS_PER_MEAL, type NutritionTotals } from "@/lib/plan-optimization-rules"
 
 const keys = ["calories", "protein", "carbs", "fats"] as const
 const normalize = (value: unknown) => typeof value === "string"
@@ -267,7 +267,7 @@ export function balanceDietPortions(
       .reduce((sum, p) => sum + p.original, 0)
     if (breadGrams > 70 || oatGrams > 60) return { ...base, errors: [`Refeição ${i + 1}: quantidade total de pão ou aveia acima do limite.`] }
   }
-  const compositionErrors = plan.meals.flatMap((meal: any) => mealCompositionErrors(meal))
+  const compositionErrors = [...plan.meals.flatMap((meal: any) => mealCompositionErrors(meal)), ...dailyDietPracticalityErrors(plan)]
   if (!compositionErrors.length && validateAndCalculateDiet(plan, expectedNames.length, targets, minimums).isValid) return base
   // Non-catalog rice is fixed: count its real measured portion too, never
   // permit a split between catalog and non-catalog names to bypass the cap.
@@ -353,6 +353,30 @@ export function balanceDietPortions(
       const room = MAX_RICE_GRAMS_PER_MEAL - fixedRice[i] - indices.reduce((sum, j) => sum + portions[j].min, 0)
       add(row, room, Math.min(Math.max(0, room), indices.filter(j => portions[j].min < portions[j].max).length / 2))
     }
+    // Keep yogurt affordable even after the optimizer changes portions.
+    // Count fixed non-catalog yogurt and all recognized varieties together.
+    for (const [scope, limit] of [
+      ...expectedNames.map((_, i) => [i, MAX_YOGURT_GRAMS_PER_MEAL] as const),
+      [-1, MAX_YOGURT_GRAMS_PER_DAY] as const,
+    ]) {
+      const indices = portions.map((p, j) => (scope === -1 || p.meal === scope) && isYogurtPortion(p.entry) ? j : -1).filter(j => j >= 0)
+      let fixed = 0
+      for (const [i, meal] of plan.meals.entries()) {
+        if (scope !== -1 && scope !== i) continue
+        for (const [j, f] of meal.foods.entries()) {
+          if (!isYogurtPortion(f) || portions.some(p => p.meal === i && p.index === j)) continue
+          const weight = explicitFoodWeightGrams(f.quantity)
+          if (weight === null) return null
+          fixed += weight
+        }
+      }
+      const room = limit - fixed - indices.reduce((sum, j) => sum + portions[j].min, 0)
+      if (room < 0) return null
+      if (!indices.length) continue
+      const row = blank()
+      for (const j of indices) row[j] = 1
+      add(row, room, Math.min(room, indices.filter(j => portions[j].min < portions[j].max).length / 2))
+    }
     const objective = blank()
     for (let j = 0; j < n; j++) objective[n + j] = -1 / portions[j].original
     const solution = solveLinearProgram(a, b, objective)
@@ -406,6 +430,6 @@ export function balanceDietPortions(
         ? { ...alternative, notes: "Equivalência nutricional a revisar após ajuste das porções." } : alternative)
     }
   }
-  if (adjusted.meals.some((meal: any) => mealCompositionErrors(meal).length) || !validateAndCalculateDiet(adjusted, expectedNames.length, targets, minimums).isValid) return { ...base, status: "infeasible", ...(compositionErrors.length ? { errors: compositionErrors } : {}) }
+  if (dailyDietPracticalityErrors(adjusted).length || adjusted.meals.some((meal: any) => mealCompositionErrors(meal).length) || !validateAndCalculateDiet(adjusted, expectedNames.length, targets, minimums).isValid) return { ...base, status: "infeasible", ...(compositionErrors.length ? { errors: compositionErrors } : {}) }
   return { plan: adjusted, matched: portions.length, adjusted: changed, status: "balanced", diagnostics }
 }

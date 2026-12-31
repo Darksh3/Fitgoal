@@ -182,7 +182,7 @@ export async function POST(request: Request) {
       tx.set(ref, {
         ...profile, uid, email, ...(latest.name ? {} : { name }),
         ...(Object.keys(currentQuiz || {}).length ? { quizData: currentQuiz } : {}),
-        subscriptionStatus: "active", plan: "trial", hasPaid: false,
+        subscriptionStatus: "active", plan: "trial", planType: "trial", planName: "Trial gratuito", hasPaid: false,
         expirationDate: expiry.toISOString(), subscriptionExpiresAt: admin.firestore.Timestamp.fromDate(expiry),
         planExpiresAt: expiry.toISOString(), trialActivatedBy: "admin", trialActivatedAt: activatedAt,
         leadId: actualLead?.id || latest.leadId || null,

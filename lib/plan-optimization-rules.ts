@@ -109,6 +109,10 @@ export function getMealCountByGoal(goal: string | string[]) {
 // Practical composition rules for newly generated/modified meals, independent
 // of the mathematical validator (which must still read historical plans).
 export const MAX_RICE_GRAMS_PER_MEAL = 300
+// Product defaults for automatically composed meals, to avoid expensive,
+// repetitive filler. These are not health-based limits on yogurt intake.
+export const MAX_YOGURT_GRAMS_PER_MEAL = 250
+export const MAX_YOGURT_GRAMS_PER_DAY = 400
 export const normalizeMealName = (value: unknown): string => typeof value === "string"
   ? value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().replace(/\s+/g, " ")
   : ""
@@ -150,8 +154,8 @@ export function mealCulinaryErrors(meal: any, name: unknown = meal?.name): strin
   if (!/^(cafe da manha|lanche(?: da manha| da tarde)?|ceia)$/.test(role)) return []
   const names = meal.foods.map((f: any) => normalizeMealName(typeof f === "string" ? f : f?.name))
   const mainSide = names.filter((n: string) =>
-    /^(feijao|lentilha|arroz|grao de bico)(?:\b|$)/.test(n) &&
-    !/\b(farinha|flocos|doce|bolo|pao|pasta|homus|hummus|biscoito|leite|bebida|torrada|bolinho)\b/.test(n))
+    /^(feijao|lentilha|arroz|grao de bico|brocolis)(?:\b|$)/.test(n) &&
+    !/\b(farinha|flocos|doce|bolo|pao|pasta|homus|hummus|biscoito|leite|bebida|torrada|bolinho|omelete|panqueca|sanduiche)\b/.test(n))
   const errors: string[] = []
   if (mainSide.length) errors.push(`${name}: ${mainSide.join(", ")} combina melhor com almoço ou jantar. Para café, lanche ou ceia, proponha uma combinação prática e coerente com o horário e as preferências.`)
   const standaloneOil = names.some((n: string) => /^(azeite|oleo)(?:\b|$)/.test(n))
@@ -179,12 +183,48 @@ export function mealCompositionErrors(meal: any, name: unknown = meal?.name): st
   return errors
 }
 
+// Check yogurt across varieties and names, not just each catalog row.
+export function isYogurtPortion(food: any): boolean {
+  const name = normalizeMealName(typeof food === "string" ? food : food?.name)
+  const id = normalizeMealName(food?.catalogId ?? food?.id)
+  return ["taco-448", "taco-449"].includes(id) || ["taco-448", "taco-449"].includes(name) ||
+    /^(?:iogurte|yogurt|yogurte)\b/.test(name)
+}
+export function dailyDietPracticalityErrors(plan: any): string[] {
+  if (!Array.isArray(plan?.meals)) return []
+  const errors: string[] = []
+  let day = 0
+  for (const meal of plan.meals) {
+    if (!Array.isArray(meal?.foods)) continue
+    let grams = 0
+    for (const food of meal.foods) {
+      if (!isYogurtPortion(food)) continue
+      const weight = explicitFoodWeightGrams(food?.quantity)
+      if (weight === null) errors.push(`${meal.name}: informe o peso do iogurte em gramas para verificar a praticidade.`)
+      else grams += weight
+    }
+    if (grams > MAX_YOGURT_GRAMS_PER_MEAL) errors.push(`${meal.name}: iogurte acima de ${MAX_YOGURT_GRAMS_PER_MEAL}g na refeição; diversifique as fontes compatíveis.`)
+    day += grams
+  }
+  if (day > MAX_YOGURT_GRAMS_PER_DAY) errors.push(`Iogurte acima de ${MAX_YOGURT_GRAMS_PER_DAY}g no conjunto do dia; escolha fontes variadas, acessíveis e permitidas.`)
+  return errors
+}
+
+export const DIET_PRACTICALITY_GUIDANCE = `PRATICIDADE, VARIEDADE E ORÇAMENTO:
+- O custo e a facilidade de encontrar alimentos no Brasil importam tanto quanto a praticidade: priorize itens comuns, alimentos da estação, preparações caseiras, ingredientes que o cliente já consome e fontes acessíveis compatíveis com as restrições. Não invente preços, nem trate uma preferência como alergia.
+- Iogurte: no máximo ${MAX_YOGURT_GRAMS_PER_MEAL}g por refeição e ${MAX_YOGURT_GRAMS_PER_DAY}g no dia, somando todas as variedades; não o use como preenchimento de macros nem acrescente outro produto caro em grande volume. É um limite de praticidade do gerador, não uma indicação clínica. Diversifique fontes permitidas e respeite as metas.
+- Brócolis simples e outros acompanhamentos típicos de refeições principais devem ficar no almoço/jantar; lanches devem ser combinações práticas, não uma coleção de itens desconectados. Preparações salgadas coerentes e preferências registradas podem orientar a escolha.
+- Evite duplicar leguminosas (por exemplo, feijão e lentilha no mesmo prato) só para fechar números. Em geral, uma leguminosa por refeição; em dietas vegetais ou preferências específicas, uma combinação coerente de leguminosas pode ser útil.
+- Diferencie almoço e jantar em pelo menos um acompanhamento ou fonte principal quando isso não prejudicar preferências, orçamento, restrições ou preparo de marmitas. Reaproveitar ingredientes é válido; variedade não deve significar gastos desnecessários.
+- A diversidade e a economia nunca permitem relaxar alergias, limites de segurança, mínimos nutricionais ou modificar artificialmente calorias/macros.`
+
 export const MEAL_COMPOSITION_GUIDANCE = `COMPOSIÇÃO E ADERÊNCIA:
 - De 1 a 5 alimentos por refeição; somente Almoço e Jantar podem ter até 6 se necessário. Ceia, quando prevista, permanece com no máximo 2. Não force seis itens nem acrescente alimentos só para atingir um número.
 - Almoço e Jantar: monte um prato brasileiro coerente, apetitoso e prático, que possa ser servido junto ou em marmita. Combine uma fonte de proteína compatível com o quiz, uma base de carboidrato, legumes/verduras e acompanhamentos que harmonizem. Ex.: arroz, feijão, frango e legumes; ou carne/feijão, mandioca cozida e salada, se compatíveis com o perfil. Uma sexta opção pode ser um acompanhamento complementar, não um alimento aleatório, sobremesa, shake ou lanche desconectado do prato.
 - Café da manhã, lanches e ceia: combine alimentos habituais e práticos para o horário (por exemplo, frutas, aveia, iogurte, ovos, pão, tapioca ou cuscuz, conforme preferências). Não aloque feijão, lentilha, arroz ou grão-de-bico simples nesses horários apenas para fechar macros; reserve-os para refeições principais. Preparações próprias, como pasta de grão-de-bico ou farinha de arroz, são diferentes. Evite azeite/óleo isolado sem preparação compatível. Distribua os alimentos e energia de modo que almoço e jantar sejam refeições completas, não pequenos lanches. Os exemplos não são lista fechada.
 - Arroz: informe o peso pronto/cozido e limite a soma de todas as porções de arroz da refeição a ${MAX_RICE_GRAMS_PER_MEAL}g, inclusive se houver variedades diferentes. Priorize porções moderadas e fáceis de medir (múltiplos de 5 ou 10g quando viáveis; preserve a precisão real dos nutrientes). Não substitua uma porção exagerada por outra igualmente volumosa de batata, mandioca ou massa; redistribua entre refeições ou use opções compatíveis com as preferências.
-- Varie fontes e preparos ao longo do dia sem contrariar preferências, alergias, restrições, acessibilidade e rotina. Não force a troca de um alimento preferido sem justificativa. Sempre recalcule os nutrientes reais das quantidades e mantenha as metas/tolerâncias existentes.`
+- Varie fontes e preparos ao longo do dia sem contrariar preferências, alergias, restrições, acessibilidade e rotina. Não force a troca de um alimento preferido sem justificativa. Sempre recalcule os nutrientes reais das quantidades e mantenha as metas/tolerâncias existentes.
+${DIET_PRACTICALITY_GUIDANCE}`
 
 export type NutritionTotals = {
   calories: number

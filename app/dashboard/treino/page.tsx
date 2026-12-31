@@ -13,6 +13,7 @@ import React from "react"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import styles from "../premium-pages.module.css"
 import ExerciseVideo from "@/components/exercise-video"
+import { renderWorkoutPDF } from "@/lib/premium-plan-pdf"
 import { WorkoutWeekPanel, ExerciseCheck, useWorkoutWeek, useDailyChecks, checkedExercises } from "@/components/fitgoal-weekly-workout"
 import { todayWorkout, exerciseCheckKey } from "@/lib/workout-week"
 
@@ -39,6 +40,7 @@ interface WorkoutPlan {
 }
 
 interface UserData {
+  name?: string
   workoutPlan?: WorkoutPlan
   quizData?: any
 }
@@ -241,273 +243,17 @@ export default function TreinoPage() {
   }
 
   const downloadWorkoutPDF = async () => {
-    if (!userData?.workoutPlan) return
-
-    const workoutPlan = userData.workoutPlan
-
-    // ---- Monta grupos (seu código está ok) ----
-    let filledGroups: [string, any[]][] = []
-
-    const allExercises: any[] = []
-      ; (workoutPlan.days || []).forEach((day: any, index: number) => {
-        if (day?.exercises && Array.isArray(day.exercises)) {
-          day.exercises.forEach((exercise: any) => {
-            allExercises.push({
-              ...exercise,
-              dayIndex: index,
-              dayTitle: day.title || day.day || `Dia ${index + 1}`,
-            })
-          })
-        }
-      })
-
-    const hasMuscleGroups = allExercises.some(
-      (ex: any) => typeof ex.muscleGroup === "string" && ex.muscleGroup.trim().length > 0
-    )
-
-    if (hasMuscleGroups) {
-      const groupedByMuscle: Record<string, any[]> = {}
-      allExercises.forEach((exercise: any) => {
-        const group = exercise.muscleGroup || "Outros"
-        groupedByMuscle[group] ||= []
-        groupedByMuscle[group].push({
-          name: exercise.name,
-          sets: exercise.sets,
-          reps: exercise.reps,
-        })
-      })
-      filledGroups = Object.entries(groupedByMuscle).filter(([_, exercises]) => exercises.length > 0)
-    } else {
-      filledGroups = (workoutPlan.days || [])
-        .filter((day: any) => day?.exercises?.length > 0)
-        .map((day: any) => [
-          day.title || day.day || "Treino",
-          day.exercises.map((exercise: any) => ({
-            name: exercise.name,
-            sets: exercise.sets,
-            reps: exercise.reps,
-          })),
-        ])
-    }
-
-    // ⚠️ IMPORTANTE: NÃO use <html><head><body> dentro do container.
-    // Deixe CSS + conteúdo dentro de um wrapper.
-    const pdfInner = `
-      <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        html, body { font-family: 'Arial', sans-serif; width: 100%; height: 100%; }
-        .pdf-root {
-          color: #000;
-          background: white;
-          padding: 15px;
-          line-height: 1.2;
-          font-size: 12px;
-          width: 100%;
-          height: 100%;
-        }
-        .header {
-          text-align: center;
-          margin-bottom: 15px;
-          border: 3px solid #000;
-          padding: 10px;
-          background: #fff;
-        }
-        .header h1 { font-size: 18px; font-weight: bold; letter-spacing: 2px; margin-bottom: 4px; }
-        .header p { font-size: 11px; color: #333; }
-        .exercises-container {
-          display: grid;
-          grid-template-columns: repeat(5, 1fr);
-          gap: 8px;
-          margin-bottom: 10px;
-        }
-        .exercise-section {
-          border: 2px solid #000;
-          display: flex;
-          flex-direction: column;
-          min-height: 350px;
-          background: #fff;
-        }
-        .section-title {
-          background: #d3d3d3;
-          border-bottom: 2px solid #000;
-          padding: 6px 4px;
-          font-weight: bold;
-          font-size: 11px;
-          text-align: center;
-          text-transform: uppercase;
-          flex-shrink: 0;
-          color: #000;
-        }
-        table { 
-          width: 100%; 
-          border-collapse: collapse;
-          flex: 1;
-        }
-        th, td { 
-          border: 1px solid #000; 
-          padding: 4px 3px;
-          font-size: 10px;
-          line-height: 1.3;
-        }
-        th { 
-          font-weight: bold; 
-          text-align: center; 
-          background: #f0f0f0; 
-          height: auto;
-          padding: 5px 3px;
-        }
-        tbody tr { min-height: 20px; }
-        tbody td { height: auto; min-height: 18px; }
-        .exercise-name { 
-          width: 50%; 
-          text-align: left; 
-          font-weight: 500;
-          word-wrap: break-word;
-          word-break: break-word;
-          padding: 3px 4px;
-        }
-        .exercise-col { 
-          width: 16.67%; 
-          text-align: center; 
-          font-weight: 500;
-          padding: 3px 2px;
-        }
-        .load-col { 
-          background: #fafafa;
-          text-align: center;
-        }
-        .footer {
-          text-align: center;
-          font-size: 10px;
-          color: #333;
-          border-top: 2px solid #000;
-          padding-top: 8px;
-          margin-top: 10px;
-          padding: 8px;
-          background: #f9f9f9;
-        }
-      </style>
-
-      <div class="pdf-root">
-        <div class="header">
-          <h1>EXERCÍCIOS LOCALIZADOS</h1>
-          <p>Gerado em ${new Date().toLocaleDateString("pt-BR")}</p>
-        </div>
-
-        <div class="exercises-container">
-          ${filledGroups
-        .map(([groupName, exercises]) => {
-          if (!exercises?.length) return ""
-          return `
-                <div class="exercise-section">
-                  <div class="section-title">${String(groupName).toUpperCase()}</div>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th class="exercise-name">EXERCÍCIO</th>
-                        <th class="exercise-col">SÉR</th>
-                        <th class="exercise-col">REP</th>
-                        <th class="exercise-col">CARGA</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      ${exercises
-              .map(
-                (ex: any) => `
-                            <tr>
-                              <td class="exercise-name">${ex.name ?? ""}</td>
-                              <td class="exercise-col">${ex.sets ?? ""}</td>
-                              <td class="exercise-col">${ex.reps ?? ""}</td>
-                              <td class="exercise-col load-col"></td>
-                            </tr>
-                          `
-              )
-              .join("")}
-                    </tbody>
-                  </table>
-                </div>
-              `
-        })
-        .join("")}
-        </div>
-
-        <div class="footer">
-          Preencha a coluna "CARGA" com o peso utilizado em cada série
-        </div>
-      </div>
-    `
-
-    let container: HTMLDivElement | null = null
-
+    if (!userData?.workoutPlan || !user || loadedUid !== user.uid || auth?.currentUser?.uid !== user.uid) return
     try {
-      // 1) Importar bibliotecas necessárias
-      const html2canvas = (await import("html2canvas")).default
       const { jsPDF } = await import("jspdf")
-
-      // 2) Criar container visível com dimensões A4 paisagem
-      container = document.createElement("div")
-      container.style.position = "fixed"
-      container.style.top = "0"
-      container.style.left = "-9999px"
-      container.style.width = "1123px" // A4 paisagem em pixels (210mm @ 96dpi ≈ 800px, mas usamos mais para qualidade)
-      container.style.backgroundColor = "#ffffff"
-      container.style.padding = "20px"
-      container.style.zIndex = "9999"
-      container.innerHTML = pdfInner
-      document.body.appendChild(container)
-
-      // 3) Aguarda renderização do DOM
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 100)
+      const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait", compress: true })
+      renderWorkoutPDF(pdf, {
+        plan: userData.workoutPlan, name: userData.name || user.displayName,
+        goal: userData.quizData?.goal, week: week.week,
       })
-
-      // 4) Captura com html2canvas
-      console.log("[PDF] Iniciando captura com html2canvas...")
-      const canvas = await html2canvas(container, {
-        scale: 2,
-        useCORS: true,
-        backgroundColor: "#ffffff",
-        windowWidth: 1123,
-        logging: false,
-      })
-
-      // 5) Converter canvas para PDF com múltiplas páginas se necessário
-      const imgWidth = 297 // A4 paisagem em mm
-      const imgHeight = (canvas.height * imgWidth) / canvas.width
-      const pdf = new jsPDF({
-        orientation: "landscape",
-        unit: "mm",
-        format: "a4",
-      })
-
-      let heightLeft = imgHeight
-      let position = 0
-
-      // Adiciona imagens em múltiplas páginas se necessário
-      const imgData = canvas.toDataURL("image/jpeg", 0.95)
-      const pageHeight = pdf.internal.pageSize.getHeight()
-
-      while (heightLeft > 0) {
-        pdf.addImage(imgData, "JPEG", 0, position, imgWidth, imgHeight)
-        heightLeft -= pageHeight
-        position -= pageHeight
-
-        if (heightLeft > 0) {
-          pdf.addPage()
-        }
-      }
-
-      // 6) Salvar PDF
-      const filename = `plano-treino-${new Date().toLocaleDateString("pt-BR").replace(/\//g, "-")}.pdf`
-      pdf.save(filename)
-      console.log("[PDF] PDF gerado com sucesso:", filename)
-    } catch (error) {
-      console.error("[PDF] Erro ao gerar PDF:", error)
-      alert("Erro ao gerar PDF. Tente novamente.")
-    } finally {
-      if (container?.parentNode) {
-        document.body.removeChild(container)
-      }
+      pdf.save(`plano-treino-${new Date().toLocaleDateString("pt-BR").replace(/\//g, "-")}.pdf`)
+    } catch {
+      alert("Não foi possível gerar o PDF. Tente novamente.")
     }
   }
 
@@ -535,6 +281,7 @@ export default function TreinoPage() {
         const leadData = leadsDoc.exists() ? leadsDoc.data() : null
         const storedData = userDoc.exists() ? userDoc.data() : null
         const data: UserData = {}
+        data.name = storedData?.name || leadData?.name || user.displayName || undefined
         data.quizData = storedData?.quizData || leadData?.quizData || leadData || undefined
         const directPlan = storedData?.workoutPlan
         const nestedPlan = storedData?.plans?.workoutPlan

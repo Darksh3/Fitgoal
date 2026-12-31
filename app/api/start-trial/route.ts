@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
         uid, email: cleanEmail, name: displayName,
         ...(phone ? { phone } : {}),
         ...(current.quizData ? {} : { quizData: quiz }),
-        subscriptionStatus: "active", plan: "trial", hasPaid: false,
+        subscriptionStatus: "active", plan: "trial", planType: "trial", planName: "Trial gratuito", hasPaid: false,
         expirationDate: expiry.toISOString(),
         subscriptionExpiresAt: admin.firestore.Timestamp.fromDate(expiry),
         trialActivatedBy: "self", trialActivatedAt: now.toISOString(),
