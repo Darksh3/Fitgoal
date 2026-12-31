@@ -7,6 +7,7 @@ import "../styles/buttons.css"
 import "../styles/neon-buttons.css"
 import { ThemeProvider } from "@/components/theme-provider"
 import { Toaster } from "@/components/ui/toaster"
+import { FitGoalInstallProvider } from "@/components/fitgoal-install-provider"
 import { PixelTracker } from "@/components/pixel-tracker"
 
 const inter = Inter({ subsets: ["latin"] })
@@ -19,6 +20,12 @@ export const viewport: Viewport = {
 }
 
 export const metadata: Metadata = {
+  manifest: "/manifest.webmanifest",
+  icons: {
+    icon: [{ url: "/fitgoal-icon/192", sizes: "192x192", type: "image/png" }],
+    apple: [{ url: "/fitgoal-icon/180", sizes: "180x180", type: "image/png" }],
+  },
+  appleWebApp: { capable: true, title: "FitGoal", statusBarStyle: "black-translucent" },
   title: "FitGoal — Plano de Dieta e Treino 100% Personalizado para Você",
   description:
     "Como criar um plano de dieta e treino personalizado para perder peso ou ganhar massa? O FitGoal analisa seu perfil e gera um programa completo em minutos, com dieta, treino e acompanhamento.",
@@ -154,7 +161,7 @@ export default function RootLayout({
             enableSystem
             disableTransitionOnChange
           >
-            {children}
+            <FitGoalInstallProvider>{children}</FitGoalInstallProvider>
             <Toaster />
           </ThemeProvider>
         </PixelTracker>

@@ -7,7 +7,7 @@
 // TACO lists lipids as 100g and protein/carbohydrate as not applicable;
 // represent the latter as zero only for these pure oils.
 
-export const FOOD_CATALOG_VERSION = "TACO-4-2011-fitgoal-v3"
+export const FOOD_CATALOG_VERSION = "TACO-4-2011-fitgoal-v4"
 type Category = "plant" | "dairy" | "egg" | "chicken" | "beef" | "fish" | "pork" | "mixed"
 export type CatalogFood = {
   id: string
@@ -30,6 +30,10 @@ export const verifiedFoodCatalog: readonly CatalogFood[] = [
   food(3, "Arroz branco tipo 1 cozido", "plant", 128, 2.5, 28.1, 0.2),
   food(7, "Aveia em flocos crua", "plant", 394, 13.9, 66.6, 8.5, 60),
   food(533, "Cuscuz de milho cozido com sal", "plant", 113, 2.2, 25.3, 0.7),
+  // TACO 4ª edição, tabela 1, linhas 582, 584, 586.
+  food(582, "Extrato de soja natural fluido", "plant", 39, 2.4, 4.3, 1.6, 300),
+  food(584, "Tofu de soja", "plant", 64, 6.6, 2.1, 4, 250),
+  food(586, "Tremoço em conserva", "plant", 121, 11.1, 12.4, 3.8, 150),
   food(587, "Amêndoa torrada salgada", "plant", 581, 18.6, 29.5, 47.3),
   food(88, "Batata-doce cozida", "plant", 77, 0.6, 18.4, 0.1),
   food(100, "Brócolis cozido", "plant", 25, 2.1, 4.4, 0.5),
@@ -164,10 +168,11 @@ const restrictionRules: Array<{ aliases: string[]; categories?: Category[]; term
   {aliases:["bovina","bovino","carne bovina","vaca","boi","beef"],categories:["beef"]},
   {aliases:["porco","suino","suina","carne suina","carne de porco","pork"],categories:["pork"]},
   {aliases:["gluten","trigo","farinha de trigo","cevada","centeio","wheat"],terms:["trigo","centeio","cevada","aveia","pao","massa","nhoque","granola"]},
-  {aliases:["soja","soy","soya"],terms:["soja"]},
+  {aliases:["soja","soy","soya","tofu","proteina de soja","leite de soja"],terms:["soja"]},
   {aliases:["amendoim","amendoins","peanut"],terms:["amendoim"]},
   {aliases:["castanhas","castanha","nozes","oleaginosas","frutos secos","nuts","amendoa","amendoas"],terms:["amendoa","castanha","nozes"]},
-  {aliases:["leguminosas","legumes secos"],terms:["feijao","lentilha","ervilha","soja","amendoim","grao de bico"]},
+  {aliases:["leguminosas","legumes secos"],terms:["feijao","lentilha","ervilha","soja","amendoim","grao de bico","tremoco"]},
+  {aliases:["tremoco","lupin","lupino"],terms:["tremoco"]},
   {aliases:["feijao","feijoes"],terms:["feijao"]},
   {aliases:["gergelim","sesamo","sesame"],terms:["gergelim","sesamo"]},
   {aliases:["kiwi","kiwis"],terms:["kiwi"]},
@@ -211,7 +216,7 @@ export function foodRestrictionProfile(quiz:any={}, supplied:any={}) {
 
 // Exclude mixed and unclear preparations; for example, gravy/stock may
 // contain chicken even where the name mentions only rice or vegetables.
-const uncertainRows = new Set([45,68,72,116,151,154,277,468,490,558,560])
+const uncertainRows = new Set([45,68,72,116,151,154,277,468,490,558,560,582,586])
 function passesRestrictionScreen(food:CatalogFood, profile:ReturnType<typeof foodRestrictionProfile>) {
   if(!profile.active) return true
   if(profile.unresolved.length || food.category==="mixed" || uncertainRows.has(food.row)) return false

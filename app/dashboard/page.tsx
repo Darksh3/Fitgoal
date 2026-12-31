@@ -13,10 +13,11 @@ import { nutritionNumber, planNutrition, mealNutrition, visibleMealFoods, readUs
 import {
   User, TrendingUp, Database, Phone, CreditCard, LogOut, MessageCircle, Utensils,
   Dumbbell, Menu, Lock, LockOpen, Gift, Lightbulb, Target, X, ArrowRight,
-  ArrowUpRight, ChevronRight, CalendarDays, Clock3, Scale, LayoutDashboard, Camera,
+  ArrowUpRight, ChevronRight, CalendarDays, Clock3, Scale, LayoutDashboard, Camera, Download,
 } from "lucide-react"
 import styles from "./premium-dashboard.module.css"
 import { WorkoutWeekPanel, useWorkoutWeek } from "@/components/fitgoal-weekly-workout"
+import { useFitGoalInstall } from "@/components/fitgoal-install-provider"
 import { MacroIndicator } from "@/components/fitgoal-nutrition-indicators"
 
 const formatNumber = (value: number, decimals = 1) => new Intl.NumberFormat("pt-BR", { maximumFractionDigits: decimals }).format(value)
@@ -77,6 +78,7 @@ interface Meal {
 
 export default function DashboardPage() {
   const router = useRouter()
+  const { installed: appInstalled } = useFitGoalInstall()
   const [user, setUser] = useState<any>(null)
   const [profilePhoto, setProfilePhoto] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -576,6 +578,7 @@ export default function DashboardPage() {
     { icon: Gift, label: "Complementos", action: () => goTo("/dashboard/complementos") },
     { icon: Database, label: "Meus dados", action: () => goTo("/dashboard/dados") },
     { icon: CreditCard, label: "Assinaturas", action: () => goTo("/dashboard/assinatura") },
+    ...(!appInstalled ? [{ icon: Download, label: "Instalar aplicativo", action: () => goTo("/instalar") }] : []),
     { icon: Phone, label: "Entre em contato", action: () => { setSidebarOpen(false); window.open(SUPPORT_CHAT, "_blank", "noopener,noreferrer") } },
   ]
   const navContents = (mobile: boolean) => (

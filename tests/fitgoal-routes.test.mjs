@@ -676,6 +676,56 @@ await run("chicken allergy keeps the reference catalog and permits a verified fi
   }
 })
 
+await run("vegan catalog is mandatory, includes verified plant choices and rejects animal entries",async()=>{
+  const {allowedFoodsForProfile}=await localImport("catalog.mts")
+  const profile={...balanceProfile,diet:"vegano"}
+  const catalog=allowedFoodsForProfile(profile)
+  assert.ok(catalog.length>0)
+  assert.ok(catalog.every(f=>f.category==="plant"))
+  assert.ok(catalog.some(f=>f.row===584))
+  assert.ok(!allowedFoodsForProfile({...profile,allergyDetails:"soja"}).some(f=>[582,584].includes(f.row)))
+  const names=getMealCountByGoal(profile.goal).names
+  // Fixture for identity/normalization and numeric arithmetic only, not a prescription.
+  const rows=[7,182,584,179,561]
+  const selection={meals:names.map((name,i)=>({name,foods:[{id:"taco-"+rows[i],grams:30}]}))}
+  const normalized=materializeRestrictedDietSelection(selection,profile,names,{})
+  assert.ok(normalized.meals.flatMap(m=>m.foods).every(f=>catalog.some(c=>c.id===f.catalogId)))
+  const target=sumFoods(normalized.meals.flatMap(m=>m.foods))
+  assert.equal(validateAndCalculateDiet(normalized,names.length,target).isValid,true)
+  const bad=structuredClone(selection)
+  bad.meals[0].foods[0].id="taco-410"
+  reset({...existing,quizData:profile},{dietCandidate:bad})
+  const denied=await generate(req({userId:"u1",scope:"diet"}))
+  assert.equal(denied.status,422)
+  assert.equal(state.formats[0].type,"json_schema")
+  const ids=state.formats[0].json_schema.schema.properties.meals.items.properties.foods.items.properties.id.enum
+  assert.ok(ids.includes("taco-584"))
+  assert.ok(!ids.includes("taco-410")&&!ids.includes("taco-448")&&!ids.includes("taco-488"))
+  assert.deepEqual(state.data.dietPlan,oldDiet)
+  assert.deepEqual(state.data.workoutPlan,oldWorkout)
+})
+
+await run("ordinary diet retries malformed gram references in catalog ID-only format",async()=>{
+  const profile={...balanceProfile,goal:["perder-peso","ganhar-massa"],currentWeight:"75",targetWeight:"80"}
+  const names=getMealCountByGoal(profile.goal).names
+  const seeds=[
+    [[533,120],[488,100],[182,150],[448,180]],
+    [[129,180],[488,60],[448,90]],
+    [[3,230],[301,140],[567,120],[260,15],[100,80],[129,100]],
+    [[179,160],[7,50],[448,180],[557,20]],
+    [[3,250],[377,80],[129,150],[260,15]],
+  ]
+  const good={meals:names.map((name,i)=>({name,foods:seeds[i].map(([row,grams])=>({id:"taco-"+row,grams}))}))}
+  reset({...existing,quizData:profile},{dietCandidate:()=>state.formats.length===1
+    ? {meals:names.map(name=>({name,foods:[{...catalogItem(7,30),quantity:"1 colher"}]}))}
+    : good})
+  const response=await generate(req({userId:"u1",scope:"diet"}))
+  assert.equal(response.status,200,await response.clone().text())
+  assert.deepEqual(state.formats.map(f=>f.type),["json_object","json_schema"])
+  assert.ok(state.data.dietPlan.meals.flatMap(m=>m.foods).every(f=>f.catalogId))
+  assert.deepEqual(state.data.workoutPlan,oldWorkout)
+})
+
 await run("restriction screen handles chicken derivatives, multiple structured restrictions, and ambiguous input", async()=>{
   const {allowedFoodsForProfile,foodRestrictionProfile,restrictedDietErrors}=await localImport("catalog.mts")
   const profile={...balanceProfile,allergies:"sim",allergyDetails:"Alergia/restrição a frango e derivados"}

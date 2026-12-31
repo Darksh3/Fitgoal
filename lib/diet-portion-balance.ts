@@ -118,7 +118,7 @@ export function restrictedDietSelectionPrompt(quiz: any) {
   return `CATÁLOGO EXCLUSIVO — ID | preparação | kcal / proteína / carboidratos / gorduras por 100g | limite:
 ${rows}
 Retorne apenas {"meals":[{"name":"nome exato da refeição","foods":[{"id":"ID da lista acima","grams":peso inteiro}]}]}.
-Selecione IDs exclusivamente dessa lista, sem repetições na mesma refeição. O servidor converte cada ID para o nome exato e calcula os nutrientes a partir do peso. Não devolva nome do alimento, macros, receitas nem substituições. Se as metas não puderem ser atendidas com alimentos compatíveis, não invente referências.`
+Selecione IDs exclusivamente dessa lista, sem repetições na mesma refeição. A lista já respeita as restrições e o tipo de dieta. Não tente selecionar o mesmo ID com nomes diferentes. Priorize variedade e os alimentos preferidos quando constarem da lista. O servidor converte cada ID para o nome exato e calcula os nutrientes a partir do peso. Não devolva nome do alimento, macros, receitas nem substituições. Se as metas não puderem ser atendidas com alimentos compatíveis, não invente referências.`
 }
 
 export function materializeRestrictedDietSelection(raw: any, quiz: any, names: readonly string[], times: Record<string, string>) {
@@ -126,7 +126,7 @@ export function materializeRestrictedDietSelection(raw: any, quiz: any, names: r
   const exactKeys = (object: any, keys: string[]) =>
     object && typeof object === "object" && !Array.isArray(object) &&
     Object.keys(object).length === keys.length && keys.every(key => Object.hasOwn(object, key))
-  if (!foodRestrictionProfile(quiz).active || !catalog.size || !exactKeys(raw, ["meals"]) ||
+  if (!catalog.size || !exactKeys(raw, ["meals"]) ||
       !Array.isArray(raw.meals) || raw.meals.length !== names.length) {
     throw new Error("Estrutura de refeições restritas incompatível.")
   }
