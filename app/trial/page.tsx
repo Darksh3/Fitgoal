@@ -285,7 +285,7 @@ export default function TrialPage() {
             <ArrowLeft size={16} aria-hidden="true" /> Voltar
           </button>
           <Link href="/" className={styles.logo} aria-label="FitGoal, início">
-            <Image src="/brand/fitgoal-dark.png" alt="FitGoal" width={126} height={48} priority />
+            <Image src="/brand/logo-primary.svg" alt="FitGoal" width={126} height={48} priority />
           </Link>
           <div className={styles.headerInfo}>
             <Shield size={15} aria-hidden="true" /> <span>Cadastro seguro</span>

@@ -22,8 +22,9 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
   icons: {
-    icon: [{ url: "/fitgoal-icon/192?v=2", sizes: "192x192", type: "image/png" }],
-    apple: [{ url: "/fitgoal-icon/180?v=2", sizes: "180x180", type: "image/png" }],
+    shortcut: "/favicon.ico?v=brand2",
+    icon: [{ url: "/brand/app-icon-192.png", sizes: "192x192", type: "image/png" }],
+    apple: [{ url: "/brand/app-icon-180.png", sizes: "180x180", type: "image/png" }],
   },
   appleWebApp: { capable: true, title: "FitGoal", statusBarStyle: "black-translucent" },
   title: "FitGoal — Plano de Dieta e Treino 100% Personalizado para Você",
@@ -92,7 +93,7 @@ const schemaOrg = {
         "FitGoal cria planos personalizados de dieta e treino para ajudar pessoas a emagrecer, ganhar massa ou melhorar a saúde com base no perfil individual de cada usuário.",
       logo: {
         "@type": "ImageObject",
-        url: "https://fitgoal.com.br/brand/fitgoal-dark.png",
+        url: "https://fitgoal.com.br/brand/logo-primary.png",
       },
       address: {
         "@type": "PostalAddress",

@@ -66,13 +66,7 @@ export function AdminSidebar({ isOpen, onClose }: AdminSidebarProps) {
     >
       <div className="flex h-[84px] shrink-0 items-center justify-between px-5">
         <Link href="/admin" onClick={onClose} className="group flex items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime-300">
-          <div className="flex size-10 items-center justify-center rounded-[13px] bg-lime-300 text-[#142007] shadow-[0_0_26px_rgba(190,242,100,0.13)] transition group-hover:bg-lime-200">
-            <span aria-hidden="true" className="text-xl font-black italic leading-none tracking-tight">F</span>
-          </div>
-          <div>
-            <p className="text-[19px] font-bold leading-tight tracking-tight text-white">FitGoal<span className="text-lime-300">.</span></p>
-            <p className="mt-0.5 text-[11px] font-medium text-slate-400">Admin</p>
-          </div>
+          <div><img src="/brand/logo-primary.svg" alt="FitGoal" className="h-9 w-[153px] object-contain object-left" /><p className="mt-0.5 text-[11px] font-medium text-slate-400">Admin</p></div>
         </Link>
         <button
           type="button"

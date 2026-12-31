@@ -97,7 +97,7 @@ export default function SuccessPage() {
     <main className={styles.shell}>
       <div className={styles.frame}>
         <header className={styles.header}>
-          <div className={styles.logo}><Image src="/brand/fitgoal-dark.png" width={126} height={48} alt="FitGoal" priority /></div>
+          <div className={styles.logo}><Image src="/brand/logo-primary.svg" width={126} height={48} alt="FitGoal" priority /></div>
           <span className={styles.headerInfo}><Lock size={15} aria-hidden="true" /><span>Área segura</span></span>
         </header>
 

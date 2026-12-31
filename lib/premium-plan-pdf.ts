@@ -1,6 +1,7 @@
 // Selectable, printable A4 reports. No HTML injection, DOM capture or image
 // slicing: all values come from the saved plan and its recorded adjustments.
 import type { jsPDF } from "jspdf"
+import { drawFitGoalBrand } from "./fitgoal-brand-pdf"
 import { mealNutrition, planNutrition, readNutrition, visibleMealFoods, supplementQuantity, type ManualDietAdjustments, type ViewNutrition } from "./client-plan-view"
 import { WEEKDAYS, validWeek, workoutDayOptions } from "./workout-week"
 
@@ -61,13 +62,7 @@ class Report {
   page(first = false) {
     if (!first) this.pdf.addPage()
     this.pdf.setFillColor(palette.navy).rect(0, 0, 210, first ? 38 : 22, "F")
-    this.rect(margin, 6, 11, 11, palette.lime, 3)
-    this.pdf.setFont("helvetica", "bolditalic").setFontSize(17).setTextColor(palette.navy)
-    this.pdf.text("F", margin + 5.5, 14, { align: "center" })
-    this.text("FitGoal", margin + 14, 13.7, 14, true, palette.white)
-    this.pdf.setFont("helvetica","bold").setFontSize(14)
-    const logoW = this.pdf.getTextWidth("FitGoal")
-    this.text(".", margin + 14 + logoW, 13.7, 14, true, palette.lime)
+    drawFitGoalBrand(this.pdf, margin, 5.5, 45)
     this.text(dateText(this.date), right, 13.4, 9, false, "#c2cedc", "right")
     if (first) {
       this.text(this.title, margin, 30, 24, true, palette.white)

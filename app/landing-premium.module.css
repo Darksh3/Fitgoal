@@ -67,7 +67,7 @@
 .heroBottom svg { color:var(--lime); flex-shrink:0; }
 .appDemo { --app-bg:#0b1019; --app-card:#171f2d; --app-text:#eef1f4; --app-muted:#98a8bb; font-size:12px; color:var(--app-text); border:1px solid #63746b69; background:var(--app-bg); border-radius:18px; overflow:hidden; box-shadow: 0 30px 90px #0007,0 0 0 5px #38433c34; text-align:left; }
 .appBar { height:48px; display:flex; align-items:center; justify-content:space-between; padding:0 17px; border-bottom:1px solid #ffffff12; background:#111821; }
-.demoBrand img { width:91px; height:35px; object-fit:cover; display:block; }
+.demoBrand img { width:91px; height:35px; object-fit:contain; display:block; }
 .demoStatus { display:flex; gap:6px; align-items:center; font-size:10px; color:#c1d2c8; }
 .demoStatus i,.appFoot i { width:5px; height:5px; }
 .demoBody { display:grid; grid-template-columns:113px minmax(0,1fr); min-height:355px; }

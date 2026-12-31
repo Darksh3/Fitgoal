@@ -199,8 +199,8 @@ export default function AuthPage() {
       <div className={login.layout}>
         <section className={login.formPanel}>
           <a href="/" className={login.brand} aria-label="FitGoal — página inicial">
-            <img src="/brand/fitgoal-light.png" className={login.logoLight} alt="FitGoal" />
-            <img src="/brand/fitgoal-dark.png" className={login.logoDark} alt="FitGoal" />
+            <img src="/brand/logo-black.svg" className={login.logoLight} alt="FitGoal" />
+            <img src="/brand/logo-primary.svg" className={login.logoDark} alt="FitGoal" />
           </a>
           <div className={login.formInner}>
             <div className={login.heading}>

@@ -14,7 +14,7 @@ type PageKey=typeof pages[number]["key"]
 export type LegalSection={id:string;title:string;body:ReactNode}
 export function LegalPage({active,title,description,summary,sections}:{active:PageKey;title:string;description:string;summary:ReactNode;sections:LegalSection[]}){
   return <main className={s.page}>
-    <header className={s.header}><div className={s.navbar}><Link href="/" className={s.brand} aria-label="FitGoal — início"><span className={s.brandIcon}>F</span><span>FitGoal<span className={s.green}>.</span></span></Link><Link href="/" className={s.back}><ArrowLeft size={16}/> Voltar ao site</Link></div></header>
+    <header className={s.header}><div className={s.navbar}><Link href="/" className={s.brand} aria-label="FitGoal — início"><img src="/brand/logo-primary.svg" alt="FitGoal" width={156} height={40} style={{maxWidth:"100%",height:"auto"}} /></Link><Link href="/" className={s.back}><ArrowLeft size={16}/> Voltar ao site</Link></div></header>
     <div className={s.container}>
       <div className={s.hero}><div className={s.heroCopy}><p className={s.eyebrow}>Documentos do FitGoal</p><h1>{title}</h1><p className={s.description}>{description}</p><p className={s.date}>Atualizado em 30 de dezembro de 2026</p></div><div className={s.heroIcon}><ShieldCheck size={42} strokeWidth={1.4}/></div></div>
       <div className={s.layout}>

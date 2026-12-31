@@ -12,7 +12,7 @@ export default function InstallPage() {
       <div className={styles.frame}>
         <Link href="/dashboard" className={styles.back}><ArrowLeft size={18} /> Voltar ao FitGoal</Link>
         <div className={styles.hero}>
-          <img src="/fitgoal-icon/192" width={92} height={92} alt="FitGoal" className={styles.icon}/>
+          <img src="/brand/app-icon-192.png" width={92} height={92} alt="FitGoal" className={styles.icon}/>
           <h1>FitGoal no seu celular.</h1>
           <p>Abra seu treino, sua alimentação e sua evolução direto da tela inicial.</p>
           {installed ? <div className={styles.installed}><Check size={20} /> Aplicativo instalado neste navegador</div> :

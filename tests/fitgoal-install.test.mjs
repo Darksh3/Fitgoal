@@ -10,6 +10,6 @@ test("FitGoal install manifest uses app scope and branded local icons",()=>{
  assert.equal(m.display,"standalone")
  assert.equal(m.lang,"pt-BR")
  assert.ok(m.icons.some(i=>i.sizes==="192x192"))
- assert.ok(m.icons.some(i=>i.sizes==="512x512"&&i.purpose==="maskable"))
- assert.ok(m.icons.every(i=>i.src.startsWith("/fitgoal-icon/")&&i.type==="image/png"))
+ assert.ok(m.icons.some(i=>i.sizes==="512x512"&&i.purpose==="maskable"&&i.src.endsWith("app-icon-maskable-512.png")))
+ assert.ok(m.icons.every(i=>i.src.startsWith("/brand/app-icon-")&&i.type==="image/png"))
 })

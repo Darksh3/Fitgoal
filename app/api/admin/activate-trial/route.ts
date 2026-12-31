@@ -109,7 +109,7 @@ export async function POST(request: Request) {
       const expiryLabel = new Date(currentExpiry(current)!).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })
       const emailHtml = `
         <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;background:#0f172a;color:#fff;padding:32px;border-radius:12px">
-          <h1 style="color:#84cc16">FitGoal</h1>
+          <img src="https://fitgoal.com.br/brand/logo-primary.png" alt="FitGoal" width="150" style="display:block;max-width:100%;height:auto;margin-bottom:20px">
           <h2>Olá${name ? ", " + escapeHtml(name) : ""}!</h2>
           <p>Seu acesso ao FitGoal está ativo até <strong style="color:#84cc16">${escapeHtml(expiryLabel)}</strong>.</p>
           <p>Email: ${escapeHtml(email)}</p>

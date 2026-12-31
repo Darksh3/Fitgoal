@@ -7,7 +7,7 @@ import { dailyDietPracticalityErrors, mealCulinaryErrors, MEAL_COMPOSITION_GUIDA
 import { workoutDayOptions } from "../lib/workout-week.ts"
 import { verifiedFoodCatalog, foodFromCatalog } from "../lib/verified-food-catalog.ts"
 registerHooks({resolve(specifier,context,nextResolve) {
-  if (["./client-plan-view","./workout-week"].includes(specifier)) return nextResolve(specifier+".ts", context)
+  if (["./client-plan-view","./workout-week","./fitgoal-brand-pdf"].includes(specifier)) return nextResolve(specifier+".ts", context)
   if (specifier.startsWith("@/lib/")) return nextResolve(new URL("../"+specifier.slice(2)+".ts", import.meta.url).href,context)
   return nextResolve(specifier,context)
 }})

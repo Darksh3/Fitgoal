@@ -13,9 +13,9 @@ export default function manifest(): MetadataRoute.Manifest {
     background_color: "#0c131d",
     theme_color: "#0c131d",
     icons: [
-      { src: "/fitgoal-icon/192?v=2", sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: "/fitgoal-icon/512?v=2", sizes: "512x512", type: "image/png", purpose: "any" },
-      { src: "/fitgoal-icon/512?v=2", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: "/brand/app-icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/brand/app-icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: "/brand/app-icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
   }
 }

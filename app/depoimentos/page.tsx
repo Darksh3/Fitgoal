@@ -193,28 +193,7 @@ export default function DepoimentosPage() {
       {/* Header */}
       <header className="p-6 flex justify-between items-center border-b border-gray-800">
         <div className="flex items-center">
-          <img
-            src="/brand/fitgoal-dark.png"
-            alt="FitGoal Logo"
-            className="h-8 w-auto dark:hidden"
-            onError={(e) => {
-              e.currentTarget.style.display = "none"
-              e.currentTarget.nextElementSibling.style.display = "flex"
-            }}
-          />
-          <img
-            src="/brand/fitgoal-dark.png"
-            alt="FitGoal Logo"
-            className="h-8 w-auto hidden dark:block"
-            onError={(e) => {
-              e.currentTarget.style.display = "none"
-              e.currentTarget.nextElementSibling.style.display = "flex"
-            }}
-          />
-          {/* Fallback logo */}
-          <div className="hidden bg-lime-500 px-3 py-1 rounded">
-            <span className="text-white text-sm font-bold">FITGOAL</span>
-          </div>
+          <img src="/brand/logo-primary.svg" alt="FitGoal" className="h-8 w-auto" />
         </div>
         <Button
           onClick={() => router.back()}
@@ -271,27 +250,7 @@ export default function DepoimentosPage() {
       <footer className="px-6 py-8 bg-gray-900 mt-20">
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row justify-between items-center">
           <div className="mb-4 md:mb-0">
-            <img
-              src="/brand/fitgoal-dark.png"
-              alt="FitGoal Logo"
-              className="h-16 w-auto dark:hidden"
-              onError={(e) => {
-                e.currentTarget.style.display = "none"
-                e.currentTarget.nextElementSibling.style.display = "flex"
-              }}
-            />
-            <img
-              src="/brand/fitgoal-dark.png"
-              alt="FitGoal Logo"
-              className="h-16 w-auto hidden dark:block"
-              onError={(e) => {
-                e.currentTarget.style.display = "none"
-                e.currentTarget.nextElementSibling.style.display = "flex"
-              }}
-            />
-            <div className="hidden bg-lime-500 px-6 py-3 rounded">
-              <span className="text-white text-xl font-bold">FITGOAL</span>
-            </div>
+            <img src="/brand/logo-primary.svg" alt="FitGoal" className="h-16 w-auto" />
           </div>
           <div className="text-gray-400 text-sm">
             © {new Date().getFullYear()} FITGOAL. Todos os direitos reservados.

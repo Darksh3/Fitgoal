@@ -54,10 +54,7 @@ export default function AdminLogin() {
     >
       <div className="w-full max-w-[430px]">
         <div className="mb-8 flex items-center justify-center gap-3">
-          <div className="flex size-11 items-center justify-center rounded-[14px] bg-lime-300 text-[#142007] shadow-[0_0_30px_rgba(190,242,100,0.16)]">
-            <span className="text-2xl font-black italic leading-none" aria-hidden="true">F</span>
-          </div>
-          <p className="text-2xl font-bold tracking-tight text-white">FitGoal<span className="text-lime-300">.</span></p>
+          <img src="/brand/logo-primary.svg" alt="FitGoal" className="h-12 w-[190px] object-contain" />
         </div>
 
         <section

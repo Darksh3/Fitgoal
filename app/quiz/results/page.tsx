@@ -296,7 +296,7 @@ export default function QuizResultsPage() {
     return (
       <main className={styles.page}>
         <div className={styles.loadingState} role="status" aria-live="polite">
-          <img src="/brand/fitgoal-dark.png" alt="FitGoal" className={styles.brandLogo} />
+          <img src="/brand/logo-primary.svg" alt="FitGoal" className={styles.brandLogo} />
           {loading ? (
             <>
               <div className={styles.spinner} aria-hidden="true" />
@@ -324,7 +324,7 @@ export default function QuizResultsPage() {
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <a href="/" className={styles.brand} aria-label="FitGoal, início">
-            <img src="/brand/fitgoal-dark.png" alt="FitGoal" className={styles.brandLogo} />
+            <img src="/brand/logo-primary.svg" alt="FitGoal" className={styles.brandLogo} />
           </a>
           <a href="/auth" className={styles.loginLink}>Já tenho conta <ArrowUpRight size={16} aria-hidden="true" /></a>
         </div>
@@ -460,7 +460,7 @@ export default function QuizResultsPage() {
 
       <footer className={styles.footer}>
         <div className={styles.footerInner}>
-          <a href="/" aria-label="FitGoal, início"><img src="/brand/fitgoal-dark.png" className={styles.brandLogo} alt="FitGoal" /></a>
+          <a href="/" aria-label="FitGoal, início"><img src="/brand/logo-primary.svg" className={styles.brandLogo} alt="FitGoal" /></a>
           <div className={styles.footerLinks}>
             <a href="/termos-condicoes">Termos de serviço</a>
             <a href="/politica-privacidade">Privacidade</a>
