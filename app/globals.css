@@ -178,6 +178,23 @@ body {
   :root {
     background-color: #111827 !important;
   }
+
+  /* The quiz has its own near-black canvas. Keep the actual document and
+     any viewport exposed when mobile browser chrome changes the same color.
+     This is in the base layer because the original canvas is !important. */
+  html:has(.fitgoal-v13),
+  body:has(.fitgoal-v13),
+  #__next:has(.fitgoal-v13) {
+    background-color: #080b0d !important;
+    min-height: 100vh;
+    min-height: 100svh;
+    min-height: 100dvh;
+  }
+
+  html:has(.fitgoal-v13),
+  body:has(.fitgoal-v13) {
+    overscroll-behavior-y: none;
+  }
 }
 
 @keyframes shine {

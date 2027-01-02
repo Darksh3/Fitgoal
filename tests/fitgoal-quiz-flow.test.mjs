@@ -43,7 +43,9 @@ test("each visible question has a chapter and every canonical step is navigable"
 })
 
 const quiz = readFileSync(new URL("../app/quiz/page.tsx", import.meta.url), "utf8")
-const css = readFileSync(new URL("../app/quiz/premium-quiz.module.css", import.meta.url), "utf8")
+const css = readFileSync(new URL("../app/quiz/premium-v13.css", import.meta.url), "utf8")
+const controls = readFileSync(new URL("../app/quiz/premium-controls.tsx", import.meta.url), "utf8")
+const controlsCss = readFileSync(new URL("../app/quiz/premium-controls.module.css", import.meta.url), "utf8")
 
 test("all eight male and female body fat illustrations and the two body maps remain", () => {
   for (const name of ["mone","mtwo","mthree","mfour","mfive","msix","mseven","meight","bodyfat-one","bodyfat-two","bodyfat-three","bodyfat-four","bodyfat-five","bodyfat-six","bodyfat-seven","bodyfat-eight","body","wbody"]) {
@@ -67,11 +69,14 @@ test("visible quiz only emits anonymous view metadata and authenticated completi
 
 test("premium style references resolve and click cards have accessible selection state", () => {
   assert.ok(!quiz.includes("\\\${styles."))
-  const references = new Set(Array.from(quiz.matchAll(/styles\.([a-zA-Z0-9]+)/g), (match) => match[1]))
-  for (const ref of references) assert.match(css, new RegExp(`\\.${ref}\\b`))
-  assert.match(quiz, /onKeyDown=\{activateOption\} aria-pressed=\{quizData\.problemAreas\.includes\(area\)\}/)
+  const references = new Set(Array.from(controls.matchAll(/styles\.([a-zA-Z0-9]+)/g), (match) => match[1]))
+  for (const ref of references) assert.match(controlsCss, new RegExp(`\\.${ref}\\b`))
+  for (const ref of ["option", "selected", "body-picks", "progress-segments", "screen", "primary"]) assert.match(css, new RegExp(`\\.${ref}\\b`))
+  assert.match(quiz, /<button key=\{o.value\} type="button"[^>]*aria-pressed=\{chosen\}[^>]*onClick=\{\(\)=>onSelect\(o.value\)\}/)
+  assert.match(quiz, /selected.includes\(o.value\)/)
+  assert.match(quiz, /quizData.problemAreas,v=>toggle\("problemAreas",v,"Tudo"\)/)
   assert.match(quiz, /role="progressbar"/)
-  assert.match(css, /prefers-reduced-motion: reduce/)
+  assert.match(css, /prefers-reduced-motion:\s*reduce/)
 })
 
 test("grouped inputs preserve current and nested preference fields and normalized calories", () => {
@@ -80,5 +85,5 @@ test("grouped inputs preserve current and nested preference fields and normalize
   }
   assert.match(quiz, /calculateScientificCalories\(normalizedQuizData\)/)
   assert.match(quiz, /readOnly=\{Boolean\(lockedAccountEmail\)\}/)
-  assert.match(quiz, /updateQuizData\("allergies", "sim"\)\s*markInteraction\(\)\s*setCurrentStep\(26\)/)
+  assert.match(quiz, /updateQuizData\("allergies",v\);if\(v==="nao"\)updateQuizData\("allergyDetails",""\);markInteraction\(\);setCurrentStep\(v==="sim"\?26:27\)/)
 })

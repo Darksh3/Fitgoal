@@ -1,7 +1,7 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
-import type { KeyboardEvent } from "react"
+import { useState, useEffect, useLayoutEffect, useRef } from "react"
+import type { KeyboardEvent, ReactNode, CSSProperties } from "react"
 
 import { Input } from "@/components/ui/input"
 
@@ -10,8 +10,10 @@ import { Slider } from "@/components/ui/slider"
 import { Textarea } from "@/components/ui/textarea"
 
 import { ArrowLeft, ArrowRight, CheckCircle, Droplets, X, Dumbbell, Clock, ShieldCheck, Target, Loader2, Leaf, Mail } from "lucide-react"
-import styles from "./premium-quiz.module.css"
-import { FitGoalOrb, ProfileCheckpoint, RoutineCheckpoint } from "@/components/onboarding-journey"
+import "./premium-v13.css"
+import { MeasuresStep, CalendarStep } from "./premium-controls"
+import { goalDirection, goalPlanningScenario } from "@/lib/onboarding-journey"
+import { FitGoalOrb, GoalJourney, ProfileCheckpoint, RoutineCheckpoint } from "@/components/onboarding-journey"
 import { QUIZ_FLOW_VERSION, QUIZ_CANONICAL_TOTAL, getQuizSteps, getAdjacentQuizStep, getQuizPhase } from "./quiz-flow"
 
 import { useRouter } from "next/navigation"
@@ -207,9 +209,107 @@ const normalizeHeight = (value: string): string => {
   return normalized
 }
 
+type VisualOption={value:string;label:string;desc?:string;art?:string;icon?:ReactNode;extra?:string}
+const ICONS:Record<string,string>={
+ check:'M5 12l4 4L19 6',user:'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
+ man:'M8 20v-6M16 20v-6M8 9a4 4 0 0 1 8 0v5H8zM14 3l5 0 0 5m0-5-4 4',woman:'M12 3a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Zm0 9v9m-4-5h8',
+ target:'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18m0 4a5 5 0 1 1 0 10 5 5 0 0 1 0-10m0 4h.01',
+ dumbbell:'M4 8v8M7 6v12M17 6v12M20 8v8M7 12h10M2 10v4m20-4v4',
+ flame:'M12 3c2 4 0 5 2 7 2-1 2-2 3-3 3 5 5 12-1 14-7 3-12-2-11-7 0-4 3-8 7-11Zm-1 10c-3 3-2 6 1 7 4-1 4-4 1-7',
+ heart:'M12 20S3 15 3 9a4.5 4.5 0 0 1 9-1 4.5 4.5 0 0 1 9 1c0 6-9 11-9 11Z',
+ pulse:'M2 12h5l3-7 4 14 3-7h5',bolt:'M13 2 3 14h8l-1 8 11-13h-9z',
+ scale:'M3 6h18v14H3zM7 10a5 5 0 0 1 10 0M12 10l2-2',ruler:'M3 20 20 3l2 2L5 22zm5-9 3 3m1-7 3 3m1-7 2 2',
+ leaf:'M20 4c-8 0-15 4-15 10a5 5 0 0 0 5 5c6 0 10-7 10-15ZM4 20 16 8',
+ dish:'M4 8a8 8 0 1 0 16 0M2 8h20M7 19h10M12 2v3',
+ water:'M12 2C9 7 5 11 5 15a7 7 0 0 0 14 0c0-4-4-8-7-13Zm-4 13c0 2 1.5 3 3 3',
+ glass:'M5 3h14l-2 19H7zM6 10h12',sweet:'M4 10 2 6l5 1 3-3 4 4 5-1 3 5-5 2-3 5-4-4-5 1z',
+ cup:'M6 5h12v5a6 6 0 0 1-12 0zm3 14h6m-3-3v3m6-12h3v3a3 3 0 0 1-3 3',
+ calendar:'M3 6h18v15H3zM7 3v6m10-6v6M3 11h18m4 3h2m4 0h2',
+ clock:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm0-16v6l4 2',
+ shoe:'M4 15c4 1 6-4 7-8l3 5 6 2c2 1 2 4 0 5H4a2 2 0 0 1 0-4Z',
+ flex:'M3 19c0-5 3-4 5-6l3-6 3 1-1 5c2 0 3-2 5-2 4 0 4 6 2 8H3Z',
+ shield:'M12 2 4 5v7c0 5 5 8 8 10 3-2 8-5 8-10V5zM8 12l3 3 5-6',
+ sleep:'M19 13A8 8 0 0 1 11 4a9 9 0 1 0 9 12l-1-3zM17 3h4l-4 4h4',
+ book:'M12 6C9 3 5 3 2 5v14c4-2 7-1 10 1 3-2 6-3 10-1V5c-3-2-7-2-10 1Zm0 0v14',
+ gym:'M3 21V7l9-4 9 4v14M6 21v-8h12v8M9 13v8m6-8v8',
+ home:'M3 11 12 3l9 8v10h-6v-6H9v6H3z',
+ spark:'M12 2v5m0 10v5M2 12h5m10 0h5M5 5l3 3m8 8 3 3M5 19l3-3m8-8 3-3',
+ trend:'M3 19V4m0 15h18M6 14l5-4 4 2 6-7m-5 0h5v5',
+ pause:'M8 4h2v16H8zM14 4h2v16h-2z',brain:'M8 4a4 4 0 0 1 4 4 4 4 0 0 1 8 0c2 3 1 7-2 8-1 3-4 3-6 1-2 2-5 2-6-1-3-1-4-5-2-8a4 4 0 0 1 4-4Zm4 4v9',
+ pill:'M5 19a5 5 0 0 1 0-7l7-7a5 5 0 0 1 7 7l-7 7a5 5 0 0 1-7 0Zm4-10 6 6',
+ chat:'M4 4h16v11H9l-5 5zm4 5h8m-8 3h5',
+ lock:'M6 10V7a6 6 0 0 1 12 0v3M4 10h16v11H4zM12 14v3',
+ info:'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18m0 4h.01m0 4v6',
+ edit:'m4 15 11-11 5 5L9 20H4zm8-8 5 5',
+ weightRise:'M4 4h16v16H4zM8 10a4 4 0 0 1 8 0M12 10l2-2m-8 7 3-3 3 3m-3-3v5M18 13v5',
+ weightCycle:'M4 4h16v16H4zM7 10h10m-8-2-2 2 2 2m6 2 2 2-2 2m-8-2h10',
+ weightHard:'M4 4h16v16H4zM8 11a4 4 0 0 1 8 0M12 11l-2-2m-3 7h10m-5-3 3 3-3 3',
+ allergyAlert:'M12 2 4 5v7c0 5 4 8 8 10 4-2 8-5 8-10V5zm0 5v6m0 3h.01M3 3l18 18',
+ allergyClear:'M12 2 4 5v7c0 5 4 8 8 10 4-2 8-5 8-10V5zM7.5 12.5l3 3 6-6',
+ supplementScoop:'M3 5h11l-1.5 9H5zM14 8h5c2 0 3 2 1 3l-7 3M5 14h7v3H5zM7 4h3m8 10v4m-2-2h4',
+ supplementFood:'M3 8h18M4 8a8 8 0 0 0 16 0M7 20h10M12 2v3m6-2 2 2m-16 0 2-2',
+ email:'M3 5h18v14H3zM3 6l9 7 9-7',
+ minus:'M5 12h14',plus:'M5 12h14m-7-7v14'
+};
+const FEMALE_FOCUS_PATHS:Record<string,string[]>={
+  Peito:['M62 194 Q84 181 110 188 Q130 190 151 180 Q172 184 183 202 L186 229 Q173 250 145 254 L112 253 Q79 255 63 239 Q56 216 62 194Z'],
+  Braços:['M28 177 Q39 168 48 184 L46 248 Q42 279 32 308 L16 310 Q11 300 14 281 L17 222 Q17 193 28 177Z','M15 324 Q23 315 33 323 L30 374 L28 427 Q24 454 18 466 L8 466 Q4 445 8 416 L10 374Z','M185 175 Q204 172 216 195 L243 248 Q251 266 254 282 L239 292 L220 274 L187 231 Q178 203 185 175Z','M246 294 Q258 291 258 304 Q246 334 226 351 L211 359 L198 346 Q221 325 232 304Z'],
+  Barriga:['M76 329 Q123 326 169 329 L174 350 Q172 366 160 373 L96 371 Q74 370 69 357Z'],
+  Pernas:['M51 499 Q72 503 104 502 Q113 541 111 583 L101 647 Q91 662 72 656 L59 638 Q54 612 53 583Z','M131 497 Q161 495 190 485 Q202 491 196 514 L180 589 L168 635 Q157 652 139 647 Q125 639 124 613 L124 550Z','M73 666 Q91 675 104 660 L117 713 L113 755 Q110 770 103 781 L91 765 L82 729 L75 697Z','M139 666 Q156 670 169 648 L159 711 L143 772 L130 806 L114 803 Q119 775 121 741 L127 699Z']
+};
+const SYMBOLS=new Set(["weightRise", "weightCycle", "weightHard", "allergyAlert", "allergyClear", "supplementScoop", "supplementFood", "foodVegetables", "foodGrains", "foodIngredients", "foodMeats", "foodFruits", "dietVegetarian", "dietVegan", "dietKeto", "dietMediterranean", "dietAny", "sweetRare", "sweetOften", "sweetDaily", "sweetNone", "alcoholRare", "alcoholOften", "alcoholDaily", "alcoholNone", "user", "target", "calendar", "clock", "dumbbell", "heart", "pulse", "bolt", "water", "glass", "scale", "ruler", "flex", "shoe", "brain", "gym", "home", "sleep", "lock", "info", "chat", "shield", "trend", "flame", "email", "edit", "spark", "dish"])
+function Glyph({name,kind="original"}:{name:string;kind?:"original"|"line"|"custom"}){
+ if(kind==="custom")return <svg className="v11-colored-glyph" viewBox="0 0 48 48" aria-hidden="true"><use href={"/brand/quiz-custom-icons.svg#"+name} width="48" height="48"/></svg>
+ if(kind==="line")return <svg className="fg-line" viewBox="0 0 24 24" aria-hidden="true"><use href={"/brand/quiz-line-icons.svg#"+name} width="24" height="24"/></svg>
+ if(SYMBOLS.has(name))return <svg className="fg-glyph" viewBox="0 0 48 48" aria-hidden="true"><use href={"/brand/quiz-icons.svg#"+name} width="48" height="48"/></svg>
+ return <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]||ICONS.target}/></svg>
+}
+const pic=(name:string,kind:"original"|"line"|"custom"="original")=><Glyph name={name} kind={kind}/>
+const emoji=(symbol:string)=><span className="color-emoji" aria-hidden="true">{symbol}</span>
+const GOALS:Record<string,string>={"perder-peso":"Perder peso e queimar gordura","ganhar-massa":"Ganhar massa muscular e definir o corpo","melhorar-saude":"Melhorar saúde, disposição e bem-estar","aumentar-resistencia":"Aumentar minha resistência física"}
+const DIETS:Record<string,string>={vegetariano:"Vegetariano",vegano:"Vegano",keto:"Keto",mediterraneo:"Mediterrâneo","nao-sigo":"Como de tudo"}
+const TIMES:Record<string,string>={"15-30":"15–30 min","30-45":"30–45 min","45-60":"45–60 min","60+":"Mais de 60 min"}
+const EQUIP:Record<string,string>={gym:"Academia completa",dumbbells:"Halteres",bodyweight:"Apenas peso corporal"}
+const FOOD_GROUPS=[
+ {key:"vegetables",label:"Vegetais",icon:"foodVegetables",items:["Brócolis","Alface","Cebola","Pimentão","Repolho","Cenoura","Tomate"]},
+ {key:"grains",label:"Grãos e cereais",icon:"foodGrains",items:["Arroz","Quinoa","Cuscuz","Fubá","Farinha"]},
+ {key:"ingredients",label:"Ingredientes",icon:"foodIngredients",items:["Abacate","Feijões","Ovos","Aveia","Granola","Queijo","Leite","Leite vegetal"]},
+ {key:"meats",label:"Carnes e peixes",icon:"foodMeats",items:["Carne moida","Carne bovina","Frango","Carne de porco","Peixe"]},
+ {key:"fruits",label:"Frutas",icon:"foodFruits",items:["Maçã","Pera","Kiwi","Bananas","Caqui","Pêssego","Frutas vermelhas","Uva","Romã","Frutas tropicais (abacaxi, mamão, pitaya)"]}
+] as const
+const FOCUS_REGIONS=["Peito","Braços","Barriga","Pernas","Tudo"]
+const MALE_FOCUS:Record<string,Array<[number,"left"|"right",number,number,number,number]>>={
+ Peito:[[21,"left",34,21,11,-90],[21,"right",32,21,11,-89]],
+ "Braços":[[23,"left",20,9,10,4],[36,"left",17,8,12,6],[23,"right",19,9,10,-12],[36,"right",15,8,12,-1]],
+ Barriga:[[31,"left",40,12,4.5,0],[31,"right",40,10,4.5,0],[35,"left",40,11,4.5,0],[35,"right",40,11,4.5,0],[39,"left",41,11,4,0],[39,"right",41,10,4,0]],
+ Pernas:[[50,"left",31,16,15,12],[72,"left",23,11,16,10],[50,"right",31,15,15,-12],[72,"right",25,11,16,-6]]
+}
+function FocusFigure({female,areas}:{female:boolean;areas:string[]}){
+ const active=(n:string)=>areas.includes("Tudo")||areas.includes(n)
+ return <div className={"focus-original "+(female?"female-focus-original":"")}><img className="focus-model" src={female?"/images/wbody.webp":"/images/body.webp"} alt="Modelo corporal FitGoal"/>
+ {female?<svg className="female-focus-map" viewBox="0 0 270 922" aria-hidden="true">{Object.entries(FEMALE_FOCUS_PATHS).flatMap(([region,paths])=>paths.map((d,i)=><path key={region+i} data-region={region} className={"female-focus-zone "+(active(region)?"active":"")} d={d}/>))}</svg>:Object.entries(MALE_FOCUS).flatMap(([region,tuples])=>tuples.map(([top,side,offset,width,height,rotation],i)=><i key={region+i} aria-hidden="true" className={"focus-zone "+(active(region)?"active":"")} style={{top:top+"%",[side]:offset+"%",width:width+"%",height:height+"%",transform:"rotate("+rotation+"deg)"}}/>))}
+ </div>
+}
+function VisualOptions({options,selected,onSelect,layout="",multi=false}:{options:VisualOption[];selected:string|string[];onSelect:(value:string)=>void;layout?:string;multi?:boolean}){
+ return <div className={"option-list "+layout+(options.length>=5?" compact":"")}>{options.map(o=>{
+ const chosen=Array.isArray(selected)?selected.includes(o.value):selected===o.value
+ return <button key={o.value} type="button" data-value={o.value} aria-pressed={chosen} onClick={()=>onSelect(o.value)} className={["option",chosen?"selected":"",multi?"multi":"",o.art?"asset-option":"",o.extra||""].join(" ")}>{o.art?<span className="option-icon model-icon"><img className="option-art" src={o.art} alt="" draggable={false}/></span>:o.icon?<span className={"option-icon "+(o.extra?.includes("emoji-option")||o.extra?.includes("color-water-option")?"custom-option-icon":"")}>{o.icon}</span>:null}<span className="option-text"><b>{o.label}</b>{o.desc&&<small>{o.desc}</small>}</span><span className="check" aria-hidden="true"><Glyph name="check"/></span></button>
+ })}</div>
+}
+function QuizHeading({title,desc,kicker,center=false}:{title:string;desc?:string;kicker:string;center?:boolean}){
+ return <div className={"question-top "+(center?"gender-centered":"")}><div className="kicker">{kicker}</div><h1>{title}</h1>{desc&&<p>{desc}</p>}</div>
+}
+
 export default function QuizPage() {
   const { trackLead, trackQuizStart, trackViewContent, trackQuizStep } = usePixel()
   const [currentStep, setCurrentStep] = useState(1)
+  const [chapterOverlay,setChapterOverlay]=useState<number|null>(0)
+  const chapterLast=useRef<number|null>(null)
+  const [measurePart,setMeasurePart]=useState<"age"|"height"|"weights">("age")
+  const [calendarDays,setCalendarDays]=useState<number[]>([])
+  const [foodCategory,setFoodCategory]=useState(0)
+  const [bodyFatUnknown,setBodyFatUnknown]=useState(false)
+  const [showPaper,setShowPaper]=useState(true)
   const [checkpoint, setCheckpoint] = useState<11 | 23 | null>(null)
   const [quizData, setQuizData] = useState<QuizData>(initialQuizData)
   const router = useRouter()
@@ -226,6 +326,10 @@ export default function QuizPage() {
   const questionRef = useRef<HTMLElement>(null)
   const visibleSteps = getQuizSteps(quizData.allergies)
   const progressIndex = Math.max(1, visibleSteps.indexOf(currentStep) + 1)
+  useEffect(()=>{
+    const count=Math.max(0,Math.min(7,Math.trunc(Number(quizData.trainingDays)||0)))
+    setCalendarDays(prev=>prev.length===count?prev:Array.from({length:count},(_,i)=>i))
+  },[quizData.trainingDays])
 
   useEffect(() => {
     if (!sessionIdRef.current) {
@@ -326,6 +430,8 @@ export default function QuizPage() {
         if (!active || revision !== authRevision || auth.currentUser?.uid !== user.uid || hasInteractedRef.current) return
         const saved = userDocSnap.data()?.quizData
         if (saved && typeof saved === "object") {
+          // Visual only: restoration skips the entry chapter.
+          setChapterOverlay(previous=>previous===0?null:previous)
           setQuizData({
             ...initialQuizData,
             ...saved,
@@ -1104,1668 +1210,123 @@ export default function QuizPage() {
     }
   }
 
-  const renderStep = () => {
-    switch (currentStep) {
-      case 1:
-        return (
-          <div className={styles.screen}>
-            <div className="relative z-10 text-center space-y-2 sm:space-y-4">
-              <h2 className="text-2xl sm:text-3xl font-bold text-white">Qual o seu gênero?</h2>
-            </div>
-            <div className="relative z-10 grid grid-cols-2 gap-3 sm:gap-4 max-w-lg w-full mx-auto">
-              {[
-                {
-                  value: "homem",
-                  label: "Homem",
-                  icon: "/images/male-gender-icon.webp",
-                },
-                {
-                  value: "mulher",
-                  label: "Mulher",
-                  icon: "/images/female-gender-icon.webp",
-                },
-              ].map((gender) => (
-                <div
-                  role="button" tabIndex={0} onKeyDown={activateOption} aria-pressed={quizData.gender === gender.value}
-                  key={gender.value}
-                  onClick={() => {
-                    updateQuizData("gender", gender.value)
-                    nextStep()
-                  }}
-                  className={`${styles.option} backdrop-blur-sm rounded-lg p-4 sm:p-6 transition-all cursor-pointer flex flex-col items-center justify-center gap-3 sm:gap-4
-                    ${quizData.gender === gender.value
-                      ? "border-2 border-lime-500 bg-lime-500/10"
-                      : "border border-white/10 bg-white/5"
-                    }`}
-                >
-                  <img
-                    src={gender.icon || "/placeholder.svg"}
-                    alt={gender.label}
-                    className="w-16 h-16 sm:w-20 sm:h-20 object-contain"
-                  />
-                  <h3 className="text-lg sm:text-xl font-bold text-white">{gender.label}</h3>
-                </div>
-              ))}
-            </div>
-          </div>
-        )
+  const phaseOf=(step:number)=>step<=6?0:step<=11?1:step<=23?2:step<=28?3:4
+  const phases=["Seu perfil","Hábitos e medidas","Sua rotina","Seu plano","Tudo pronto"]
+  const phase=currentStep===30&&showPaper?3:phaseOf(currentStep)
+  // Entry is present on the first render and dismisses automatically;
+  // neither authentication nor loading old responses waits on this animation.
+  useEffect(()=>{
+    if(typeof window.matchMedia==="function"&&window.matchMedia("(prefers-reduced-motion: reduce)").matches){
+      setChapterOverlay(null);return
+    }
+    const timer=window.setTimeout(()=>setChapterOverlay(previous=>previous===0?null:previous),1250)
+    return ()=>window.clearTimeout(timer)
+  },[])
+  // Further chapters only play on a forward phase change, never on back.
+  // Layout effects commit the opaque overlay before the browser can paint
+  // the newly rendered question; the canonical navigation remains unchanged.
+  useLayoutEffect(()=>{
+    const previous=chapterLast.current
+    chapterLast.current=phase
+    if(previous===null)return
+    if(phase<=previous){setChapterOverlay(null);return}
+    if(typeof window.matchMedia==="function"&&window.matchMedia("(prefers-reduced-motion: reduce)").matches){setChapterOverlay(null);return}
+    setChapterOverlay(phase)
+    const timer=window.setTimeout(()=>setChapterOverlay(null),1250)
+    return ()=>window.clearTimeout(timer)
+  },[phase])
 
-      case 2:
-        const getBodyTypeImage = (type: string) => {
-          const isWoman = quizData.gender === "mulher"
-          switch (type) {
-            case "ectomorfo":
-              return isWoman ? "/images/female-ectomorph-real-new.webp" : "/images/male-ectomorph-real-new.webp"
-            case "mesomorfo":
-              return isWoman ? "/images/female-mesomorph-real-new.webp" : "/images/male-mesomorph-real-new.webp"
-            case "endomorfo":
-              return isWoman ? "/images/female-endomorph-real-new.webp" : "/images/male-endomorph-real-new.webp"
-            default:
-              return "/placeholder.svg"
-          }
-        }
-        return (
-          <div className={styles.screen}>
-            <div className="text-center space-y-2 sm:space-y-4">
-              <h2 className="text-2xl sm:text-2xl md:text-3xl font-bold text-white">Qual imagem mais se aproxima do seu perfil?</h2>
-              <p>Escolha uma referência visual. Ela não determina seu potencial físico.</p>
-            </div>
-            <div className={styles.options}>
-              {[
-                { value: "ectomorfo", label: "Ectomorfo", desc: "Estrutura mais estreita" },
-                { value: "mesomorfo", label: "Mesomorfo", desc: "Estrutura mais atlética" },
-                { value: "endomorfo", label: "Endomorfo", desc: "Estrutura mais larga" },
-              ].map((type) => (
-                <div
-                  role="button" tabIndex={0} onKeyDown={activateOption} aria-pressed={quizData.bodyType === type.value}
-                  key={type.value}
-                  className={`${styles.option} backdrop-blur-sm rounded-lg p-4 sm:p-4 md:p-6 cursor-pointer transition-all flex items-center justify-between gap-3 sm:gap-4
-                    ${quizData.bodyType === type.value
-                      ? "border-2 border-lime-500 bg-lime-500/10"
-                      : "border border-white/10 bg-white/5"
-                    }`}
-                  onClick={() => {
-                    updateQuizData("bodyType", type.value)
-                    nextStep()
-                  }}
-                >
-                  <div className="flex-1">
-                    <h3 className="text-lg sm:text-xl md:text-2xl font-bold text-white mb-1 sm:mb-2">{type.label}</h3>
-                    <p className="text-gray-400 text-sm sm:text-sm md:text-lg">{type.desc}</p>
-                  </div>
-                  <div className="flex-shrink-0 ml-3 sm:ml-4 md:ml-6">
-                    <img
-                      src={getBodyTypeImage(type.value) || "/placeholder.svg"}
-                      alt={`${type.label} body type`}
-                      className="w-auto h-24 sm:h-28 object-contain"
-                      onError={(e) => {
-                        e.currentTarget.src = "/placeholder.svg"
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )
-
-      case 3:
-        const getGoalIcon = (goalValue: string) => {
-          switch (goalValue) {
-            case "perder-peso":
-              return "/images/calories-icon.webp"
-            case "ganhar-massa":
-              return quizData.gender === "mulher" ? "/images/slim-body-icon.webp" : "/images/body-icon.webp"
-            case "melhorar-saude":
-              return "/images/better-health-icon.webp"
-            case "aumentar-resistencia":
-              return "/images/training-icon.webp"
-            default:
-              return "/placeholder.svg"
-          }
-        }
-        return (
-          <div className={styles.screen}>
-            <div className="text-center space-y-2 sm:space-y-4">
-              <h2 className="text-2xl sm:text-2xl md:text-3xl font-bold text-white">O que você deseja conquistar?</h2>
-              <p className="text-base sm:text-base text-gray-300">Selecione todos que se aplicam</p>
-            </div>
-            <div className={styles.options}>
-              {[
-                { value: "perder-peso", label: "Perder peso e queimar gordura" },
-                { value: "ganhar-massa", label: "Ganhar massa muscular e definir o corpo" },
-                { value: "melhorar-saude", label: "Melhorar minha saúde, disposição e bem-estar" },
-                { value: "aumentar-resistencia", label: "Aumentar a minha resistência física" },
-              ].map((goal) => (
-                <div
-                  role="button" tabIndex={0} onKeyDown={activateOption} aria-pressed={quizData.goal.includes(goal.value)}
-                  key={goal.value}
-                  className={`${styles.option} backdrop-blur-sm rounded-lg p-4 sm:p-4 md:p-6 cursor-pointer transition-all flex items-center gap-4 ${quizData.goal.includes(goal.value)
-                    ? "border-2 border-lime-500 bg-lime-500/10"
-                    : "border border-white/10 bg-white/5"
-                    }`}
-                  onClick={() => handleArrayUpdate("goal", goal.value, !quizData.goal.includes(goal.value))}
-                >
-                  <img
-                    src={getGoalIcon(goal.value) || "/placeholder.svg"}
-                    alt={goal.label}
-                    className="w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16 object-contain flex-shrink-0"
-                    onError={(e) => {
-                      e.currentTarget.src = "/placeholder.svg"
-                    }}
-                  />
-                  <h3 className="text-base sm:text-lg md:text-xl font-bold text-white">{goal.label}</h3>
-                </div>
-              ))}
-            </div>
-            <button
-              onClick={nextStep}
-              disabled={!canProceed()}
-              className={styles.primary}
-            >
-              Continuar <ArrowRight size={18} aria-hidden="true"/>
-            </button>
-          </div>
-        )
-
-      case 4: // Renamed from 3.5
-        return (
-          <div className={styles.screen}>
-            <div className="text-center space-y-4">
-              <h2 className="text-2xl font-bold text-white">Como o seu peso costuma mudar?</h2>
-            </div>
-            <div className="space-y-4">
-              {[
-                { value: "gain-fast-lose-slow", label: "Ganho peso rápido, mas perco devagar" },
-                { value: "gain-lose-easily", label: "Ganho e perco peso facilmente" },
-                { value: "struggle-to-gain", label: "Tenho dificuldade para ganhar peso ou músculos" },
-              ].map((option) => (
-                <button
-                  type="button" aria-pressed={quizData.weightChangeType === option.value}
-                  key={option.value}
-                  onClick={() => {
-                    updateQuizData("weightChangeType", option.value)
-                    nextStep()
-                  }}
-                  className={`${styles.option} w-full backdrop-blur-sm rounded-lg p-5 sm:p-6 cursor-pointer transition-all text-left ${quizData.weightChangeType === option.value
-                    ? "border-2 border-lime-500 bg-lime-500/10"
-                    : "border border-white/10 bg-white/5 hover:bg-white/10"
-                    }`}
-                >
-                  <div className="flex items-center gap-4">
-                    <div
-                      className={`w-6 h-6 rounded-full border-2 flex items-center justify-center ${quizData.weightChangeType === option.value ? "border-lime-500 bg-lime-500" : "border-white/30"
-                        }`}
-                    >
-                      {quizData.weightChangeType === option.value && <div className="w-3 h-3 rounded-full bg-white" />}
-                    </div>
-                    <span className="text-base sm:text-lg text-white">{option.label}</span>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-        )
-
-      case 5: // Updated from 4
-        return (
-          <div className={styles.screen}>
-            <div className="text-center space-y-4">
-              <h2 className="text-2xl font-bold text-white">Qual referência de gordura corporal mais se aproxima da sua?</h2>
-              <p className="text-gray-300">Deslize para comparar as imagens. É apenas uma referência visual, não uma medição.</p>
-            </div>
-            <div className="relative flex flex-col items-center">
-              {/* Body fat image */}
-              <div className={styles.bodyFatFigure}>
-                
-
-                <img
-                  src={getBodyFatImage() || "/placeholder.svg"}
-                  alt={`Referência visual de composição corporal: ${getBodyFatRange()}`}
-                  className="relative w-full h-full object-contain transition-opacity duration-500"
-                  onError={(e) => {
-                    e.currentTarget.src = "/placeholder.svg"
-                  }}
-                />
-              </div>
-
-              {/* Slider stays below the full illustration */}
-              <div className="relative max-w-md w-full z-20">
-                <div className={styles.sliderCard}>
-                  <div className={styles.sliderValue} aria-live="polite">
-                    <span>Faixa selecionada</span>
-                    <strong>{getBodyFatRange()}</strong>
-                  </div>
-                  {/* Custom styled slider */}
-                  <div className="relative">
-                    <Slider
-                      value={[quizData.bodyFat]}
-                      onValueChange={(value) => updateQuizData("bodyFat", value[0])}
-                      max={45}
-                      min={5}
-                      step={1}
-                      className="w-full body-fat-slider"
-                      aria-label="Faixa ilustrativa de gordura corporal"
-                      aria-valuetext={getBodyFatRange()}
-                    />
-                  </div>
-
-                  {/* Min and max labels below slider */}
-                  <div className="flex justify-between text-gray-400 text-sm">
-                    <span>5–10%</span>
-                    <span>{">40%"}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div className={styles.actionRow}>
-              <button
-                onClick={nextStep}
-                disabled={!canProceed()}
-                className={styles.primary}
-              >
-                Continuar <ArrowRight size={18} aria-hidden="true"/>
-              </button>
-            </div>
-          </div>
-        )
-
-      case 6:
-        return (
-          <div className={styles.screen}>
-            <div className="text-center space-y-4">
-              <h2 className="text-2xl font-bold text-white">Qual área você quer focar mais?</h2>
-              <p className="text-gray-300">Selecione todos que se aplicam</p>
-            </div>
-            <div className={styles.bodyFocusGrid}>
-              <div
-                className={`${styles.bodyFocusFigure} ${quizData.gender === "mulher" ? styles.femaleFigure : ""}`}
-              >
-                <img
-                  src={quizData.gender === "mulher" ? "/images/wbody.webp" : "/images/body.webp"}
-                  alt="Corpo base"
-                  className="w-full h-full object-contain relative z-10"
-                  style={quizData.gender === "mulher" ? { mixBlendMode: "lighten" } : {}}
-                />
-
-                {/* MASCULINE PROBLEM AREAS */}
-                {quizData.gender !== "mulher" &&
-                  (quizData.problemAreas.includes("Peito") || quizData.problemAreas.includes("Tudo")) && (
-                    <>
-                      {/* Peitoral esquerdo */}
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/95 animate-pulse"
-                        style={{
-                          top: `${debugValues.m_chest_left.top}%`,
-                          left: `${debugValues.m_chest_left.left}%`,
-                          width: `${debugValues.m_chest_left.width}%`,
-                          height: `${debugValues.m_chest_left.height}%`,
-                          borderRadius: "50% 50% 45% 55% / 55% 45% 60% 40%",
-                          transform: `rotate(${debugValues.m_chest_left.rotate}deg)`,
-                          boxShadow: "inset 0 0 20px rgba(0, 255, 255, 0.3)",
-                        }}
-                      ></div>
-                      {/* Peitoral direito */}
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/95 animate-pulse"
-                        style={{
-                          top: `${debugValues.m_chest_right.top}%`,
-                          right: `${debugValues.m_chest_right.right}%`,
-                          width: `${debugValues.m_chest_right.width}%`,
-                          height: `${debugValues.m_chest_right.height}%`,
-                          borderRadius: "50% 50% 55% 45% / 45% 55% 40% 60%",
-                          transform: `rotate(${debugValues.m_chest_right.rotate}deg)`,
-                          boxShadow: "inset 0 0 20px rgba(0, 255, 255, 0.3)",
-                        }}
-                      ></div>
-                    </>
-                  )}
-
-                {quizData.gender !== "mulher" &&
-                  (quizData.problemAreas.includes("Braços") || quizData.problemAreas.includes("Tudo")) && (
-                    <>
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/95 animate-pulse"
-                        style={{
-                          top: `${debugValues.m_arm_upper_left.top}%`,
-                          left: `${debugValues.m_arm_upper_left.left}%`,
-                          width: `${debugValues.m_arm_upper_left.width}%`,
-                          height: `${debugValues.m_arm_upper_left.height}%`,
-                          borderRadius: "45% 55% 50% 50% / 50% 50% 45% 55%",
-                          transform: `rotate(${debugValues.m_arm_upper_left.rotate}deg)`,
-                          boxShadow: "inset 0 0 15px rgba(0, 255, 255, 0.3)",
-                        }}
-                      ></div>
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/90"
-                        style={{
-                          top: `${debugValues.m_arm_lower_left.top}%`,
-                          left: `${debugValues.m_arm_lower_left.left}%`,
-                          width: `${debugValues.m_arm_lower_left.width}%`,
-                          height: `${debugValues.m_arm_lower_left.height}%`,
-                          borderRadius: "40% 60% 50% 50% / 60% 40% 50% 50%",
-                          transform: `rotate(${debugValues.m_arm_lower_left.rotate}deg)`,
-                          boxShadow: "inset 0 0 12px rgba(0, 255, 255, 0.3)",
-                        }}
-                      ></div>
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/95 animate-pulse"
-                        style={{
-                          top: `${debugValues.m_arm_upper_right.top}%`,
-                          right: `${debugValues.m_arm_upper_right.right}%`,
-                          width: `${debugValues.m_arm_upper_right.width}%`,
-                          height: `${debugValues.m_arm_upper_right.height}%`,
-                          borderRadius: "55% 45% 50% 50% / 50% 50% 55% 45%",
-                          transform: `rotate(${debugValues.m_arm_upper_right.rotate}deg)`,
-                          boxShadow: "inset 0 0 15px rgba(0, 255, 255, 0.3)",
-                        }}
-                      ></div>
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/90"
-                        style={{
-                          top: `${debugValues.m_arm_lower_right.top}%`,
-                          right: `${debugValues.m_arm_lower_right.right}%`,
-                          width: `${debugValues.m_arm_lower_right.width}%`,
-                          height: `${debugValues.m_arm_lower_right.height}%`,
-                          borderRadius: "60% 40% 50% 50% / 40% 60% 50% 50%",
-                          transform: `rotate(${debugValues.m_arm_lower_right.rotate}deg)`,
-                          boxShadow: "inset 0 0 12px rgba(0, 255, 255, 0.3)",
-                        }}
-                      ></div>
-                    </>
-                  )}
-
-                {quizData.gender !== "mulher" &&
-                  (quizData.problemAreas.includes("Barriga") || quizData.problemAreas.includes("Tudo")) && (
-                    <>
-                      {/* Abdômen superior esquerdo */}
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/95 animate-pulse"
-                        style={{
-                          top: `${debugValues.m_abs_1_left.top}%`,
-                          left: `${debugValues.m_abs_1_left.left}%`,
-                          width: `${debugValues.m_abs_1_left.width}%`,
-                          height: `${debugValues.m_abs_1_left.height}%`,
-                          borderRadius: "45% 55% 40% 60%",
-                          boxShadow: "inset 0 0 10px rgba(0, 255, 255, 0.3)",
-                        }}
-                      ></div>
-                      {/* Abdômen superior direito */}
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/95 animate-pulse"
-                        style={{
-                          top: `${debugValues.m_abs_1_right.top}%`,
-                          right: `${debugValues.m_abs_1_right.right}%`,
-                          width: `${debugValues.m_abs_1_right.width}%`,
-                          height: `${debugValues.m_abs_1_right.height}%`,
-                          borderRadius: "55% 45% 60% 40%",
-                          boxShadow: "inset 0 0 10px rgba(0, 255, 255, 0.3)",
-                        }}
-                      ></div>
-                      {/* Abdômen médio esquerdo */}
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/95 animate-pulse"
-                        style={{
-                          top: `${debugValues.m_abs_2_left.top}%`,
-                          left: `${debugValues.m_abs_2_left.left}%`,
-                          width: `${debugValues.m_abs_2_left.width}%`,
-                          height: `${debugValues.m_abs_2_left.height}%`,
-                          borderRadius: "40% 60% 45% 55%",
-                          boxShadow: "inset 0 0 10px rgba(0, 255, 255, 0.3)",
-                        }}
-                      ></div>
-                      {/* Abdômen médio direito */}
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/95 animate-pulse"
-                        style={{
-                          top: `${debugValues.m_abs_2_right.top}%`,
-                          right: `${debugValues.m_abs_2_right.right}%`,
-                          width: `${debugValues.m_abs_2_right.width}%`,
-                          height: `${debugValues.m_abs_2_right.height}%`,
-                          borderRadius: "60% 40% 55% 45%",
-                          boxShadow: "inset 0 0 10px rgba(0, 255, 255, 0.3)",
-                        }}
-                      ></div>
-                      {/* Abdômen inferior esquerdo */}
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/95 animate-pulse"
-                        style={{
-                          top: `${debugValues.m_abs_3_left.top}%`,
-                          left: `${debugValues.m_abs_3_left.left}%`,
-                          width: `${debugValues.m_abs_3_left.width}%`,
-                          height: `${debugValues.m_abs_3_left.height}%`,
-                          borderRadius: "45% 55% 50% 50%",
-                          boxShadow: "inset 0 0 10px rgba(0, 255, 255, 0.3)",
-                        }}
-                      ></div>
-                      {/* Abdômen inferior direito */}
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/95 animate-pulse"
-                        style={{
-                          top: `${debugValues.m_abs_3_right.top}%`,
-                          right: `${debugValues.m_abs_3_right.right}%`,
-                          width: `${debugValues.m_abs_3_right.width}%`,
-                          height: `${debugValues.m_abs_3_right.height}%`,
-                          borderRadius: "55% 45% 50% 50%",
-                          boxShadow: "inset 0 0 10px rgba(0, 255, 255, 0.3)",
-                        }}
-                      ></div>
-                    </>
-                  )}
-
-                {quizData.gender !== "mulher" &&
-                  (quizData.problemAreas.includes("Pernas") || quizData.problemAreas.includes("Tudo")) && (
-                    <>
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/95 animate-pulse"
-                        style={{
-                          top: `${debugValues.m_leg_upper_left.top}%`,
-                          left: `${debugValues.m_leg_upper_left.left}%`,
-                          width: `${debugValues.m_leg_upper_left.width}%`,
-                          height: `${debugValues.m_leg_upper_left.height}%`,
-                          borderRadius: "50% 50% 45% 55% / 60% 60% 40% 40%",
-                          transform: `rotate(${debugValues.m_leg_upper_left.rotate}deg)`,
-                          boxShadow: "inset 0 0 15px rgba(0, 255, 255, 0.3)",
-                        }}
-                      ></div>
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/90"
-                        style={{
-                          top: `${debugValues.m_leg_lower_left.top}%`,
-                          left: `${debugValues.m_leg_lower_left.left}%`,
-                          width: `${debugValues.m_leg_lower_left.width}%`,
-                          height: `${debugValues.m_leg_lower_left.height}%`,
-                          borderRadius: "50% 50% 40% 60% / 60% 60% 50% 50%",
-                          transform: `rotate(${debugValues.m_leg_lower_left.rotate}deg)`,
-                          boxShadow: "inset 0 0 12px rgba(0, 255, 255, 0.3)",
-                        }}
-                      ></div>
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/95 animate-pulse"
-                        style={{
-                          top: `${debugValues.m_leg_upper_right.top}%`,
-                          right: `${debugValues.m_leg_upper_right.right}%`,
-                          width: `${debugValues.m_leg_upper_right.width}%`,
-                          height: `${debugValues.m_leg_upper_right.height}%`,
-                          borderRadius: "50% 50% 55% 45% / 60% 60% 40% 40%",
-                          transform: `rotate(${debugValues.m_leg_upper_right.rotate}deg)`,
-                          boxShadow: "inset 0 0 15px rgba(0, 255, 255, 0.3)",
-                        }}
-                      ></div>
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/90"
-                        style={{
-                          top: `${debugValues.m_leg_lower_right.top}%`,
-                          right: `${debugValues.m_leg_lower_right.right}%`,
-                          width: `${debugValues.m_leg_lower_right.width}%`,
-                          height: `${debugValues.m_leg_lower_right.height}%`,
-                          borderRadius: "50% 50% 60% 40% / 60% 60% 50% 50%",
-                          transform: `rotate(${debugValues.m_leg_lower_right.rotate}deg)`,
-                          boxShadow: "inset 0 0 12px rgba(0, 255, 255, 0.3)",
-                        }}
-                      ></div>
-                    </>
-                  )}
-
-                {/* FEMININE PROBLEM AREAS */}
-                {quizData.gender === "mulher" &&
-                  (quizData.problemAreas.includes("Peito") || quizData.problemAreas.includes("Tudo")) && (
-                    <>
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/90 animate-pulse"
-                        style={{
-                          top: `${debugValues.chest_left.top}%`,
-                          left: `${debugValues.chest_left.left}%`,
-                          width: `${debugValues.chest_left.width}%`,
-                          height: `${debugValues.chest_left.height}%`,
-                          borderRadius: "50% 50% 45% 55% / 55% 55% 45% 45%",
-                          transform: `rotate(${debugValues.chest_left.rotate}deg)`,
-                          boxShadow: "inset 0 0 25px rgba(0, 255, 255, 0.5), 0 0 15px rgba(0, 200, 200, 0.3)",
-                        }}
-                      ></div>
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/90 animate-pulse"
-                        style={{
-                          top: `${debugValues.chest_right.top}%`,
-                          right: `${debugValues.chest_right.right}%`,
-                          width: `${debugValues.chest_right.width}%`,
-                          height: `${debugValues.chest_right.height}%`,
-                          borderRadius: "50% 50% 55% 45% / 55% 55% 45% 45%",
-                          transform: `rotate(${debugValues.chest_right.rotate}deg)`,
-                          boxShadow: "inset 0 0 25px rgba(0, 255, 255, 0.5), 0 0 15px rgba(0, 200, 200, 0.3)",
-                        }}
-                      ></div>
-                    </>
-                  )}
-
-                {quizData.gender === "mulher" &&
-                  (quizData.problemAreas.includes("Braços") || quizData.problemAreas.includes("Tudo")) && (
-                    <>
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/95 animate-pulse"
-                        style={{
-                          top: `${debugValues.arm_upper_left.top}%`,
-                          left: `${debugValues.arm_upper_left.left}%`,
-                          width: `${debugValues.arm_upper_left.width}%`,
-                          height: `${debugValues.arm_upper_left.height}%`,
-                          borderRadius: "50% 50% 45% 55% / 55% 55% 45% 45%",
-                          transform: `rotate(${debugValues.arm_upper_left.rotate}deg)`,
-                          boxShadow: "inset 0 0 18px rgba(0, 255, 255, 0.4)",
-                        }}
-                      ></div>
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/90"
-                        style={{
-                          top: `${debugValues.arm_lower_left.top}%`,
-                          left: `${debugValues.arm_lower_left.left}%`,
-                          width: `${debugValues.arm_lower_left.width}%`,
-                          height: `${debugValues.arm_lower_left.height}%`,
-                          borderRadius: "45% 55% 50% 50% / 60% 60% 40% 40%",
-                          transform: `rotate(${debugValues.arm_lower_left.rotate}deg)`,
-                          boxShadow: "inset 0 0 15px rgba(0, 255, 255, 0.4)",
-                        }}
-                      ></div>
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/95 animate-pulse"
-                        style={{
-                          top: `${debugValues.arm_upper_right.top}%`,
-                          right: `${debugValues.arm_upper_right.right}%`,
-                          width: `${debugValues.arm_upper_right.width}%`,
-                          height: `${debugValues.arm_upper_right.height}%`,
-                          borderRadius: "50% 50% 55% 45% / 55% 55% 45% 45%",
-                          transform: `rotate(${debugValues.arm_upper_right.rotate}deg)`,
-                          boxShadow: "inset 0 0 18px rgba(0, 255, 255, 0.4)",
-                        }}
-                      ></div>
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/90"
-                        style={{
-                          top: `${debugValues.arm_lower_right.top}%`,
-                          right: `${debugValues.arm_lower_right.right}%`,
-                          width: `${debugValues.arm_lower_right.width}%`,
-                          height: `${debugValues.arm_lower_right.height}%`,
-                          borderRadius: "55% 45% 50% 50% / 60% 60% 40% 40%",
-                          transform: `rotate(${debugValues.arm_lower_right.rotate}deg)`,
-                          boxShadow: "inset 0 0 15px rgba(0, 255, 255, 0.4)",
-                        }}
-                      ></div>
-                    </>
-                  )}
-
-                {quizData.gender === "mulher" &&
-                  (quizData.problemAreas.includes("Barriga") || quizData.problemAreas.includes("Tudo")) && (
-                    <div
-                      className="absolute pointer-events-none z-20 bg-cyan-600/95 animate-pulse"
-                      style={{
-                        top: `${debugValues.belly.top}%`,
-                        left: `${debugValues.belly.left}%`,
-                        transform: `translateX(-50%) rotate(${debugValues.belly.rotate}deg)`,
-                        width: `${debugValues.belly.width}%`,
-                        height: `${debugValues.belly.height}%`,
-                        borderRadius: "45% 55% 50% 50% / 40% 40% 60% 60%",
-                        boxShadow: "inset 0 0 25px rgba(0, 255, 255, 0.4)",
-                      }}
-                    ></div>
-                  )}
-
-                {quizData.gender === "mulher" &&
-                  (quizData.problemAreas.includes("Pernas") || quizData.problemAreas.includes("Tudo")) && (
-                    <>
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/95 animate-pulse"
-                        style={{
-                          top: `${debugValues.leg_upper_left.top}%`,
-                          left: `${debugValues.leg_upper_left.left}%`,
-                          width: `${debugValues.leg_upper_left.width}%`,
-                          height: `${debugValues.leg_upper_left.height}%`,
-                          borderRadius: "50% 50% 45% 55% / 60% 60% 40% 40%",
-                          transform: `rotate(${debugValues.leg_upper_left.rotate}deg)`,
-                          boxShadow: "inset 0 0 20px rgba(0, 255, 255, 0.4)",
-                        }}
-                      ></div>
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/90"
-                        style={{
-                          top: `${debugValues.leg_lower_left.top}%`,
-                          left: `${debugValues.leg_lower_left.left}%`,
-                          width: `${debugValues.leg_lower_left.width}%`,
-                          height: `${debugValues.leg_lower_left.height}%`,
-                          borderRadius: "50% 50% 45% 55% / 65% 65% 35% 35%",
-                          transform: `rotate(${debugValues.leg_lower_left.rotate}deg)`,
-                          boxShadow: "inset 0 0 18px rgba(0, 255, 255, 0.4)",
-                        }}
-                      ></div>
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/95 animate-pulse"
-                        style={{
-                          top: `${debugValues.leg_upper_right.top}%`,
-                          right: `${debugValues.leg_upper_right.right}%`,
-                          width: `${debugValues.leg_upper_right.width}%`,
-                          height: `${debugValues.leg_upper_right.height}%`,
-                          borderRadius: "50% 50% 55% 45% / 60% 60% 40% 40%",
-                          transform: `rotate(${debugValues.leg_upper_right.rotate}deg)`,
-                          boxShadow: "inset 0 0 20px rgba(0, 255, 255, 0.4)",
-                        }}
-                      ></div>
-                      <div
-                        className="absolute pointer-events-none z-20 bg-cyan-600/90"
-                        style={{
-                          top: `${debugValues.leg_lower_right.top}%`,
-                          right: `${debugValues.leg_lower_right.right}%`,
-                          width: `${debugValues.leg_lower_right.width}%`,
-                          height: `${debugValues.leg_lower_right.height}%`,
-                          borderRadius: "50% 50% 60% 40% / 60% 60% 50% 50%",
-                          transform: `rotate(${debugValues.leg_lower_right.rotate}deg)`,
-                          boxShadow: "inset 0 0 18px rgba(0, 255, 255, 0.4)",
-                        }}
-                      ></div>
-                    </>
-                  )}
-              </div>
-
-              {debugMode && (
-                <div className="w-96 max-h-[600px] overflow-y-auto bg-gray-900/95 rounded-lg p-4 space-y-4 border border-purple-500">
-                  <div className="flex justify-between items-center sticky top-0 bg-gray-900 pb-2 border-b border-purple-500">
-                    <h3 className="text-lg font-bold text-white">
-                      Ajustar Marcações ({quizData.gender === "mulher" ? "Feminino" : "Masculino"})
-                    </h3>
-                    <button
-                      onClick={copyDebugValues}
-                      className="px-3 py-1 bg-green-600 hover:bg-green-700 text-white rounded text-sm"
-                    >
-                      Copiar Valores
-                    </button>
-                  </div>
-
-                  {Object.entries(debugValues)
-                    .filter(([key]) => (quizData.gender === "mulher" ? !key.startsWith("m_") : key.startsWith("m_")))
-                    .map(([key, values]) => (
-                      <div key={key} className="space-y-2 border-b border-gray-700 pb-3">
-                        <h4 className="text-sm font-semibold text-purple-300">
-                          {key.replace(/m_/g, "").replace(/_/g, " ").toUpperCase()}
-                        </h4>
-
-                        <div className="space-y-1">
-                          <label className="text-xs text-gray-400 flex justify-between">
-                            <span>Top: {values.top}%</span>
-                            <input
-                              type="range"
-                              min="0"
-                              max="100"
-                              value={values.top}
-                              onChange={(e) => updateDebugValue(key, "top", Number(e.target.value))}
-                              className="w-48"
-                            />
-                          </label>
-
-                          {"left" in values && (
-                            <label className="text-xs text-gray-400 flex justify-between">
-                              <span>Left: {values.left}%</span>
-                              <input
-                                type="range"
-                                min="0"
-                                max="100"
-                                value={values.left}
-                                onChange={(e) => updateDebugValue(key, "left", Number(e.target.value))}
-                                className="w-48"
-                              />
-                            </label>
-                          )}
-
-                          {"right" in values && (
-                            <label className="text-xs text-gray-400 flex justify-between">
-                              <span>Right: {values.right}%</span>
-                              <input
-                                type="range"
-                                min="0"
-                                max="100"
-                                value={values.right}
-                                onChange={(e) => updateDebugValue(key, "right", Number(e.target.value))}
-                                className="w-48"
-                              />
-                            </label>
-                          )}
-
-                          <label className="text-xs text-gray-400 flex justify-between">
-                            <span>Width: {values.width}%</span>
-                            <input
-                              type="range"
-                              min="1"
-                              max="50"
-                              value={values.width}
-                              onChange={(e) => updateDebugValue(key, "width", Number(e.target.value))}
-                              className="w-48"
-                            />
-                          </label>
-
-                          <label className="text-xs text-gray-400 flex justify-between">
-                            <span>Height: {values.height}%</span>
-                            <input
-                              type="range"
-                              min="1"
-                              max="50"
-                              value={values.height}
-                              onChange={(e) => updateDebugValue(key, "height", Number(e.target.value))}
-                              className="w-48"
-                            />
-                          </label>
-
-                          <label className="text-xs text-gray-400 flex justify-between">
-                            <span>Rotate: {values.rotate}°</span>
-                            <input
-                              type="range"
-                              min="-90"
-                              max="90"
-                              value={values.rotate}
-                              onChange={(e) => updateDebugValue(key, "rotate", Number(e.target.value))}
-                              className="w-48"
-                            />
-                          </label>
-                        </div>
-                      </div>
-                    ))}
-                </div>
-              )}
-
-              <div className={styles.bodyFocusOptions}>
-                {["Peito", "Braços", "Barriga", "Pernas", "Tudo"].map((area) => (
-                  <div
-                    role="button" tabIndex={0} onKeyDown={activateOption} aria-pressed={quizData.problemAreas.includes(area)}
-                    key={area}
-                    className={`${styles.option} rounded-lg p-6 cursor-pointer transition-all border-2 ${quizData.problemAreas.includes(area)
-                      ? "border-lime-500 bg-lime-500/10 text-white"
-                      : "bg-white/5 backdrop-blur-sm border-white/10 hover:border-lime-500"
-                      }`}
-                    onClick={() => {
-                      if (area === "Tudo") {
-                        updateQuizData("problemAreas", quizData.problemAreas.includes("Tudo") ? [] : ["Tudo"])
-                      } else {
-                        updateQuizData("problemAreas", quizData.problemAreas.includes(area)
-                          ? quizData.problemAreas.filter((item) => item !== area)
-                          : [...quizData.problemAreas.filter((item) => item !== "Tudo"), area])
-                      }
-                    }}
-                  >
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-lg font-bold">{area}</h3>
-                      <div
-                        className={`w-6 h-6 rounded border-2 flex items-center justify-center ${quizData.problemAreas.includes(area) ? "bg-white border-white" : "border-white/30"
-                          }`}
-                      >
-                        {quizData.problemAreas.includes(area) && <CheckCircle className="h-4 w-4 text-lime-500" />}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className={styles.actionRow}>
-              <button
-                onClick={nextStep}
-                disabled={!canProceed()}
-                className={styles.primary}
-              >
-                Continuar <ArrowRight size={18} aria-hidden="true"/>
-              </button>
-            </div>
-          </div>
-        )
-
-      case 7: // Updated from 5
-        return (
-          <div className={styles.screen}>
-            <div className="text-center space-y-4">
-              <h2 className="text-2xl font-bold text-white">Você segue alguma dessas dietas?</h2>
-            </div>
-            <div className={styles.options}>
-              {[
-                { value: "vegetariano", label: "Vegetariano", desc: "Exclui carne", icon: "🌱" },
-                { value: "vegano", label: "Vegano", desc: "Exclui todos os produtos de origem animal", icon: "🌿" },
-                { value: "keto", label: "Keto", desc: "Baixo teor de carboidratos e alto teor de gordura", icon: "🥑" },
-                {
-                  value: "mediterraneo",
-                  label: "Mediterrâneo",
-                  desc: "Rico em alimentos à base de plantas",
-                  icon: "🫒",
-                },
-              ].map((diet) => (
-                <div
-                  role="button" tabIndex={0} onKeyDown={activateOption} aria-pressed={quizData.diet === diet.value}
-                  key={diet.value}
-                  className={`${styles.option} backdrop-blur-sm rounded-lg p-3 sm:p-4 md:p-6 cursor-pointer transition-all flex items-center space-x-3 sm:space-x-4 border ${quizData.diet === diet.value
-                    ? "border-2 border-lime-500 bg-lime-500/10"
-                    : "border border-white/10 bg-white/5"
-                    }`}
-                  onClick={() => {
-                    updateQuizData("diet", diet.value)
-                    nextStep()
-                  }}
-                >
-                  <span className="text-xl sm:text-2xl">{diet.icon}</span>
-                  <div>
-                    <h3 className="text-base sm:text-lg font-bold text-white">{diet.label}</h3>
-                    <p className="text-gray-400 text-sm sm:text-sm">{diet.desc}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="border-t border-gray-700 pt-3 sm:pt-4">
-              <div
-                role="button" tabIndex={0} onKeyDown={activateOption} aria-pressed={quizData.diet === "nao-sigo"}
-                className={`${styles.option} backdrop-blur-sm rounded-lg p-3 sm:p-4 md:p-6 cursor-pointer transition-all flex items-center space-x-3 sm:space-x-4 border ${quizData.diet === "nao-sigo"
-                  ? "border-2 border-red-500 bg-red-500/20"
-                  : "border border-white/10 bg-white/5"
-                  }`}
-                onClick={() => {
-                  updateQuizData("diet", "nao-sigo")
-                  nextStep()
-                }}
-              >
-                <X className="h-5 w-5 sm:h-6 sm:w-6 text-red-500" />
-
-                <h3 className="text-base sm:text-lg font-bold text-white">Não, não sigo dieta</h3>
-              </div>
-            </div>
-          </div>
-        )
-
-      case 8: // Updated from 7
-        return (
-          <div className={styles.screen}>
-            <div className="text-center space-y-4">
-              <h2 className="text-2xl font-bold text-white">Com que frequência você consome doces?</h2>
-              <p className="text-gray-300">Selecione uma opção</p>
-            </div>
-            <div className="space-y-4">
-              {[
-                { value: "esporadicamente", label: "Às vezes", icon: "🍬" },
-                { value: "com-frequencia", label: "Com frequência", icon: "🍭" },
-                { value: "todos-dias", label: "Todos os dias", icon: "🍫" },
-                { value: "nao-consumo", label: "Não consumo", icon: "🚫" },
-              ].map((freq) => (
-                <div
-                  role="button" tabIndex={0} onKeyDown={activateOption} aria-pressed={quizData.sugarFrequency.includes(freq.value)}
-                  key={freq.value}
-                  className={`${styles.option} backdrop-blur-sm rounded-lg p-6 cursor-pointer transition-all border ${quizData.sugarFrequency.includes(freq.value)
-                    ? "border-2 border-lime-500 bg-lime-500/10"
-                    : "border border-white/10 bg-white/5"
-                    }`}
-                  onClick={() => {
-                    updateQuizData("sugarFrequency", [freq.value])
-                    nextStep()
-                  }}
-                >
-                  <div className="flex items-center space-x-4">
-                    <span className="text-3xl">{freq.icon}</span>
-                    <h3 className="text-lg font-bold text-white">{freq.label}</h3>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )
-
-      case 9: // Updated from 8
-        return (
-          <div className={styles.screen}>
-            <div className="text-center space-y-4">
-              <h2 className="text-2xl font-bold text-white">Com que frequência você consome álcool?</h2>
-              <p className="text-gray-300">Selecione uma opção</p>
-            </div>
-            <div className="space-y-4">
-              {[
-                { value: "esporadicamente", label: "Às vezes", icon: "🍻" },
-                { value: "com-frequencia", label: "Com frequência", icon: "🥂" },
-                { value: "todos-dias", label: "Todos os dias", icon: "🍷" },
-                { value: "nao-consumo", label: "Não consumo", icon: "🚫" },
-              ].map((freq) => (
-                <div
-                  role="button" tabIndex={0} onKeyDown={activateOption} aria-pressed={quizData.alcoholFrequency === freq.value}
-                  key={freq.value}
-                  className={`${styles.option} backdrop-blur-sm rounded-lg p-6 cursor-pointer transition-all border ${quizData.alcoholFrequency === freq.value
-                    ? "border-2 border-lime-500 bg-lime-500/10"
-                    : "border border-white/10 bg-white/5"
-                    }`}
-                  onClick={() => {
-                    updateQuizData("alcoholFrequency", freq.value)
-                    nextStep()
-                  }}
-                >
-                  <div className="flex items-center space-x-4">
-                    <span className="text-3xl">{freq.icon}</span>
-                    <h3 className="text-lg font-bold text-white">{freq.label}</h3>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )
-
-      case 10: // Updated from 9
-        return (
-          <div className={styles.screen}>
-            <div className="text-center space-y-4">
-              <h2 className="text-2xl font-bold text-white">Quanta água você bebe por dia?</h2>
-            </div>
-            <div className="space-y-4">
-              {[
-                { value: "menos-2", label: "Menos de 2 copos", desc: "até 0,5 l", icon: Droplets },
-                { value: "2-6", label: "2-6 copos", desc: "0,5-1,5 l", icon: Droplets },
-                { value: "6-10", label: "7-10 copos", desc: "1,5-2,5 l", icon: Droplets },
-                { value: "mais-10", label: "Mais de 10 copos", desc: "mais de 2,5 l", icon: Droplets },
-              ].map((water) => {
-                const Icon = water.icon
-                return (
-                  <div
-                    role="button" tabIndex={0} onKeyDown={activateOption} aria-pressed={quizData.waterIntake === water.value}
-                    key={water.value}
-                    className={`${styles.option} backdrop-blur-sm rounded-lg p-6 cursor-pointer transition-all border ${quizData.waterIntake === water.value
-                      ? "border-2 border-lime-500 bg-lime-500/10"
-                      : "border border-white/10 bg-white/5"
-                      }`}
-                    onClick={() => {
-                      updateQuizData("waterIntake", water.value)
-                      nextStep()
-                    }}
-                  >
-                    <div className="flex items-center gap-4">
-                      <Icon className="w-8 h-8 text-blue-400 flex-shrink-0" />
-                      <div>
-                        <h3 className="text-lg font-bold text-white mb-1">{water.label}</h3>
-                        <p className="text-sm text-gray-400">{water.desc}</p>
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        )
-
-      case 11:
-        return (
-          <form className={styles.form} onSubmit={(event) => {
-            event.preventDefault()
-            if (!canProceed()) return
-            const calculatedTime = calculateTimeToGoal()
-            updateQuizData("height", normalizeHeight(quizData.height))
-            updateQuizData("timeToGoal", calculatedTime)
-            nextStep()
-          }}>
-            <div className="text-center space-y-4">
-              <h2>Conte mais sobre você</h2>
-              <p>Usamos suas medidas para personalizar o plano.</p>
-            </div>
-            <div className={styles.fieldGrid}>
-              <label className={styles.field}>
-                <span>Idade <small>anos</small></span>
-                <Input type="number" inputMode="numeric" min="16" max="80" placeholder="Ex.: 26"
-                  value={quizData.age || ""} onChange={(e) => updateQuizData("age", Number.parseInt(e.target.value, 10) || 0)} required/>
-              </label>
-              <label className={styles.field}>
-                <span>Altura <small>cm ou m</small></span>
-                <Input type="text" inputMode="decimal" placeholder="Ex.: 178 ou 1,78"
-                  value={quizData.height}
-                  onChange={(e) => setQuizData((prev) => ({ ...prev, height: e.target.value.replace(/[^\d.,]/g, "") }))}
-                  onBlur={(e) => updateQuizData("height", normalizeHeight(e.target.value))} required/>
-              </label>
-              <label className={styles.field}>
-                <span>Peso atual <small>kg</small></span>
-                <Input type="number" inputMode="decimal" min="1" max="500" step="0.1" placeholder="Ex.: 75"
-                  value={quizData.weight} onChange={(e) => updateQuizData("weight", e.target.value)} required/>
-              </label>
-              <label className={styles.field}>
-                <span>Peso desejado <small>kg</small></span>
-                <Input type="number" inputMode="decimal" min="1" max="500" step="0.1" placeholder="Ex.: 80"
-                  value={quizData.targetWeight} onChange={(e) => updateQuizData("targetWeight", e.target.value)} required/>
-              </label>
-            </div>
-            <aside className={styles.info}><Target aria-hidden="true" size={20}/><p>Sua meta é um ponto de partida. O progresso não precisa se resumir ao peso na balança.</p></aside>
-            <button type="submit" disabled={!canProceed()} className={styles.primary}>Continuar <ArrowRight size={18}/></button>
-          </form>
-        )
-
-      case 15: // Updated from 14
-        return (
-          <div className={styles.screen}>
-            <div className="text-center space-y-4">
-              <h2 className="text-2xl font-bold text-white">Qual seu nível de experiência com treinos?</h2>
-            </div>
-
-            <div className={styles.options}>
-              {[
-                {
-                  value: "beginner",
-                  label: "Iniciante",
-                  desc: "Menos de 6 meses de treino",
-                  icon: <Dumbbell className="w-6 h-6 text-lime-500" />,
-                },
-                {
-                  value: "intermediate",
-                  label: "Intermediário",
-                  desc: "6 meses a 2 anos de treino",
-                  icon: <Dumbbell className="w-6 h-6 text-lime-500" />,
-                },
-                {
-                  value: "advanced",
-                  label: "Avançado",
-                  desc: "Mais de 2 anos de treino",
-                  icon: <Dumbbell className="w-6 h-6 text-lime-500" />,
-                },
-              ].map((option) => (
-                <button
-                  type="button" aria-pressed={quizData.strengthTraining === option.value}
-                  key={option.value}
-                  onClick={() => {
-                    updateQuizData("strengthTraining", option.value)
-                    nextStep()
-                  }}
-                  className={`${styles.option} p-4 rounded-lg border-2 transition-all ${quizData.strengthTraining === option.value
-                    ? "border-lime-500 bg-lime-500/10"
-                    : "border-white/10 bg-white/5 hover:border-lime-500/50"
-                    }`}
-                >
-                  <div className="flex items-center space-x-3 sm:space-x-4">
-                    <div className="flex-shrink-0">{option.icon}</div>
-                    <div className="text-left flex-1">
-                      <h3 className="text-white font-medium">{option.label}</h3>
-                      <p className="text-white/50 text-sm mt-1">{option.desc}</p>
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-        )
-
-      case 16: {
-        const movementGroups = [
-          { field: "cardioFeeling", nested: "cardio", label: "Cardio", illustration: "cardio", negative: "avoid" },
-          { field: "strengthFeeling", nested: "pullups", label: "Flexões", illustration: "pullups", negative: "modify" },
-          { field: "stretchingFeeling", nested: "yoga", label: "Alongamentos", illustration: "yoga", negative: "skip" },
-        ] as const
-        return (
-          <div className={styles.form}>
-            <div className="text-center space-y-4">
-              <h2>Quais movimentos você prefere?</h2>
-              <p>Suas preferências ajudam a adaptar a experiência de treino e os ajustes futuros.</p>
-            </div>
-            {movementGroups.map(({ field, nested, label, illustration, negative }) => (
-              <fieldset key={field} className={styles.movementGroup}>
-                <legend>{label}</legend>
-                <div className={styles.movementContent}>
-                  <ExerciseIllustration type={illustration} className={styles.movementImage}/>
-                  <div className={styles.movementChoices}>
-                    {[{ value: "love", label: "Gosto" }, { value: "neutral", label: "Neutro" }, { value: negative, label: "Não gosto" }].map((option) => (
-                      <button type="button" key={option.value}
-                        aria-pressed={quizData[field] === option.value}
-                        className={styles.option}
-                        onClick={() => {
-                          updateQuizData(field, option.value)
-                          updateExercisePreference(nested, option.value)
-                        }}>
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </fieldset>
-            ))}
-            <button type="button" onClick={nextStep} disabled={!canProceed()} className={styles.primary}>Continuar <ArrowRight size={18}/></button>
-          </div>
-        )
-      }
-
-      case 19: // Updated from 18
-        return (
-          <div className={styles.screen}>
-            <div className="text-center space-y-4">
-              <h2 className="text-2xl font-bold text-white">
-                O que já dificultou a sua rotina de treino?
-              </h2>
-              <p className="text-gray-300">Selecione todos que se aplicam</p>
-            </div>
-            <div className="space-y-4">
-              {[
-                { value: "no-motivation", label: "Falta de motivação", icon: "�����" },
-                { value: "no-plan", label: "Não tinha um plano claro", icon: "📅" },
-                { value: "too-hard", label: "Meus treinos eram muito difíceis", icon: "🏋️" },
-                { value: "bad-training", label: "Treinamento ruim", icon: "👤" },
-              ].map((option) => (
-                <button
-                  type="button" aria-pressed={quizData.previousProblems.includes(option.value)}
-                  key={option.value}
-                  onClick={() =>
-                    updateQuizData(
-                      "previousProblems",
-                      quizData.previousProblems.includes(option.value)
-                        ? quizData.previousProblems.filter((p) => p !== option.value)
-                        : [...quizData.previousProblems.filter((p) => p !== "no-problems"), option.value],
-                    )
-                  }
-                  className={`${styles.option} w-full p-4 rounded-lg border-2 transition-all ${quizData.previousProblems.includes(option.value)
-                    ? "border-lime-500 bg-lime-500/10"
-                    : "border-white/10 bg-white/5 hover:border-lime-500/50"
-                    }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-white text-left">{option.label}</span>
-                    <div
-                      className={`w-6 h-6 rounded border-2 flex items-center justify-center ${quizData.previousProblems.includes(option.value) ? "bg-white border-white" : "border-white/30"
-                        }`}
-                    >
-                      {quizData.previousProblems.includes(option.value) && (
-                        <CheckCircle className="h-4 w-4 text-emerald-500" />
-                      )}
-                    </div>
-                  </div>
-                </button>
-              ))}
-              <button
-                type="button" aria-pressed={quizData.previousProblems.includes("no-problems")}
-                onClick={() => {
-                  updateQuizData("previousProblems", ["no-problems"])
-                  nextStep()
-                }}
-                className={`${styles.option} w-full p-4 rounded-lg border-2 transition-all ${quizData.previousProblems.includes("no-problems")
-                  ? "border-red-500 bg-red-500/10"
-                  : "border-white/10 bg-white/5 hover:border-red-500/50"
-                  }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-white text-left">Não, eu não tenho</span>
-                  <div
-                    className={`w-6 h-6 rounded border-2 flex items-center justify-center ${quizData.previousProblems.includes("no-problems")
-                      ? "bg-red-500 border-red-500"
-                      : "border-white/30"
-                      }`}
-                  >
-                    {quizData.previousProblems.includes("no-problems") && <X className="h-4 w-4 text-white" />}
-                  </div>
-                </div>
-              </button>
-            </div>
-            <div className={styles.actionRow}>
-              <button
-                onClick={nextStep}
-                disabled={!canProceed()}
-                className={styles.primary}
-              >
-                Continuar <ArrowRight size={18} aria-hidden="true"/>
-              </button>
-            </div>
-          </div>
-        )
-
-      case 20: // Updated from 19
-        return (
-          <div className={styles.screen}>
-            <div className="text-center space-y-4">
-              <h2 className="text-2xl font-bold text-white">O que mais você gostaria de melhorar?</h2>
-              <p className="text-gray-400 text-sm">
-                Selecione os objetivos extras que fazem sentido para você.
-              </p>
-            </div>
-            <div className="space-y-4">
-              {[
-                { value: "better-sleep", label: "Melhorar o sono", icon: "😴" },
-                { value: "feel-healthier", label: "Ter mais saúde", icon: "➕" },
-                { value: "reduce-stress", label: "Reduzir o estresse", icon: "🧘" },
-                { value: "increase-energy", label: "Ter mais energia", icon: "⚡" },
-              ].map((option) => (
-                <button
-                  type="button" aria-pressed={quizData.additionalGoals.includes(option.value)}
-                  key={option.value}
-                  onClick={() =>
-                    updateQuizData(
-                      "additionalGoals",
-                      quizData.additionalGoals.includes(option.value)
-                        ? quizData.additionalGoals.filter((g) => g !== option.value)
-                        : [...quizData.additionalGoals.filter((g) => g !== "none"), option.value],
-                    )
-                  }
-                  className={`${styles.option} w-full p-4 rounded-lg border-2 transition-all ${quizData.additionalGoals.includes(option.value)
-                    ? "border-lime-500 bg-lime-500/10"
-                    : "border-white/10 bg-white/5 hover:border-lime-500/50"
-                    }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-white text-left">{option.label}</span>
-                    <div
-                      className={`w-6 h-6 rounded border-2 flex items-center justify-center ${quizData.additionalGoals.includes(option.value) ? "bg-white border-white" : "border-white/30"
-                        }`}
-                    >
-                      {quizData.additionalGoals.includes(option.value) && (
-                        <CheckCircle className="h-4 w-4 text-emerald-500" />
-                      )}
-                    </div>
-                  </div>
-                </button>
-              ))}
-              <button
-                type="button" aria-pressed={quizData.additionalGoals.includes("none")}
-                onClick={() => {
-                  updateQuizData("additionalGoals", ["none"])
-                  nextStep()
-                }}
-                className={`${styles.option} w-full p-4 rounded-lg border-2 transition-all ${quizData.additionalGoals.includes("none")
-                  ? "border-red-500 bg-red-500/10"
-                  : "border-white/10 bg-white/5 hover:border-red-500/50"
-                  }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-white text-left">Nenhuma das acima</span>
-                  <div
-                    className={`w-6 h-6 rounded border-2 flex items-center justify-center ${quizData.additionalGoals.includes("none") ? "bg-red-500 border-red-500" : "border-white/30"
-                      }`}
-                  >
-                    {quizData.additionalGoals.includes("none") && <X className="h-4 w-4 text-white" />}
-                  </div>
-                </div>
-              </button>
-            </div>
-            <div className={styles.actionRow}>
-              <button
-                onClick={nextStep}
-                disabled={!canProceed()}
-                className={styles.primary}
-              >
-                Continuar <ArrowRight size={18} aria-hidden="true"/>
-              </button>
-            </div>
-          </div>
-        )
-
-      case 21: // Updated from 20
-        return (
-          <div className={styles.screen}>
-            <div className="text-center space-y-4">
-              <h2 className="text-2xl font-bold text-white">Que equipamentos você tem acesso?</h2>
-              <p className="text-gray-300">Selecione todos que se aplicam</p>
-            </div>
-            <div className="space-y-4">
-              {[
-                { value: "gym", label: "Academia completa" },
-                { value: "dumbbells", label: "Halteres" },
-                { value: "bodyweight", label: "Apenas peso corporal" },
-              ].map((option) => (
-                <button
-                  type="button" aria-pressed={quizData.equipment.includes(option.value)}
-                  key={option.value}
-                  onClick={() =>
-                    updateQuizData(
-                      "equipment",
-                      quizData.equipment.includes(option.value)
-                        ? quizData.equipment.filter((e) => e !== option.value)
-                        : [...quizData.equipment, option.value],
-                    )
-                  }
-                  className={`${styles.option} w-full p-4 rounded-lg border-2 transition-all ${quizData.equipment.includes(option.value)
-                    ? "border-lime-500 bg-lime-500/10"
-                    : "border-white/10 bg-white/5 hover:border-lime-500/50"
-                    }`}
-                >
-                  <span className="text-white">{option.label}</span>
-                </button>
-              ))}
-            </div>
-            <div className={styles.actionRow}>
-              <button
-                onClick={nextStep}
-                disabled={!canProceed()}
-                className={styles.primary}
-              >
-                Continuar <ArrowRight size={18} aria-hidden="true"/>
-              </button>
-            </div>
-          </div>
-        )
-
-      case 22: // Updated from 21
-        return (
-          <div className={styles.screen}>
-            <div className="text-center space-y-4">
-              <h2 className="text-2xl md:text-3xl font-bold text-white">Qual é o seu tempo disponível para treino?</h2>
-              <p className="text-gray-300">Quanto tempo você pode dedicar por sessão?</p>
-            </div>
-
-            <div className={styles.options}>
-              {[
-                {
-                  value: "15-30",
-                  label: "15-30 minutos",
-                  desc: "Treinos rápidos e eficientes",
-                  icon: <Clock className="w-6 h-6 text-lime-500" />,
-                },
-                {
-                  value: "30-45",
-                  label: "30-45 minutos",
-                  desc: "Tempo ideal para maioria dos treinos",
-                  icon: <Clock className="w-6 h-6 text-lime-500" />,
-                },
-                {
-                  value: "45-60",
-                  label: "45-60 minutos",
-                  desc: "Treinos completos e detalhados",
-                  icon: <Clock className="w-6 h-6 text-lime-500" />,
-                },
-                {
-                  value: "60+",
-                  label: "Mais de 60 minutos",
-                  desc: "Treinos extensos e avançados",
-                  icon: <Clock className="w-6 h-6 text-lime-500" />,
-                },
-              ].map((option) => (
-                <button
-                  type="button" aria-pressed={quizData.workoutTime === option.value}
-                  key={option.value}
-                  onClick={() => {
-                    updateQuizData("workoutTime", option.value)
-                    nextStep()
-                  }}
-                  className={`${styles.option} p-4 rounded-lg border-2 transition-all ${quizData.workoutTime === option.value
-                    ? "border-lime-500 bg-lime-500/10"
-                    : "border-white/10 bg-white/5 hover:border-lime-500/50 backdrop-blur-sm"
-                    }`}
-                >
-                  <div className="flex items-center space-x-3 sm:space-x-4">
-                    <div className="flex-shrink-0">{option.icon}</div>
-                    <div className="text-left flex-1">
-                      <h3 className="text-white font-medium">{option.label}</h3>
-                      <p className="text-white/50 text-sm mt-1">{option.desc}</p>
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-        )
-
-      case 23:
-        return (
-          <div className={styles.form}>
-            <div className="text-center space-y-4">
-              <h2>Quantos dias por semana você pode treinar?</h2>
-              <p>Escolha uma frequência que faça sentido na sua rotina.</p>
-            </div>
-            <div className={styles.daySelector} role="group" aria-label="Dias de treino por semana">
-              {[1,2,3,4,5,6,7].map((day) => (
-                <button key={day} type="button" className={styles.day} aria-pressed={Number(quizData.trainingDays) === day}
-                  onClick={() => updateQuizData("trainingDays", String(day))}>
-                  {day}<small>{day === 1 ? "dia" : "dias"}</small>
-                </button>
-              ))}
-            </div>
-            <button type="button" onClick={nextStep} disabled={!canProceed()} className={styles.primary}>Continuar <ArrowRight size={18}/></button>
-          </div>
-        )
-
-      case 24: // Updated from 22
-        return (
-          <div className={styles.screen}>
-            <div className="text-center space-y-4">
-              <h2 className="text-2xl font-bold text-white">Quais alimentos você gosta de comer?</h2>
-              <p className="text-gray-300 text-sm">
-                Vamos criar um plano alimentar com base nas suas preferências. Você sempre poderá ajustá-lo
-                posteriormente.
-              </p>
-            </div>
-
-            {/* Toggle switch */}
-            <div className="flex items-center justify-between bg-white/5 backdrop-blur-sm rounded-lg p-4 border border-white/10">
-              <span className="text-white font-medium">Deixar o FitGoal escolher</span>
-              <button
-                type="button"
-                role="switch"
-                aria-label="Deixar o FitGoal escolher os alimentos"
-                aria-checked={Boolean(quizData.letMadMusclesChoose)}
-                onClick={() => updateQuizData("letMadMusclesChoose", !quizData.letMadMusclesChoose)}
-                className={`relative inline-flex h-8 w-14 items-center rounded-full transition-colors ${quizData.letMadMusclesChoose ? "bg-lime-500" : "bg-gray-600"
-                  }`}
-              >
-                <span
-                  className={`inline-block h-6 w-6 transform rounded-full bg-white transition-transform ${quizData.letMadMusclesChoose ? "translate-x-7" : "translate-x-1"
-                    }`}
-                />
-              </button>
-            </div>
-
-            {/* Food categories */}
-            <div className={styles.foodCategories}>
-              {/* Vegetables */}
-              <div>
-                <h3 className="text-white font-bold mb-3">Vegetais</h3>
-                <div className="flex flex-wrap gap-2">
-                  {["Brócolis", "Alface", "Cebola", "Pimentão", "Repolho", "Cenoura", "Tomate"].map((item) => (
-                    <button
-                      type="button" aria-pressed={quizData.foodPreferences.vegetables.includes(item)}
-                      key={item}
-                      onClick={() => {
-                        const current = quizData.foodPreferences.vegetables
-                        const updated = current.includes(item) ? current.filter((i) => i !== item) : [...current, item]
-                        updateQuizData("foodPreferences", { ...quizData.foodPreferences, vegetables: updated })
-                      }}
-                      className={`${styles.chip} px-4 py-2 rounded-full border-2 transition-all ${quizData.foodPreferences.vegetables.includes(item)
-                        ? "border-lime-500 bg-lime-500/10 text-white"
-                        : "border-gray-300 bg-transparent text-white hover:bg-gray-300/10"
-                        }`}
-                    >
-                      {item}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Grains */}
-              <div>
-                <h3 className="text-white font-bold mb-3">Grãos e cereais</h3>
-                <div className="flex flex-wrap gap-2">
-                  {["Arroz", "Quinoa", "Cuscuz", "Fubá", "Farinha"].map((item) => (
-                    <button
-                      type="button" aria-pressed={quizData.foodPreferences.grains.includes(item)}
-                      key={item}
-                      onClick={() => {
-                        const current = quizData.foodPreferences.grains
-                        const updated = current.includes(item) ? current.filter((i) => i !== item) : [...current, item]
-                        updateQuizData("foodPreferences", { ...quizData.foodPreferences, grains: updated })
-                      }}
-                      className={`${styles.chip} px-4 py-2 rounded-full border-2 transition-all ${quizData.foodPreferences.grains.includes(item)
-                        ? "border-lime-500 bg-lime-500/10 text-white"
-                        : "border-gray-300 bg-transparent text-white hover:bg-gray-300/10"
-                        }`}
-                    >
-                      {item}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Ingredients */}
-              <div>
-                <h3 className="text-white font-bold mb-3">Ingredientes</h3>
-                <div className="flex flex-wrap gap-2">
-                  {["Abacate", "Feijões", "Ovos", "Aveia", "Granola", "Queijo", "Leite", "Leite vegetal"].map(
-                    (item) => (
-                      <button
-                        type="button" aria-pressed={quizData.foodPreferences.ingredients.includes(item)}
-                        key={item}
-                        onClick={() => {
-                          const current = quizData.foodPreferences.ingredients
-                          const updated = current.includes(item)
-                            ? current.filter((i) => i !== item)
-                            : [...current, item]
-                          updateQuizData("foodPreferences", { ...quizData.foodPreferences, ingredients: updated })
-                        }}
-                        className={`${styles.chip} px-4 py-2 rounded-full border-2 transition-all ${quizData.foodPreferences.ingredients.includes(item)
-                          ? "border-lime-500 bg-lime-500/10 text-white"
-                          : "border-gray-300 bg-transparent text-white hover:bg-gray-300/10"
-                          }`}
-                      >
-                        {item}
-                      </button>
-                    ),
-                  )}
-                  {/* </CHANGE> */}
-                </div>
-              </div>
-
-              {/* Meats and Fish - Optional */}
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-white font-bold">Carnes e peixes</h3>
-                  <span className="text-gray-400 text-sm">Opcional</span>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {["Carne moida", "Carne bovina", "Frango", "Carne de porco", "Peixe"].map((item) => (
-                    <button
-                      type="button" aria-pressed={quizData.foodPreferences.meats.includes(item)}
-                      key={item}
-                      onClick={() => {
-                        const current = quizData.foodPreferences.meats
-                        const updated = current.includes(item) ? current.filter((i) => i !== item) : [...current, item]
-                        updateQuizData("foodPreferences", { ...quizData.foodPreferences, meats: updated })
-                      }}
-                      className={`${styles.chip} px-4 py-2 rounded-full border-2 transition-all ${quizData.foodPreferences.meats.includes(item)
-                        ? "border-lime-500 bg-lime-500/10 text-white"
-                        : "border-gray-300 bg-transparent text-white hover:bg-gray-300/10"
-                        }`}
-                    >
-                      {item}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Fruits and Berries - Optional */}
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-white font-bold">Frutas</h3>
-                  <span className="text-gray-400 text-sm">Opcional</span>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {[
-                    "Maçã",
-                    "Pera",
-                    "Kiwi",
-                    "Bananas",
-                    "Caqui",
-                    "Pêssego",
-                    "Frutas vermelhas",
-                    "Uva",
-                    "Romã",
-                    "Frutas tropicais (abacaxi, mamão, pitaya)",
-                  ].map((item) => (
-                    <button
-                      type="button" aria-pressed={quizData.foodPreferences.fruits.includes(item)}
-                      key={item}
-                      onClick={() => {
-                        const current = quizData.foodPreferences.fruits
-                        const updated = current.includes(item) ? current.filter((i) => i !== item) : [...current, item]
-                        updateQuizData("foodPreferences", { ...quizData.foodPreferences, fruits: updated })
-                      }}
-                      className={`${styles.chip} px-4 py-2 rounded-full border-2 transition-all ${quizData.foodPreferences.fruits.includes(item)
-                        ? "border-lime-500 bg-lime-500/10 text-white"
-                        : "border-gray-300 bg-transparent text-white hover:bg-gray-300/10"
-                        }`}
-                    >
-                      {item}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Continue button */}
-            <div className={styles.foodActions}>
-              <button
-                onClick={nextStep}
-                disabled={!canProceed()}
-                className={styles.primary}
-              >
-                Continuar <ArrowRight size={18} aria-hidden="true"/>
-              </button>
-            </div>
-          </div>
-        )
-
-      case 25: // Updated from 23
-        return (
-          <div className={styles.screen}>
-            <div className="text-center space-y-4">
-              <h2 className="text-2xl font-bold text-white">Você possui alergias ou restrições alimentares?</h2>
-            </div>
-            <div className="space-y-4">
-              <div
-                role="button" tabIndex={0} onKeyDown={activateOption} aria-pressed={quizData.allergies === "sim"}
-                className={`${styles.option} backdrop-blur-sm rounded-lg p-6 cursor-pointer transition-all flex items-center space-x-3 sm:space-x-4 border-2 hover:border-lime-400 ${quizData.allergies === "sim" ? "border-lime-500 bg-lime-500/10" : "border-white/10 bg-white/5"
-                  }`}
-                onClick={() => {
-                  updateQuizData("allergies", "sim")
-                  markInteraction()
-                  setCurrentStep(26)
-                }}
-              >
-                <CheckCircle
-                  className={`h-6 w-6 flex-shrink-0 ${quizData.allergies === "sim" ? "text-lime-500" : "text-gray-500"}`}
-                />
-                <h3 className="text-lg font-bold text-white">Sim, possuo alergias ou restrições</h3>
-              </div>
-              <div
-                role="button" tabIndex={0} onKeyDown={activateOption} aria-pressed={quizData.allergies === "nao"}
-                className={`${styles.option} backdrop-blur-sm rounded-lg p-6 cursor-pointer transition-all flex items-center space-x-3 sm:space-x-4 border-2 hover:border-red-400 ${quizData.allergies === "nao" ? "border-red-500 bg-red-500/20" : "border-white/10 bg-white/5"
-                  }`}
-                onClick={() => {
-                  updateQuizData("allergies", "nao")
-                  updateQuizData("allergyDetails", "")
-                  markInteraction()
-                  setCurrentStep(27)
-                }}
-              >
-                <X
-                  className={`h-6 w-6 flex-shrink-0 ${quizData.allergies === "nao" ? "text-red-500" : "text-gray-500"}`}
-                />
-                <h3 className="text-lg font-bold text-white">Não possuo alergias ou restrições</h3>
-              </div>
-            </div>
-          </div>
-        )
-
-      case 26: // Updated from 24
-        if (quizData.allergies !== "sim") {
-          return null
-        }
-        return (
-          <div className={styles.screen}>
-            <div className="text-center space-y-4">
-              <h2 className="text-2xl font-bold text-white">Quais são suas alergias ou restrições alimentares?</h2>
-              <p className="text-gray-300">Descreva suas alergias, intolerâncias ou restrições alimentares</p>
-            </div>
-            <div className="space-y-6">
-              <Textarea
-                aria-label="Detalhes de alergias ou restrições alimentares"
-                placeholder="Ex.: Alergia a amendoim, intolerância à lactose…"
-                value={quizData.allergyDetails}
-                onChange={(e) => updateQuizData("allergyDetails", e.target.value)}
-                className="
-                w-full p-3 sm:p-4 text-lg sm:text-xl text-center bg-white/5 backdrop-blur-sm border border-white/10 rounded-lg text-white font-bold focus:border-lime-500 focus:outline-none placeholder:text-gray-500
-                
-                [--muted-foreground:theme(colors.gray.500)]
-                "
-              />
-            </div>
-            <div className={styles.actionRow}>
-              <button
-                onClick={nextStep}
-                disabled={!canProceed()}
-                className={styles.primary}
-              >
-                Continuar <ArrowRight size={18} aria-hidden="true"/>
-              </button>
-            </div>
-          </div>
-        )
-
-      case 27: // Updated from 25. Now Supplement Interest
+  const sex=quizData.gender==="mulher"?"female":"male"
+  const art=(name:string)=>"/images/"+name+".webp"
+  const heading=(title:string,desc?:string,kicker=phases[phase],center=false)=><QuizHeading title={title} desc={desc} kicker={kicker} center={center}/>
+  const options=(rows:VisualOption[],selected:string|string[],onSelect:(value:string)=>void,layout="",multi=false)=><VisualOptions options={rows} selected={selected} onSelect={onSelect} layout={layout} multi={multi}/>
+  const choose=(field:keyof QuizData,value:string)=>{updateQuizData(field,value);if(currentStep===10)setMeasurePart("age");nextStep()}
+  const toggle=(field:"problemAreas"|"previousProblems"|"additionalGoals"|"equipment",value:string,exclusive?:string)=>{
+    const values=quizData[field]
+    if(exclusive&&value===exclusive&&field!=="problemAreas"){updateQuizData(field,[value]);nextStep();return}
+    updateQuizData(field,value===exclusive?(values.includes(value)?[]:[value]):values.includes(value)?values.filter(v=>v!==value):[...values.filter(v=>v!==exclusive),value])
+  }
+  const validMeasures=()=>{
+    if(measurePart==="age")return Number.isInteger(quizData.age)&&quizData.age>=16&&quizData.age<=80
+    if(measurePart==="height"){const h=Number(normalizeHeight(quizData.height));return Number.isFinite(h)&&h>=50&&h<=250}
+    return canProceed()
+  }
+  const completeContact=()=>{
+    if(!canProceed())return
+    updateQuizData("name",quizData.name.trim())
+    updateQuizData("email",lockedAccountEmail||quizData.email.trim())
+    setShowPaper(true)
+    nextStep()
+  }
+  const continueVisual=()=>{
+    if(isSubmitting)return
+    if(checkpoint!==null){continueCheckpoint();return}
+    if(currentStep===11){
+      if(!validMeasures())return
+      if(measurePart==="age"){setMeasurePart("height");return}
+      if(measurePart==="height"){setMeasurePart("weights");return}
+      const calculatedTime=calculateTimeToGoal()
+      updateQuizData("height",normalizeHeight(quizData.height))
+      updateQuizData("timeToGoal",calculatedTime)
+      nextStep();return
+    }
+    if(currentStep===28){completeContact();return}
+    if(currentStep===30){if(showPaper){setShowPaper(false);return}void handleSubmit();return}
+    if(canProceed())nextStep()
+  }
+  const backVisual=()=>{
+    if(isSubmitting)return
+    if(checkpoint!==null){prevStep();return}
+    if(currentStep===1){return}
+    if(currentStep===11&&measurePart!=="age"){setMeasurePart(measurePart==="weights"?"height":"age");return}
+    if(currentStep===30&&!showPaper){setShowPaper(true);return}
+    if(currentStep===15)setMeasurePart("weights")
+    prevStep()
+  }
+  const selectedDayCount=Number(quizData.trainingDays)||0
+  const goalsLabel=quizData.goal.map(v=>GOALS[v]||v).join(" · ")
+  const dietLabel=DIETS[quizData.diet]||"A definir"
+  const workoutLabel=TIMES[quizData.workoutTime]||"A definir"
+  const equipmentLabel=quizData.equipment.map(v=>EQUIP[v]||v).join(" · ")
+  const deadline=goalPlanningScenario({current:quizData.weight,target:quizData.targetWeight,direction:goalDirection(quizData.goal),age:quizData.age,height:quizData.height,experience:quizData.strengthTraining||quizData.experience,weightUnit:quizData.weightUnit})
+  const mismatch=quizData.goal.includes("ganhar-massa")!==quizData.goal.includes("perder-peso")&&((quizData.goal.includes("ganhar-massa")&&Number(quizData.targetWeight)<Number(quizData.weight))||(quizData.goal.includes("perder-peso")&&Number(quizData.targetWeight)>Number(quizData.weight)))
+  const renderPaper=()=>{
+    const favorites=Object.values(quizData.foodPreferences).flat()
+    const favoriteLabel=(favorites.slice(0,5).join(", ")+(favorites.length>5?" + "+(favorites.length-5):""))||"Deixar o FitGoal escolher"
+    const line=(row:number,label:string,content:ReactNode,extra?:ReactNode)=><div className="paper-line" style={{"--row":row} as CSSProperties}><span>{label}</span>{content}{extra}</div>
+    return <div className="paper-scene"><div className="paper-scene-title"><span>SEU PERFIL</span><h1>{quizData.name.trim()||"Sua ficha"}, sua ficha ganhou forma.</h1><p>Um ponto de partida, do seu jeito.</p></div><div className="paper-stage v3-paper"><div className="paper-sheet"><div className="paper-clip" aria-hidden="true"/><div className="paper-head"><div className="paper-logo"><img src="/brand/logo-primary.svg" alt="FitGoal"/></div><div className="paper-head-right"><span>RESUMO DO PERFIL<br/><b>{new Date().toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"})}</b></span><div className="paper-model-thumb"><img className="paper-model" src={art(sex==="female"?"wbody":"body")} alt="Modelo ilustrativo FitGoal"/></div></div></div><div className="paper-rule"/>
+    {line(1,"NOME",<strong className="paper-name">{quizData.name}</strong>,<small className="paper-extra"><b>E-mail:</b> {lockedAccountEmail||quizData.email}</small>)}
+    {line(2,"OBJETIVO",<strong>{goalsLabel}</strong>)}
+    {line(3,"PESO ATUAL → DESEJADO",<strong>{quizData.weight} kg → {quizData.targetWeight} kg</strong>,deadline?.kind==="weight"?<small className="paper-extra"><b>Prazo estimado:</b> {deadline.label} · provisório</small>:null)}
+    {line(4,"MINHA SEMANA",<div className="paper-days">{["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"].map((day,i)=><div className={calendarDays.includes(i)?"chosen":""} key={day} style={{"--day":i} as CSSProperties}><span>{day}</span><i>{calendarDays.includes(i)?pic("check"):"–"}</i></div>)}</div>)}
+    {line(5,"TREINO",<strong>{workoutLabel} · {equipmentLabel}</strong>)}
+    {line(6,"ALIMENTAÇÃO E PREFERÊNCIAS",<strong>{dietLabel}</strong>,<small>{favoriteLabel}</small>)}
+    {line(7,"AJUSTES",<strong>{quizData.allergies==="sim"?"Restrições informadas":"Sem restrições indicadas"} · {quizData.wantsSupplement==="sim"?"Considerar suplementos":"Sem suplementos"}</strong>)}
+    <div className="paper-bottom"><span>FITGOAL / IZA</span><span className="paper-sign">Sua jornada</span><span className="paper-preview-stamp">FITGOAL<br/><b>PERFIL</b></span></div><p className="paper-disclaimer">Resumo das suas escolhas. Não é uma avaliação clínica nem um plano gerado.</p></div></div></div>
+  }
+  const renderStep=()=>{
+    switch(currentStep){
+      case 1:return <>{heading("Qual é o seu gênero?",undefined,"SEU PERFIL",true)}{options([{value:"homem",label:"Homens",art:art("male-gender-icon")},{value:"mulher",label:"Mulheres",art:art("female-gender-icon")}],quizData.gender,v=>choose("gender",v),"two art-list art-gender")}</>
+      case 2:return <>{heading("Qual imagem mais se aproxima do seu perfil?","Escolha uma referência visual. Ela não determina seu potencial físico.")}{options([{value:"ectomorfo",label:"Ectomorfo",desc:"Estrutura mais estreita",art:art(sex+"-ectomorph-real-new")},{value:"mesomorfo",label:"Mesomorfo",desc:"Estrutura intermediária",art:art(sex+"-mesomorph-real-new")},{value:"endomorfo",label:"Endomorfo",desc:"Estrutura mais ampla",art:art(sex+"-endomorph-real-new")}],quizData.bodyType,v=>choose("bodyType",v),"two art-list art-bodyType")}</>
+      case 3:return <>{heading("O que você quer conquistar?","Escolha os objetivos que fazem sentido para você. Pode selecionar mais de um.")}{options(Object.entries(GOALS).map(([value,label],i)=>({value,label,art:art(["calories-icon",sex==="female"?"slim-body-icon":"body-icon","better-health-icon","training-icon"][i])})),quizData.goal,v=>handleArrayUpdate("goal",v,!quizData.goal.includes(v)),"two art-list art-goals",true)}</>
+      case 4:return <>{heading("Como seu peso costuma variar?","Pense na sua experiência. A resposta ajuda a entender suas preferências e histórico.")}{options([{value:"gain-fast-lose-slow",label:"Ganho peso rápido, mas perco devagar",icon:pic("rise","custom")},{value:"gain-lose-easily",label:"Ganho e perco peso facilmente",icon:pic("cycle","custom")},{value:"struggle-to-gain",label:"Tenho dificuldade para ganhar peso ou músculos",icon:pic("hard","custom")}].map(o=>({...o,extra:"tendency-color"})),quizData.weightChangeType,v=>choose("weightChangeType",v))}</>
+      case 5:return <>{heading("Tem uma estimativa de gordura corporal?","Se souber, indique uma faixa aproximada. A ilustração é apenas visual, não mede nem diagnostica.","ESTIMATIVA OPCIONAL")}<div className="range-card fat-original"><div className="fat-image-stage"><div className="fat-glow"/><img className="fat-model" src={getBodyFatImage()} alt="Modelo ilustrativo FitGoal"/></div><div className="range-display"><strong>{bodyFatUnknown?"—":getBodyFatRange()}</strong><span>estimativa</span></div><input type="range" min="5" max="45" step="1" value={quizData.bodyFat} aria-label="Percentual aproximado de gordura corporal" onChange={e=>{setBodyFatUnknown(false);updateQuizData("bodyFat",Number(e.target.value))}}/><div className="range-labels"><span>5%</span><span>45%</span></div><div className="range-pick"><button type="button" className={bodyFatUnknown?"selected":""} onClick={()=>{setBodyFatUnknown(true);updateQuizData("bodyFat",initialQuizData.bodyFat)}}>Não sei informar</button></div><p className="range-desc">{bodyFatUnknown?"Usaremos a referência inicial ilustrativa da plataforma, não uma medição.":"Imagens ilustrativas, não são uma medição corporal."}</p></div></>
+      case 6:return <>{heading("Quais regiões quer priorizar?","Selecione uma ou várias. Isso indica preferência de treino, não define seu corpo.")}<div className="body-map real-body-map"><div className="body-visual"><FocusFigure female={sex==="female"} areas={quizData.problemAreas}/></div><div className="body-picks">{options(FOCUS_REGIONS.map(v=>({value:v,label:v,icon:pic("target")})),quizData.problemAreas,v=>toggle("problemAreas",v,"Tudo"),"",true)}<p className="focus-count">{quizData.problemAreas.length} região(ões) selecionada(s)</p></div></div></>
+      case 7:return <>{heading("Você segue alguma dessas dietas?","Sua rotina e escolhas importam. Selecione o tipo que já segue ou prefere.")}{options(Object.entries(DIETS).map(([value,label],i)=>({value,label,desc:["Sem carne ou peixe","Sem alimentos de origem animal","Poucos carboidratos, mais gorduras","Vegetais, grãos, peixes e azeite","Não sigo uma dieta específica"][i],icon:emoji(["🌱","🌿","🥑","🫒","🍽️"][i]),extra:"emoji-option"})),quizData.diet,v=>choose("diet",v))}</>
+      case 8:case 9:{const sweets=currentStep===8;return <>{heading(sweets?"Qual a frequência de consumo de doces?":"Com que frequência consome álcool?",sweets?"Aqui não existe certo ou errado. Queremos entender seus hábitos.":"Essa informação contextualiza sua rotina alimentar.")}{options(["esporadicamente","com-frequencia","todos-dias","nao-consumo"].map((value,i)=>({value,label:["Às vezes","Com frequência","Todos os dias","Não consumo"][i],icon:emoji((sweets?["🍬","🍭","🍫","🚫"]:["🍻","🥂","🍷","🚫"])[i]),extra:"emoji-option"})),sweets?quizData.sugarFrequency:quizData.alcoholFrequency||"",v=>{if(sweets){updateQuizData("sugarFrequency",[v]);nextStep()}else choose("alcoholFrequency",v)})}</>}
+      case 10:return <>{heading("Quanta água costuma beber por dia?","Considere o volume aproximado de água na sua rotina.")}{options(["menos-2","2-6","6-10","mais-10"].map((value,i)=>({value,label:["Menos de 2 copos","2 a 6 copos","7 a 10 copos","Mais de 10 copos"][i],desc:["Até 0,5 L","0,5 a 1,5 L","1,5 a 2,5 L","Mais de 2,5 L"][i],icon:pic(["waterGlass","waterDrop","waterBottle","waterPitcher"][i],"line"),extra:"color-water-option"})),quizData.waterIntake,v=>choose("waterIntake",v))}</>
+      case 11:return <>{heading(measurePart==="age"?"Qual é a sua data de nascimento?":measurePart==="height"?"Qual a sua altura?":"Qual é seu peso atual e desejado?",measurePart==="age"?"Usamos somente a idade nesta experiência.":measurePart==="height"?"Ajuste o valor arrastando a régua ou digitando.":"Informe os dois valores. O progresso não se resume ao peso na balança.",measurePart==="age"?"SOBRE VOCÊ":"SUAS MEDIDAS")}<MeasuresStep part={measurePart} age={quizData.age} height={quizData.height} weight={quizData.weight} targetWeight={quizData.targetWeight} gender={quizData.gender} onAge={v=>updateQuizData("age",v)} onHeight={v=>updateQuizData("height",v)} onWeight={v=>updateQuizData("weight",v)} onTargetWeight={v=>updateQuizData("targetWeight",v)}/>{measurePart==="weights"&&mismatch&&<p className="weight-warning" role="status">Objetivo e pesos indicam direções diferentes. Você pode seguir; não exibiremos prazo estimado.</p>}</>
+      case 15:return <>{heading("Qual é seu nível de experiência com treinos?","Pense no quanto você já conhece e pratica atividade física.")}{options([{value:"beginner",label:"Iniciante",desc:"Menos de 6 meses",icon:pic("plate","custom"),extra:"experience-color experience-color-0"},{value:"intermediate",label:"Intermediário",desc:"6 meses a 2 anos",icon:pic("dumbbell"),extra:"experience-color experience-color-1"},{value:"advanced",label:"Avançado",desc:"Mais de 2 anos",icon:<span className="color-emoji v13-native-arm">💪</span>,extra:"experience-color experience-color-2"}],quizData.strengthTraining||"",v=>choose("strengthTraining",v))}</>
+      case 16:return <>{heading("Quais movimentos você prefere?","Escolha como se sente em relação a cada tipo de atividade. O plano deve respeitar suas preferências.")}{([{field:"cardioFeeling",nested:"cardio",label:"Cardio",image:"cardio",negative:"avoid"},{field:"strengthFeeling",nested:"pullups",label:"Flexões",image:"pullup",negative:"modify"},{field:"stretchingFeeling",nested:"yoga",label:"Alongamento",image:"stretching",negative:"skip"}] as const).map(({field,nested,label,image,negative})=><div key={field} className="preference-group real-preference"><div className="preference-hero"><img className="preference-model" src={art(sex+"-"+image+"-real")} alt={"Ilustração "+label}/><h3>{label}</h3></div><div className="segmented">{["love","neutral",negative].map((value,i)=><button key={value} type="button" aria-pressed={quizData[field]===value} className={quizData[field]===value?"selected":""} onClick={()=>{updateQuizData(field,value);updateExercisePreference(nested,value)}}>{["Gosto","Neutro","Não gosto"][i]}</button>)}</div></div>)}</>
+      case 19:return <>{heading("O que mais dificultou sua evolução antes?","Pode escolher mais de uma opção ou pular se já se sentir bem com sua rotina.")}{options(["no-motivation","no-plan","too-hard","bad-training","no-problems"].map((value,i)=>({value,label:["Falta de motivação","Não tinha plano claro","Meus treinos eram muito difíceis","Treinamento ruim","Não tive dificuldades"][i],icon:pic(["bolt","brain","dumbbell","info","check"][i])})),quizData.previousProblems,v=>toggle("previousProblems",v,"no-problems"),"",true)}</>
+      case 20:return <>{heading("O que mais você quer melhorar?","Defina prioridades além do treino e da alimentação.")}{options(["better-sleep","feel-healthier","reduce-stress","increase-energy","none"].map((value,i)=>({value,label:["Melhorar o sono","Ter mais saúde","Reduzir estresse","Mais energia","Nenhuma das acima"][i],icon:pic(["sleep","heart","brain","bolt","check"][i])})),quizData.additionalGoals,v=>toggle("additionalGoals",v,"none"),"two",true)}</>
+      case 21:return <>{heading("Quais equipamentos estão disponíveis?","Escolha os recursos que tem à disposição. Pode combinar opções.")}{options(Object.entries(EQUIP).map(([value,label],i)=>({value,label,desc:["Máquinas, barras, pesos e acessórios",undefined,"Treino sem equipamentos"][i],icon:i===2?pic("bodyweight","custom"):pic(i===0?"gym":"dumbbell"),extra:"routine-color routine-color-"+i})),quizData.equipment,v=>toggle("equipment",v),"",true)}</>
+      case 22:return <>{heading("Quanto tempo pode dedicar ao treino?","Escolha um tempo realista para sua agenda.")}{options(Object.entries(TIMES).map(([value,label],i)=>({value,label,desc:["Sessão mais curta","Tempo intermediário","Sessão mais completa","Tempo mais amplo"][i],icon:pic("clock"),extra:"routine-color routine-color-"+i})),quizData.workoutTime,v=>choose("workoutTime",v),"two")}</>
+      case 23:return <>{heading("Em quais dias da semana você pode treinar?","Selecione de 1 a 7 dias. A quantidade representa sua frequência semanal.","ROTINA SEMANAL")}<CalendarStep trainingDays={quizData.trainingDays} days={calendarDays} onDaysChange={days=>{setCalendarDays(days);updateQuizData("trainingDays",String(days.length))}} workoutTime={quizData.workoutTime} equipment={quizData.equipment}/></>
+      case 24:{const group=FOOD_GROUPS[foodCategory],chosen=quizData.foodPreferences[group.key];const count=Object.values(quizData.foodPreferences).flat().length;return <>{heading("Quais alimentos você prefere?","Escolha seus favoritos, se quiser. Não marcar um alimento não significa restringi-lo.","PREFERÊNCIAS ALIMENTARES")}<div className="food-groups food-compact food-simple"><div className="food-diet-note"><span>Seu estilo</span><b>{quizData.diet==="nao-sigo"?"Sem dieta específica":dietLabel}</b><button type="button" className="food-edit-diet" onClick={()=>setCurrentStep(7)}>Editar</button></div><button type="button" className={"food-chip delegate-chip "+(quizData.letMadMusclesChoose?"selected":"")} aria-pressed={!!quizData.letMadMusclesChoose} onClick={()=>updateQuizData("letMadMusclesChoose",!quizData.letMadMusclesChoose)}><span>{pic("check")}</span><span><b>Sem favoritos específicos</b><small>Deixar o FitGoal escolher</small></span></button><div className="food-category-heading"><span>CATEGORIAS</span><small>Escolha um grupo</small></div><div className="food-category-tabs" role="tablist" aria-label="Categorias de alimentos">{FOOD_GROUPS.map((g,i)=><button key={g.key} type="button" role="tab" aria-selected={i===foodCategory} className={i===foodCategory?"active":""} onClick={()=>setFoodCategory(i)}><span className="food-category-glyph">{pic(g.icon,"line")}</span><span>{g.label}</span>{quizData.foodPreferences[g.key].length>0&&<i className="food-cat-count">{quizData.foodPreferences[g.key].length}</i>}</button>)}</div><div className="food-category-card" role="tabpanel"><div className="food-options-heading"><span>ALIMENTOS</span><small>{group.label}</small></div><div className="food-chips">{group.items.map(item=><button type="button" key={item} className={"food-chip "+(chosen.includes(item)?"selected":"")} aria-pressed={chosen.includes(item)} onClick={()=>updateQuizData("foodPreferences",{...quizData.foodPreferences,[group.key]:chosen.includes(item)?chosen.filter(f=>f!==item):[...chosen,item]})}>{chosen.includes(item)&&pic("check")}{item==="Carne moida"?"Carne moída":item}</button>)}</div></div><p className="food-total">{count} favorito(s) escolhidos em todas as categorias. Restrições vêm na próxima etapa.</p></div></>}
+      case 25:return <>{heading("Tem alergias ou restrições alimentares?","É importante considerar os alimentos que você precisa evitar.")}{options([{value:"sim",label:"Sim",desc:"Tenho algo que preciso evitar",icon:<svg className="yes-no-glyph yes" viewBox="0 0 24 24"><path d="M4.5 12.5L9.5 17 20 6.5"/></svg>,extra:"yes-no-option"},{value:"nao",label:"Não",desc:"Não tenho restrições conhecidas",icon:<svg className="yes-no-glyph no" viewBox="0 0 24 24"><path d="M6 6L18 18M18 6L6 18"/></svg>,extra:"yes-no-option"}],quizData.allergies,v=>{updateQuizData("allergies",v);if(v==="nao")updateQuizData("allergyDetails","");markInteraction();setCurrentStep(v==="sim"?26:27)},"two")}</>
+      case 26:return <>{heading("Quais alimentos precisa evitar?","Informe alergias, intolerâncias e demais restrições alimentares.")}<label className="text-label">Restrições alimentares<textarea className="textarea" placeholder="Ex.: amendoim, lactose, glúten..." value={quizData.allergyDetails} onChange={e=>updateQuizData("allergyDetails",e.target.value)}/></label></>
+      case 27:{
         const shouldRecommendHipercalorico = () => {
           // Factor 1: Low IMC (underweight)
           if (quizData.imc && quizData.imc < 18.5) {
@@ -2817,180 +1378,41 @@ export default function QuizPage() {
 
         const supplementType = shouldRecommendHipercalorico() ? "hipercalorico" : "whey-protein"
 
-        return (
-          <div className={styles.screen}>
-            <div className="text-center space-y-4">
-              <h2 className="text-2xl sm:text-3xl font-bold text-white">
-                Podemos adicionar algum suplemento à sua dieta?
-              </h2>
-              <p className="text-gray-400">Por exemplo: Hipercalórico, Whey Protein...</p>
-            </div>
-
-            <div className="max-w-2xl mx-auto space-y-4">
-              {/* Yes option with recommendation */}
-              <button
-                type="button" aria-pressed={quizData.wantsSupplement === "sim"}
-                onClick={() => {
-                  updateQuizData("wantsSupplement", "sim")
-                  updateQuizData("recommendedSupplement", supplementRecommendation.name)
-                  updateQuizData("supplementType", supplementType)
-                  nextStep()
-                }}
-                className={`${styles.option} w-full p-6 rounded-xl border-2 transition-all duration-300 text-left ${quizData.wantsSupplement === "sim"
-                  ? "border-lime-500 bg-lime-500/10"
-                  : "border-white/20 bg-white/5 hover:border-lime-500/50"
-                  }`}
-              >
-                <div className="flex items-center gap-4">
-                  <div
-                    className={`w-8 h-8 rounded-full border-2 flex items-center justify-center ${quizData.wantsSupplement === "sim" ? "border-lime-500 bg-lime-500" : "border-white/30"
-                      }`}
-                  >
-                    {quizData.wantsSupplement === "sim" && (
-                      <svg className="w-5 h-5 text-black" fill="currentColor" viewBox="0 0 20 20">
-                        <path
-                          fillRule="evenodd"
-                          d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
-                          clipRule="evenodd"
-                        />
-                      </svg>
-                    )}
-                  </div>
-                  <span className="text-white font-bold text-lg">Sim, pode adicionar</span>
-                </div>
-              </button>
-
-              {/* No option */}
-              <button
-                type="button" aria-pressed={quizData.wantsSupplement === "nao"}
-                onClick={() => {
-                  updateQuizData("wantsSupplement", "nao")
-                  updateQuizData("recommendedSupplement", "")
-                  updateQuizData("supplementType", "")
-                  nextStep()
-                }}
-                className={`${styles.option} w-full p-6 rounded-xl border-2 transition-all duration-300 text-left ${quizData.wantsSupplement === "nao"
-                  ? "border-red-500 bg-red-500/10"
-                  : "border-white/20 bg-white/5 hover:border-red-500/50"
-                  }`}
-              >
-                <div className="flex items-center gap-4">
-                  <div
-                    className={`w-8 h-8 rounded-full border-2 flex items-center justify-center ${quizData.wantsSupplement === "nao" ? "border-red-500 bg-red-500/10" : "border-white/30"
-                      }`}
-                  >
-                    {quizData.wantsSupplement === "nao" && (
-                      <svg className="w-5 h-5 text-red-500" fill="currentColor" viewBox="0 0 20 20">
-                        <path
-                          fillRule="evenodd"
-                          d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
-                          clipRule="evenodd"
-                        />
-                      </svg>
-                    )}
-                  </div>
-                  <span className="text-white font-bold text-lg">Não, prefiro sem suplementos</span>
-                </div>
-              </button>
-
-              <aside className={styles.info}>
-                <Leaf aria-hidden="true" size={20}/>
-                <p>Suplementos são opcionais. Seu plano alimentar também pode ser elaborado sem eles.</p>
-              </aside>
-            </div>
-          </div>
-        )
-
-      case 28:
-        return (
-          <form className={styles.form} onSubmit={(event) => {
-            event.preventDefault()
-            if (!canProceed()) return
-            updateQuizData("name", quizData.name.trim())
-            updateQuizData("email", lockedAccountEmail || quizData.email.trim())
-            nextStep()
-          }}>
-            <div className="text-center space-y-4">
-              <h2>Como podemos te chamar?</h2>
-              <p>Use seu e-mail para vincular as respostas e continuar seu cadastro.</p>
-            </div>
-            <aside className={styles.info}><CheckCircle aria-hidden="true" size={20}/><p>Preferências alimentares e sua escolha sobre suplementos registradas. Seu plano levará essas respostas em conta.</p></aside>
-            <label className={styles.field}>
-              <span>Seu nome</span>
-              <Input name="name" autoComplete="name" placeholder="Seu nome" value={quizData.name}
-                onChange={(e) => updateQuizData("name", e.target.value)} required/>
-            </label>
-            <label className={styles.field}>
-              <span>E-mail</span>
-              <Input name="email" type="email" autoComplete="email" placeholder="seu@email.com" value={lockedAccountEmail || quizData.email}
-                readOnly={Boolean(lockedAccountEmail)}
-                onChange={(e) => updateQuizData("email", e.target.value)} required/>
-              {lockedAccountEmail && <small>Este é o e-mail verificado da sua conta.</small>}
-            </label>
-            <aside className={styles.info}><ShieldCheck aria-hidden="true" size={20}/><p>Seus dados serão vinculados ao seu perfil. Saiba mais na <a href="/politica-privacidade" target="_blank" rel="noopener noreferrer">Política de Privacidade</a>.</p></aside>
-            <button type="submit" disabled={!canProceed()} className={styles.primary}>Revisar minhas respostas <ArrowRight size={18}/></button>
-          </form>
-        )
-
-      case 30:
-        return (
-          <div className={styles.form} aria-busy={isSubmitting}>
-            <FitGoalOrb compact/>
-            <div className="text-center space-y-4">
-              <h2>{isSubmitting ? "Vinculando seu perfil…" : "Seu perfil está completo"}</h2>
-              <p>Confira os principais dados que vamos usar para elaborar sua estratégia personalizada.</p>
-            </div>
-            <dl className={styles.review}>
-              <div><dt><Dumbbell size={18} aria-hidden="true"/> Rotina de treino</dt><dd>{quizData.trainingDays} dias/semana</dd></div>
-              <div><dt><Clock size={18} aria-hidden="true"/> Tempo por treino</dt><dd>{quizData.workoutTime} min</dd></div>
-              <div><dt><Target size={18} aria-hidden="true"/> Objetivo de peso</dt><dd>{quizData.targetWeight} kg</dd></div>
-              <div><dt><Mail size={18} aria-hidden="true"/> Perfil vinculado</dt><dd>{lockedAccountEmail || quizData.email}</dd></div>
-            </dl>
-            {submitError && <p className={styles.error} role="alert">{submitError}</p>}
-            <button type="button" onClick={handleSubmit} disabled={isSubmitting} className={styles.primary}>
-              {isSubmitting ? <><Loader2 className={styles.spinner} size={20} aria-hidden="true"/> Salvando suas respostas…</> : <>Ver minha estratégia <ArrowRight size={18}/></>}
-            </button>
-            <p className={styles.finishNote} role="status" aria-live="polite">{isSubmitting ? "Aguarde enquanto vinculamos seu perfil." : "Você poderá conferir a proposta e escolher como acessar o FitGoal na próxima etapa."}</p>
-          </div>
-        )
-
-      // </CHANGE>
-      default:
-        return true
+return <>{heading("Quer considerar suplementos?","Exemplos: whey protein e hipercalórico. Nenhum é obrigatório.")}{options([{value:"sim",label:"Sim, pode adicionar",desc:"Considerar se for adequado",extra:"supplement-text-option"},{value:"nao",label:"Não, prefiro sem suplementos",desc:"Somente alimentos",extra:"supplement-text-option"}],quizData.wantsSupplement,v=>{updateQuizData("wantsSupplement",v);updateQuizData("recommendedSupplement",v==="sim"?supplementRecommendation.name:"");updateQuizData("supplementType",v==="sim"?supplementType:"");nextStep()},"two")}</>}
+      case 28:return <>{heading("Como podemos chamar você?","Usamos estes dados para vincular suas respostas ao perfil e continuar seu cadastro.","PRIVACIDADE PRIMEIRO")}<form className="contact-card" onSubmit={e=>{e.preventDefault();completeContact()}}><div className="contact-form-badge"><span><b>Seu perfil</b><small>Vincular suas respostas ao acesso.</small></span></div><label className="text-label">Seu nome<input name="name" className="text-entry" autoComplete="name" placeholder="Seu nome" value={quizData.name} onChange={e=>updateQuizData("name",e.target.value)} required/></label><label className="text-label">E-mail<input name="email" className="text-entry" type="email" autoComplete="email" placeholder="seu@email.com" value={lockedAccountEmail||quizData.email} readOnly={Boolean(lockedAccountEmail)} onChange={e=>updateQuizData("email",e.target.value)} required/>{lockedAccountEmail&&<small>Este é o e-mail verificado da sua conta.</small>}</label><button type="submit" className="sr-only">Revisar minhas respostas</button></form><div className="privacy-card contact-text-only"><span><strong>Privacidade primeiro.</strong> Seus dados serão vinculados ao seu perfil conforme a <a className="privacy-plan-link" href="/politica-privacidade" target="_blank" rel="noopener noreferrer">Política de Privacidade</a>.</span></div></>
+      case 30:return showPaper?renderPaper():<>{heading(isSubmitting?"Vinculando seu perfil…":"Revise seu perfil, antes de seguir.","Confira os principais dados que vamos usar para elaborar sua estratégia personalizada.","TUDO PRONTO")}<div className="summary-card review-compact"><span className="pill">SEU CONTEXTO</span><h2>{quizData.name||"Seu perfil"}</h2><div className="recap-preview">{[["target","Objetivo(s)",goalsLabel],["calendar","Sua semana",selectedDayCount+" dias · "+workoutLabel],["dish","Preferência alimentar",dietLabel],["scale","Medidas",quizData.height+" cm · "+quizData.weight+" → "+quizData.targetWeight+" kg"],["email","Perfil vinculado",(lockedAccountEmail||quizData.email)?"E-mail informado":"Pendente"]].map(([ic,title,val])=><div key={title} className="recap-row"><span className="option-icon">{pic(ic)}</span><span><small>{title}</small><b>{val}</b></span></div>)}</div></div>{submitError&&<p role="alert" className="weight-warning">{submitError}</p>}<details className="review-edit"><summary className="secondary">Editar respostas anteriores</summary><div className="option-list compact">{visibleSteps.filter(s=>s!==30).map(s=><button type="button" className="secondary" key={s} disabled={isSubmitting} onClick={()=>{setCheckpoint(null);setMeasurePart("age");setCurrentStep(s)}}>Etapa {s} · {getQuizPhase(s)}</button>)}</div></details><p className="paper-scene-note" role="status">{isSubmitting?"Aguarde enquanto vinculamos seu perfil.":"Você poderá conferir a proposta e escolher como acessar o FitGoal na próxima etapa."}</p></>
+      default:return null
     }
   }
-
-  return (
-    <div className={styles.shell}>
-      <div className={styles.layout}>
-        <header className={styles.header}>
-          <div className={styles.topBar}>
-            <button type="button" className={styles.back} onClick={prevStep} disabled={currentStep === 1 || isSubmitting} aria-label="Voltar à etapa anterior">
-              <ArrowLeft size={19} aria-hidden="true"/>
-              <span>Voltar</span>
-            </button>
-            <div className={styles.logo}><img src="/brand/logo-primary.svg" width="130" height="40" alt="FitGoal" /></div>
-            <span className={styles.stepCount} aria-live="polite">Etapa {progressIndex}/{visibleSteps.length}</span>
-          </div>
-          <div className={styles.progressRow}>
-            <div className={styles.progressTrack} role="progressbar" aria-label="Progresso do quiz" aria-valuemin={0} aria-valuemax={visibleSteps.length} aria-valuenow={progressIndex}>
-              <div className={styles.progressFill} style={{ width: `${(progressIndex / visibleSteps.length) * 100}%` }}/>
-            </div>
-          </div>
-        </header>
-        <main ref={questionRef} tabIndex={-1} className={styles.question} aria-label={checkpoint !== null ? "Resumo das suas respostas" : `Etapa ${progressIndex}: ${getQuizPhase(currentStep)}`}>
-          <div className={styles.chapter}>{checkpoint !== null ? "Seu resumo personalizado" : getQuizPhase(currentStep)}</div>
-          {checkpoint === null ? renderStep() : (
-            <div className={styles.screen}>
-              {checkpoint === 11
-                ? <ProfileCheckpoint goals={quizData.goal} current={quizData.weight} target={quizData.targetWeight} age={quizData.age} height={quizData.height} experience={quizData.strengthTraining || quizData.experience} weightUnit={quizData.weightUnit}/>
-                : <RoutineCheckpoint trainingDays={quizData.trainingDays} workoutTime={quizData.workoutTime} equipment={quizData.equipment} previousProblems={quizData.previousProblems}/>}
-              <button type="button" className={styles.primary} onClick={continueCheckpoint}>Continuar <ArrowRight size={18} aria-hidden="true"/></button>
-            </div>
-          )}
+  const type=checkpoint!==null?"checkpoint":currentStep===11?measurePart:currentStep===5?"range":currentStep===6?"body":currentStep===16?"preferences":currentStep===23?"calendar":currentStep===24?"foods":currentStep===26?"text":currentStep===28?"contact":currentStep===30?showPaper?"paper":"review":[3,19,20,21].includes(currentStep)?"multi":"single"
+  const canContinue=checkpoint!==null||currentStep===30||(currentStep===11?validMeasures():canProceed())
+  // Display-only V13 numbering: split the existing canonical ID 11 into
+  // three visible screens, count review but not the checkpoints, and show
+  // conditional allergy details only when explicitly selected. Analytics
+  // continues to use currentStep, QUIZ_CANONICAL_TOTAL, and visibleSteps.
+  const visualSteps=visibleSteps.filter(step=>step!==26||quizData.allergies==="sim").flatMap(step=>step===11?[11,11.1,11.2]:[step])
+  const visualStep=currentStep===11?(checkpoint===11?11.2:measurePart==="height"?11.1:measurePart==="weights"?11.2:11):currentStep===30&&showPaper?28:currentStep
+  const visualPhaseOf=(step:number)=>step>=11&&step<12?1:phaseOf(step)
+  const visualIndex=Math.max(1,visualSteps.indexOf(visualStep)+1)
+  const phaseSteps=visualSteps.filter(step=>visualPhaseOf(step)===phase)
+  const phaseProgress=checkpoint!==null||(currentStep===30&&showPaper)?100:Math.max(0,Math.min(100,(phaseSteps.indexOf(visualStep)+1)/phaseSteps.length*100))
+  const continueLabel=checkpoint===11?"Vamos à rotina":checkpoint===23?"Personalizar alimentação":currentStep===11&&measurePart==="age"?(validMeasures()?"Tenho "+quizData.age+" anos":"Informe a idade"):currentStep===11&&measurePart==="height"?(validMeasures()?"Minha altura está certa":"Continuar"):currentStep===28?"Ver minha ficha":currentStep===30?showPaper?"Continuar":isSubmitting?"Salvando suas respostas…":"Ver minha estratégia":currentStep===5&&bodyFatUnknown?"Continuar sem estimativa":"Continuar"
+  const multiCount=currentStep===3?quizData.goal.length:currentStep===6?quizData.problemAreas.length:currentStep===19?quizData.previousProblems.length:currentStep===20?quizData.additionalGoals.length:currentStep===21?quizData.equipment.length:0
+  const foodsCount=Object.values(quizData.foodPreferences).flat().length
+  const movementCount=[quizData.cardioFeeling,quizData.strengthFeeling,quizData.stretchingFeeling].filter(Boolean).length
+  const hint=checkpoint!==null?"Seu perfil está sendo organizado em etapas":currentStep===5?bodyFatUnknown?"Estimativa opcional":"Faixa ilustrativa: "+getBodyFatRange():currentStep===11&&measurePart==="age"?(validMeasures()?"Somente a idade é utilizada":"Idade entre 16 e 80 anos"):currentStep===11&&measurePart==="height"?(validMeasures()?"Sua altura: "+quizData.height+" cm":"Ajuste a régua ou digite sua altura"):currentStep===11&&measurePart==="weights"?(validMeasures()?"Ambos os valores informados":"Informe os dois pesos para continuar"):currentStep===28?(canContinue?"Dados preenchidos":"Informe nome e e-mail válidos"):currentStep===30?(showPaper?"Resumo ilustrativo dos seus dados":"Confira seus dados antes de seguir"):currentStep===24?(quizData.letMadMusclesChoose?"Sem preferências específicas":foodsCount?foodsCount+" favoritos escolhidos":"Opcional · deixe o FitGoal escolher"):currentStep===23?(selectedDayCount?selectedDayCount+" "+(selectedDayCount===1?"dia de treino":"dias de treino"):"Selecione os dias que cabem na sua agenda"):currentStep===16?movementCount+" de 3 preferências escolhidas":[3,6,19,20,21].includes(currentStep)?(multiCount?multiCount+" "+(multiCount===1?"opção selecionada":"opções selecionadas"):currentStep===19?"Seleção opcional":"Selecione pelo menos uma opção"):currentStep===26?"Informe as restrições que precisam ser consideradas":canContinue?"Você pode voltar e editar suas respostas":"Escolha uma opção para continuar"
+  return <div className="fitgoal-v13" data-screen={type}>
+    {chapterOverlay!==null&&(chapterOverlay!==0||(currentStep===1&&!quizData.gender))&&<div key={chapterOverlay} className="chapter-transition" aria-hidden="false"><div className="chapter-transition-inner"><img src="/brand/symbol-lime.svg" alt=""/><span>CAPÍTULO {String(chapterOverlay+1).padStart(2,"0")}</span><div className="chapter-copy">{["Comece por você.","Entenda seus hábitos.","Encontre seu ritmo.","Ajuste o seu plano.","Seu perfil ganhou forma."][chapterOverlay]}</div><svg viewBox="0 0 250 28" className="chapter-stroke" aria-hidden="true"><path d="M7 22 Q94 2 241 9 M41 25 Q147 6 234 14"/></svg><button type="button" aria-label="Pular transição" onClick={()=>setChapterOverlay(null)}>Continuar</button></div></div>}
+    <header className="top"><div className="brand"><img className="brand-logo" src="/brand/logo-primary.svg" alt="FitGoal"/></div><a className="privacy-plan-link" href="/politica-privacidade" target="_blank" rel="noopener noreferrer">Privacidade</a></header>
+    <div className="shell">
+      <aside className="sidebar" aria-label="Seu progresso"><div className="side-top"><div className="eyebrow"><span className="signal"/> SEU PONTO DE PARTIDA</div><h2>O próximo nível<br/>começa <em>com você.</em></h2><p>Treino, alimentação e rotina que fazem sentido juntos.</p></div><div className="side-graphic"><div className="orbit orbit-outer"/><div className="orbit orbit-inner"/><div className="orbit-core"><img src="/brand/symbol-lime.svg" alt=""/></div><div className="orb-point one"/><div className="orb-point two"/><div className="orb-point three"/><div className="orbit-label">MOTIVAÇÃO <b>01</b></div></div><nav className="sections">{phases.map((p,i)=><div key={p} className={"section "+(i===phase?"current":i<phase?"done":"")}><span className="section-num">{i<phase?"✓":String(i+1).padStart(2,"0")}</span><span className="section-label">{p}</span></div>)}</nav><div className="side-note"><span className="shield">✓</span><span>Suas respostas serão vinculadas ao seu perfil.</span></div></aside>
+      <div className="main"><div className="quiz-wrap">
+        <header className="step-head"><button type="button" className="back" disabled={currentStep===1||isSubmitting} aria-label="Voltar à etapa anterior" onClick={backVisual}><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button><img className="compact-quiz-logo" src="/brand/logo-primary.svg" alt="FitGoal"/><div className="progress"><div className="progress-meta"><span id="section-title">{phases[phase]}</span><span id="step-count" aria-live="polite">{visualIndex} / {visualSteps.length}</span></div><div className="progress-segments" role="progressbar" aria-valuemin={0} aria-valuemax={visualSteps.length} aria-valuenow={visualIndex} aria-label="Progresso do quiz">{phases.map((p,i)=><span key={p} className={i<phase?"completed":""}><i style={{width:(i<phase?100:i>phase?0:phaseProgress)+"%"}}/></span>)}</div></div></header>
+        <main className={"screen screen-"+type+(checkpoint!==null?" checkpoint-screen":"")} ref={questionRef} tabIndex={-1} key={currentStep+"-"+checkpoint+"-"+measurePart+"-"+showPaper} aria-label={checkpoint!==null?"Resumo das suas respostas":"Etapa "+visualIndex+": "+getQuizPhase(currentStep)}>
+        {checkpoint===11?<><div className="v10-orb"><FitGoalOrb compact/></div><h1>Seu perfil está ganhando forma.</h1><p>Suas escolhas se conectam. Agora vamos organizar sua rotina de treino.</p><div className="main-goal-journey"><GoalJourney current={quizData.weight} target={quizData.targetWeight} direction={goalDirection(quizData.goal)} age={quizData.age} height={quizData.height} experience={quizData.strengthTraining||quizData.experience} weightUnit={quizData.weightUnit}/></div></>:checkpoint===23?<><RoutineCheckpoint trainingDays={quizData.trainingDays} workoutTime={quizData.workoutTime} equipment={quizData.equipment} previousProblems={quizData.previousProblems}/></>:renderStep()}
         </main>
-        <footer className={styles.footer}><a href="/politica-privacidade" target="_blank" rel="noopener noreferrer"><ShieldCheck aria-hidden="true" size={15}/> Privacidade</a></footer>
-      </div>
+        <footer className="footer"><div className="footer-inner"><span>{hint}</span><button type="button" className="primary" disabled={!canContinue||isSubmitting} onClick={continueVisual}><span>{continueLabel}</span>{isSubmitting?<Loader2 size={19} className="animate-spin"/>:<ArrowRight size={19}/>}</button></div></footer>
+      </div></div>
     </div>
-  )
+  </div>
 }

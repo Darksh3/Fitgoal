@@ -1,0 +1,4 @@
+/* Visual layout is supplied verbatim by scoped V13 CSS; only the accessible age input is React-specific. */
+.ageInline{display:flex;align-items:baseline;justify-content:center;gap:.16em;white-space:nowrap}
+.ageInline input{appearance:textfield;width:2.5ch;min-width:2.5ch;flex:0 0 2.5ch;padding:0;border:0;background:none;outline-offset:2px;font:inherit;letter-spacing:normal;font-variant-numeric:tabular-nums;text-align:center;color:inherit}
+.ageInline input::placeholder{color:inherit;opacity:1}

@@ -1,5 +1,5 @@
 .page {
-  --results-bg: #0b1019;
+  --results-bg: #080b0d;
   --results-surface: #171f2d;
   --results-surface-raised: #1c2634;
   --results-border: #2b3748;
@@ -8,6 +8,8 @@
   --results-lime: #b5f23d;
   --results-ink: #152008;
   color-scheme: dark;
+  min-height: 100vh;
+  min-height: 100svh;
   min-height: 100dvh;
   background: var(--results-bg);
   color: var(--results-text);
@@ -174,7 +176,7 @@
   .planNote { min-height: 0; }
   .footerInner { padding-bottom: calc(98px + env(safe-area-inset-bottom, 0px)); gap: 15px; }
   .footerInner > p { width: 100%; }
-  .stickyBar { display: block; position: fixed; z-index: 20; bottom: 0; inset-inline: 0; background: #0b1019f5; border-top: 1px solid var(--results-border); padding: 10px 18px calc(10px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -8px 26px #080c1470; }
+  .stickyBar { display: block; position: fixed; z-index: 20; bottom: 0; inset-inline: 0; background: #080b0df5; border-top: 1px solid var(--results-border); padding: 10px 18px calc(10px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -8px 26px #080c1470; }
   .stickyBar button { width: 100%; min-height: 49px; }
 }
 @media (max-width: 349px) {
@@ -201,3 +203,20 @@
 
 
 .pricePrevious{font-size:12px;color:var(--fg-muted,#a1afbf);margin:7px 0 2px;line-height:1.4}.pricePrevious del{font-size:14px;font-weight:600;margin-right:4px}
+
+/* Apply only while the local results page is mounted. The original global
+   base layer uses an important blue canvas; match the results page instead. */
+@layer base {
+  :global(html):has(.page),
+  :global(body):has(.page),
+  :global(#__next):has(.page) {
+    background-color: #080b0d !important;
+    min-height: 100vh;
+    min-height: 100svh;
+    min-height: 100dvh;
+  }
+  :global(html):has(.page),
+  :global(body):has(.page) {
+    overscroll-behavior-y: none;
+  }
+}
