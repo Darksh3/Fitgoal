@@ -17,7 +17,7 @@ import ExerciseVideo from "@/components/exercise-video"
 import { renderWorkoutPDF } from "@/lib/premium-plan-pdf"
 import { WorkoutWeekPanel, ExerciseCheck, useWorkoutWeek, useDailyChecks, checkedExercises } from "@/components/fitgoal-weekly-workout"
 import { todayWorkout, exerciseCheckKey } from "@/lib/workout-week"
-import { LoadProgressControl, WorkoutLoadPanel, useLoadProgress } from "@/components/fitgoal-load-progress"
+import { LoadProgressControl, WorkoutExercisePrescription, useLoadProgress } from "@/components/fitgoal-load-progress"
 
 interface Exercise {
   name: string
@@ -392,7 +392,6 @@ export default function TreinoPage() {
                   </AccordionTrigger>
                   <AccordionContent className="px-3 sm:px-6 pb-5 pt-1">
                     <div className="space-y-3">
-                      <WorkoutLoadPanel key={`${user.uid}:${dayIndex}:${week.date.key}`} exercises={(day.exercises ?? []).filter(e=>workoutExerciseKind(e)!=="treadmill")} loads={loadProgress} today={week.date.key} />
                       {day.exercises && day.exercises.length > 0 ? (
                         day.exercises.map((exercise, exerciseIndex) => (
                           <article
@@ -423,20 +422,7 @@ export default function TreinoPage() {
                                 userPreferences={userData?.quizData}
                               />
                             </div>
-                            <dl className="grid grid-cols-3 rounded-xl border border-[var(--fg-border)] bg-[var(--fg-surface)] mb-3 divide-x divide-[var(--fg-border)]">
-                              <div className="min-w-0 px-2.5 sm:px-4 py-3">
-                                <dt className={`${styles.muted} text-[11px] sm:text-xs leading-tight`}>{workoutExerciseKind(exercise)==="treadmill"?"Blocos":"Séries"}</dt>
-                                <dd className="mt-1 text-sm sm:text-base font-bold tabular-nums text-[var(--fg-text)] break-words">{exercise.sets}</dd>
-                              </div>
-                              <div className="min-w-0 px-2.5 sm:px-4 py-3">
-                                <dt className={`${styles.muted} text-[11px] sm:text-xs leading-tight`}>{workoutExerciseKind(exercise)==="treadmill"?"Tempo adicional":"Repetições / tempo"}</dt>
-                                <dd className="mt-1 text-sm sm:text-base font-bold tabular-nums text-[var(--fg-text)] break-words">{exercise.reps}</dd>
-                              </div>
-                              <div className="min-w-0 px-2.5 sm:px-4 py-3">
-                                <dt className={`${styles.muted} text-[11px] sm:text-xs leading-tight`}>Descanso</dt>
-                                <dd className="mt-1 text-sm sm:text-base font-bold tabular-nums text-[var(--fg-text)] break-words">{exercise.rest}</dd>
-                              </div>
-                            </dl>
+                            <WorkoutExercisePrescription key={`${user.uid}:${exercise.name}:${week.date.key}`} exercise={exercise} loads={loadProgress} today={week.date.key} treadmill={workoutExerciseKind(exercise)==="treadmill"}/>
                             <p className={`${styles.muted} text-sm leading-relaxed break-words`}>{exercise.description}</p>
                           </article>
                         ))

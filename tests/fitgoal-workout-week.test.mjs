@@ -126,10 +126,21 @@ test("training route no longer renders redundant programming details, retaining 
   const source=readFileSync(new URL("../app/dashboard/treino/page.tsx",import.meta.url),"utf8")
   const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true,target:ts.ScriptTarget.ES2022}})
   const weekHelpers=await import("../lib/workout-week.ts")
+  const loadHelpers=await import("../lib/workout-load-progress.ts")
+  const loadsSource=readFileSync(new URL("../components/fitgoal-load-progress.tsx",import.meta.url),"utf8")
+  const loadsCompiled={exports:{}}
+  const loadModuleRequire=path=>{
+    if(path==="@/lib/workout-load-progress")return loadHelpers
+    if(path==="@/lib/workout-week")return weekHelpers
+    if(path==="@/lib/firebaseClient")return {auth:null,db:null}
+    return require(path)
+  }
+  const loadsOutput=ts.transpileModule(loadsSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true,target:ts.ScriptTarget.ES2022}}).outputText
+  new Function("require","module","exports",loadsOutput)(loadModuleRequire,loadsCompiled,loadsCompiled.exports)
   const rules=await import("../lib/plan-optimization-rules.ts")
   const fixtureDays=[
     {day:"A",title:"Push",focus:"Peito",duration:"45 minutos",exercises:[{name:"Supino Reto",sets:"3",reps:"10",rest:"60s",description:"Execução de teste"}]},
-    {day:"B",title:"Pull",focus:"Costas",duration:"45 minutos",exercises:[{name:"Remada",sets:"3",reps:"10",rest:"60s",description:"Execução de teste"}]},
+    {day:"B",title:"Pull",focus:"Costas",duration:"45 minutos",exercises:[{name:"Remada",sets:"3",reps:"10",rest:"60s",description:"Execução de teste"},{name:"Esteira",sets:"1",reps:"20 min",rest:"—",description:"Cardio de teste"}]},
   ]
   const quiz={trainingDays:"2",trainingDaysPerWeek:2,trainingWeekdays:[0,2]}
   const user={uid:"synthetic",displayName:"Fixture"}
@@ -137,6 +148,8 @@ test("training route no longer renders redundant programming details, retaining 
   const readyWeek=initialWorkoutWeek(undefined,quiz,fixtureDays)
   const forbidden=()=>{throw Error("Unexpected mutation or network call")}
   let stateIndex=0
+  let loadsEnabled=false
+  const savedLoads=loadHelpers.saveLoadRecord({...loadHelpers.emptyLoadProgress(),enabled:true},"Remada",loadHelpers.parseLoadInput("12,5","","total","2027-01-03"))
   const fakeReact={...React,useEffect:()=>{},useState:initial=>[
     [data,false,user.uid,false][stateIndex++] ?? (typeof initial==="function"?initial():initial),
     forbidden,
@@ -167,8 +180,8 @@ test("training route no longer renders redundant programming details, retaining 
     }
     if(path==="@/components/fitgoal-load-progress")return {
       LoadProgressControl:()=>React.createElement("span",null,"Progressão de cargas"),
-      WorkoutLoadPanel:({exercises})=>React.createElement("span",null,"Registrar cargas: "+exercises.length),
-      useLoadProgress:()=>({}),
+      WorkoutExercisePrescription:loadsCompiled.exports.WorkoutExercisePrescription,
+      useLoadProgress:()=>({ready:true,busy:false,state:{...savedLoads,enabled:loadsEnabled},save:forbidden,remove:forbidden,toggle:forbidden}),
     }
     if(path.endsWith(".module.css"))return new Proxy({}, {get:(_target,key)=>key==="__esModule"?false:String(key)})
     return require(path)
@@ -177,8 +190,26 @@ test("training route no longer renders redundant programming details, retaining 
   new Function("require","module","exports",outputText)(moduleRequire,compiled,compiled.exports)
   const html=renderToStaticMarkup(React.createElement(compiled.exports.default))
   assert.doesNotMatch(html,/Detalhes da programação|Tempo de musculação|Programação semanal/)
-  for(const label of ["Minha semana organizada","Progressão de cargas","Registrar cargas: 1","Ver outras fichas de treino","Supino Reto","Remada","Baixar PDF","Dicas de treino","Descanso","Séries","Repetições / tempo"])
+  for(const label of ["Minha semana organizada","Progressão de cargas","Ver outras fichas de treino","Supino Reto","Remada","Baixar PDF","Dicas de treino","Descanso","Séries","Repetições / tempo"])
     assert.ok(html.includes(label),"missing "+label)
+  assert.doesNotMatch(html,/Carga \(kg\)|Último registro|Histórico \(/)
+  assert.equal((html.match(/grid grid-cols-3/g)||[]).length,3)
+  loadsEnabled=true
+  stateIndex=0
+  const enabledHtml=renderToStaticMarkup(React.createElement(compiled.exports.default))
+  assert.equal((enabledHtml.match(/<input\b/g)||[]).length,2,"only strength exercises get exactly one editable field")
+  assert.doesNotMatch(enabledHtml,/Registrar cargas/)
+  assert.equal((enabledHtml.match(/grid grid-cols-4/g)||[]).length,2)
+  assert.equal((enabledHtml.match(/grid grid-cols-3/g)||[]).length,1,"treadmill remains read-only")
+  for(const exercise of ["Supino Reto","Remada"]){
+    const card=[...enabledHtml.matchAll(/<article[^>]*>.*?<\/article>/g)].map(x=>x[0]).find(x=>x.includes(exercise))
+    assert.ok(card,"missing "+exercise)
+    assert.ok(card.indexOf('Carga (kg)')<card.indexOf('Séries'))
+    assert.match(card,new RegExp('aria-label="Carga \\(kg\\) de '+exercise+'"'))
+  }
+  assert.match(enabledHtml,/aria-label="Carga \(kg\) de Supino Reto"[^>]*value=""/)
+  assert.match(enabledHtml,/aria-label="Carga \(kg\) de Remada"[^>]*value="12,5"/)
+  assert.match(enabledHtml,/Histórico \(/)
   assert.match(source,/renderWorkoutPDF\(pdf, \{/)
   assert.match(source,/plan: userData.workoutPlan/)
 })
