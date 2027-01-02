@@ -218,5 +218,12 @@
   :global(html):has(.page),
   :global(body):has(.page) {
     overscroll-behavior-y: none;
+    touch-action: manipulation;
   }
+}
+
+/* Keep result-page taps responsive without disabling accessible pinch zoom. */
+.page,
+.page :where(*) {
+  touch-action: manipulation;
 }

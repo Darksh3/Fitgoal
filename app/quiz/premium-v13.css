@@ -1889,3 +1889,9 @@
     min-height: 100dvh;
   }
 }
+
+/* Disable double-tap zoom, not pinch zoom or native scrolling. Low
+   specificity preserves the existing dedicated ruler and wheel gestures. */
+:where(.fitgoal-v13, .fitgoal-v13 *) {
+  touch-action: manipulation;
+}

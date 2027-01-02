@@ -194,6 +194,7 @@ body {
   html:has(.fitgoal-v13),
   body:has(.fitgoal-v13) {
     overscroll-behavior-y: none;
+    touch-action: manipulation;
   }
 }
 
