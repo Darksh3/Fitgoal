@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 import { ShieldCheck, RefreshCw, AlertCircle, CheckCircle2 } from "lucide-react"
 import { adminPanel, adminSecondary } from "@/components/admin/admin-ui"
 import type { checkoutReadiness } from "@/lib/checkout-readiness"
+import type { AsaasConnectionResult } from "@/lib/asaas-connection-diagnostic"
 
 type Readiness = ReturnType<typeof checkoutReadiness>
 const blockers: Record<string,string> = {
@@ -14,10 +15,42 @@ const blockers: Record<string,string> = {
   GATEWAY_UNAVAILABLE: "Configuração do gateway indisponível.",
 }
 
+const connectionLabels: Record<AsaasConnectionResult["status"], string> = {
+  connected: "Chave autenticada pelo Asaas.",
+  not_configured: "Chave ou ambiente incompatível com este deploy.",
+  auth_failed: "O Asaas recusou a autenticação. Confira a chave e o ambiente.",
+  permission_denied: "O Asaas recusou a permissão de leitura.",
+  provider_limited: "O Asaas limitou a consulta. Tente novamente mais tarde.",
+  provider_unavailable: "O Asaas está temporariamente indisponível.",
+  unexpected_response: "Resposta inesperada do Asaas.",
+  timeout: "A consulta ao Asaas excedeu o tempo limite.",
+  network_error: "Não foi possível conectar ao Asaas.",
+  rate_limited: "Aguarde 30 segundos antes de repetir o teste.",
+  diagnostic_unavailable: "Não foi possível reservar o diagnóstico com segurança.",
+}
+
 export function CheckoutReadinessPanel() {
   const [data,setData]=useState<Readiness|null>(null)
   const [loading,setLoading]=useState(true)
   const [error,setError]=useState("")
+  const [connection,setConnection]=useState<AsaasConnectionResult|null>(null)
+  const [checkingConnection,setCheckingConnection]=useState(false)
+  const [connectionError,setConnectionError]=useState("")
+  const checkConnection=async()=>{
+    setCheckingConnection(true);setConnection(null);setConnectionError("")
+    try {
+      const response=await fetch("/api/admin/asaas-connection",{method:"POST",cache:"no-store",credentials:"same-origin"})
+      if(response.status===401||response.status===403){
+        setConnectionError("Confira a sessão administrativa antes de testar.");return
+      }
+      const checked: AsaasConnectionResult=await response.json()
+      if(checked.verification!=="read_only_payment_limits"||!Object.hasOwn(connectionLabels,checked.status)){
+        setConnectionError("Não foi possível consultar o Asaas.");return
+      }
+      setConnection(checked)
+    }catch{setConnectionError("Não foi possível consultar o Asaas. Tente novamente mais tarde.")}
+    finally{setCheckingConnection(false)}
+  }
   const load=async()=>{
     setLoading(true);setError("");setData(null)
     try {
@@ -47,7 +80,16 @@ export function CheckoutReadinessPanel() {
       <div className={"rounded-xl p-3 text-sm border "+(data.status==="blocked"?"bg-amber-500/10 border-amber-400/20 text-amber-100":"bg-lime-500/10 border-lime-300/20 text-lime-100")}>
         <div className="flex gap-2 items-center font-medium">{data.status==="blocked"?<AlertCircle className="h-4 w-4" aria-hidden/>:<CheckCircle2 className="h-4 w-4" aria-hidden/>}{data.status==="blocked"?"Checkout bloqueado neste ambiente":"Configuração local presente"}</div>
         {data.blocked.length>0&&<ul className="pl-5 mt-2 list-disc space-y-1">{data.blocked.map(code=><li key={code}>{blockers[code]||"Revisar configuração."}</li>)}</ul>}
-        <p className="mt-2 text-xs">A validade das credenciais, o recebimento de webhooks e o fluxo completo ainda precisam ser testados no sandbox.</p>
+        <p className="mt-2 text-xs">O botão abaixo testa somente a autenticação da chave e a leitura. O recebimento de webhooks e o fluxo completo ainda precisam de homologação no sandbox.</p>
+      </div>
+      <div className="rounded-xl border border-white/10 bg-black/10 p-3 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h3 className="text-sm font-semibold text-white">Conexão com o Asaas</h3><p className="text-xs text-slate-400 mt-1">Teste explícito de leitura dos limites de cobrança, sem criar cobranças, pagamentos ou consultar clientes.</p></div>
+          <button type="button" disabled={checkingConnection} onClick={()=>void checkConnection()} className={adminSecondary+" flex items-center gap-2"}><RefreshCw className={"h-4 w-4 "+(checkingConnection?"animate-spin":"")} aria-hidden/>{checkingConnection?"Testando...":"Testar conexão Asaas"}</button>
+        </div>
+        {connectionError&&<p className="text-sm text-red-300" role="alert">{connectionError}</p>}
+        {connection&&<p className={"text-sm "+(connection.status==="connected"?"text-lime-300":"text-amber-300")} role="status">{connectionLabels[connection.status]} {connection.environment==="production"?"Produção.":connection.environment==="sandbox"?"Sandbox.":""} {connection.httpStatus!==undefined?"HTTP "+connection.httpStatus+".":""}</p>}
+        <p className="text-xs text-slate-400">O teste não ativa pagamentos reais, não comprova a entrega nem a correspondência do token do webhook, e não homologa uma compra.</p>
       </div>
       <p className="text-xs text-slate-400">Endpoint do webhook: <code className="text-slate-200 break-all">{data.webhookPath}</code></p>
     </>}
