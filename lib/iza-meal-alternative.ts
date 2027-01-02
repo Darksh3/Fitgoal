@@ -1,7 +1,7 @@
 import type { IzaMessage, IzaReply } from "@/lib/iza-chat-context"
 import { allowedFoodsForProfile, foodFromCatalog, foodRestrictionProfile, restrictionEntries, RESTRICTION_CROSS_CONTACT_NOTICE, RESTRICTION_REVIEW_MESSAGE, verifiedFoodCatalog, type CatalogFood } from "@/lib/verified-food-catalog"
 import { readAdjustmentMacros, validateAdjustmentMeal } from "@/lib/food-adjustment-validation"
-import { dailyDietPracticalityErrors, getMealFoodLimit, hasValidFoodQuantity, normalizeMealName, withinNutritionTarget, type NutritionTotals } from "@/lib/plan-optimization-rules"
+import { dailyDietPracticalityErrors, getMealFoodLimit, hasValidFoodQuantity, isYogurtPortion, normalizeMealName, withinNutritionTarget, type NutritionTotals } from "@/lib/plan-optimization-rules"
 import { solveLinearProgram } from "@/lib/diet-linear-solver"
 
 const keys = ["calories", "protein", "carbs", "fats"] as const
@@ -104,7 +104,12 @@ export function findIzaMealAlternative(entries: CatalogFood[], target: Nutrition
       if (best && (error > best.error + 1e-8 || (Math.abs(error-best.error)<=1e-8 && preferenceScore <= best.preferred))) continue
       if (foods.length === meal.foods.length && foods.every(f => meal.foods.some((old: any) => norm(old.name) === norm(f.name) && String(old.quantity).replace(/\s/g,"") === f.quantity))) continue
       if (!validateAdjustmentMeal({foods}, meal.name, target).meal) continue
-      if (dailyDietPracticalityErrors({meals: allMeals.map((m,i)=>i===selected?{...m,foods}:m)}).length) continue
+      // This is a temporary replacement, not a daily plan repair. A legacy
+      // violation in an untouched meal must not prevent an otherwise valid
+      // meal without yogurt. For any newly suggested yogurt, retain the full
+      // day limit and require a verifiable amount in every other meal.
+      if (dailyDietPracticalityErrors({meals:[{...meal,foods}]}).length) continue
+      if (foods.some(isYogurtPortion) && dailyDietPracticalityErrors({meals: allMeals.map((m,i)=>i===selected?{...m,foods}:m)}).length) continue
       best={foods,totals:actual,error,preferred:preferenceScore}
     }
   }

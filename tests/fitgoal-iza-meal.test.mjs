@@ -45,6 +45,22 @@ test('verified portions meet all four original registered targets; no mutations'
   assert.match(reply.response,/permanecem iguais/)
   assert.equal(JSON.stringify(user),before)
 })
+test('temporary non-yogurt alternative works on a legacy diet with excessive yogurt elsewhere; new yogurt still obeys the day limit',()=>{
+  const user=fixture()
+  user.dietPlan.meals.push({name:'Café da Manhã',foods:[food(448,400)]},{name:'Lanche da Tarde',foods:[food(448,400)]})
+  const audit=buildDietFeedbackAudit(user)
+  assert.match(buildIzaMealReply(request,user,audit).response,/Alternativa apenas para hoje/)
+  const realSnack={name:'Lanche da Manhã',foods:[food(225,200),food(587,40)]}
+  const realSnackEntries=[182,587].map(row=>verifiedFoodCatalog.find(f=>f.row===row))
+  const equivalent=findIzaMealAlternative(realSnackEntries,sum(realSnack.foods),realSnack,[realSnack,...user.dietPlan.meals.slice(1)],0,[])
+  assert.ok(equivalent)
+  assert.ok(Object.keys(equivalent.totals).every(k=>withinNutritionTarget(equivalent.totals[k],sum(realSnack.foods)[k])))
+  const yogurt=[food(448,150),food(182,100)]
+  const snack={name:'Lanche da Manhã',foods:yogurt.map(f=>({...f,name:'Registrado '+f.name}))}
+  const entries=[448,182].map(row=>verifiedFoodCatalog.find(f=>f.row===row))
+  assert.ok(findIzaMealAlternative(entries,sum(yogurt),snack,[snack],0,[]))
+  assert.equal(findIzaMealAlternative(entries,sum(yogurt),snack,[snack,...user.dietPlan.meals.slice(1)],0,[]),null)
+})
 test('infeasible, ambiguous food, vegan conflict, allergies and medical context refuse',()=>{
   const user=fixture(), audit=buildDietFeedbackAudit(user)
   for(const ingredients of [['arroz'],['arroz branco cozido']]) assert.doesNotMatch(buildIzaMealReply({...request,ingredients},user,audit).response,/Alternativa apenas/)
