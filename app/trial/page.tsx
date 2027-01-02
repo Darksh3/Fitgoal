@@ -183,7 +183,7 @@ export default function TrialPage() {
     setLoading(true)
     setError(null)
     try {
-      await sendFitGoalVerification(current)
+      await sendFitGoalVerification(current, "trial")
       if (auth?.currentUser?.uid === current.uid) setVerificationPending(true)
     } catch {
       if (auth?.currentUser?.uid === current.uid) setError("Não foi possível reenviar o email agora. Tente novamente em instantes.")
@@ -226,7 +226,7 @@ export default function TrialPage() {
         setPassword("")
         setVerificationPending(true)
         try {
-          await sendFitGoalVerification(current)
+          await sendFitGoalVerification(current, "trial")
         } catch {
           if (stillCurrent()) setError("Conta vinculada, mas o email não foi enviado. Use a opção de reenviar.")
         }
@@ -350,7 +350,7 @@ export default function TrialPage() {
 
                   {authResolved && !user && (
                     <div className={styles.notice}>
-                      <p>Para vincular o teste ao seu plano, <Link href="/auth" className={styles.inlineLink}>entre na sua conta</Link> ou <Link href="/quiz" className={styles.inlineLink}>retome o quiz</Link>.</p>
+                      <p>Para vincular o teste ao seu plano, <Link href="/auth?next=trial" className={styles.inlineLink}>entre na sua conta</Link> ou <Link href="/quiz" className={styles.inlineLink}>retome o quiz</Link>.</p>
                     </div>
                   )}
                   {verificationPending && (

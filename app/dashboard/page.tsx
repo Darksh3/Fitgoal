@@ -7,6 +7,7 @@ import { auth, db } from "@/lib/firebaseClient"
 import { doc, getDoc, updateDoc, onSnapshot } from "firebase/firestore"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { SUPPORT_CHAT } from "@/lib/fitgoal-contact"
+import { pendingActivationDestination } from "@/lib/trial-journey"
 import ProfilePhoto from "@/components/profile-photo"
 import { readProfilePhoto } from "@/lib/profile-photo"
 import { nutritionNumber, planNutrition, mealNutrition, visibleMealFoods, readUserCache, writeUserCache, type ManualDietAdjustments } from "@/lib/client-plan-view"
@@ -103,6 +104,7 @@ export default function DashboardPage() {
   const [weightDirty, setWeightDirty] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [subscriptionExpired, setSubscriptionExpired] = useState(false)
+  const [activationRedirect, setActivationRedirect] = useState(false)
   const [subscriptionExpiresAt, setSubscriptionExpiresAt] = useState<Date | null>(null)
   const [progressData, setProgressData] = useState({
     consecutiveDays: 0,
@@ -170,6 +172,7 @@ export default function DashboardPage() {
       setMacroTargets({protein:null,carbs:null,fats:null})
       setManualAdjustments(undefined)
       setSubscriptionExpired(false)
+      setActivationRedirect(false)
       setSubscriptionExpiresAt(null)
       setInitialWeight(null)
       setCurrentWeightSlider(null)
@@ -283,6 +286,12 @@ export default function DashboardPage() {
         const userDocRef = doc(db, "users", user.uid)
         const docSnap = await getDoc(userDocRef)
         if (!isCurrent()) return
+        const destination = pendingActivationDestination(docSnap.exists()?docSnap.data():null)
+        if (destination) {
+          setActivationRedirect(true)
+          router.replace(destination)
+          return
+        }
         if (docSnap.exists()) {
           const data = docSnap.data()
           setProfilePhoto(readProfilePhoto(data.profilePhoto))
@@ -552,7 +561,7 @@ export default function DashboardPage() {
     )
   }
 
-  if (loading) {
+  if (loading || activationRedirect) {
     return (
       <div className={styles.shell}>
         <div className={styles.stateScreen} role="status">

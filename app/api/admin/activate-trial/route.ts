@@ -4,7 +4,8 @@ import { isAdminRequest } from "@/lib/adminServerVerify"
 import { Resend } from "resend"
 import { createHash, randomBytes } from "node:crypto"
 import { generatePlansForAuthorizedUser } from "@/lib/server-plan-generation"
-import { isoDate } from "@/lib/admin-metrics"
+import { accessStatus, expirationDate as accountExpiry } from "@/lib/admin-metrics"
+import { hasSavedQuiz } from "@/lib/trial-journey"
 
 export const maxDuration = 120
 type RecordData = Record<string, any>
@@ -14,15 +15,16 @@ const cleanUid = (value: unknown): value is string => typeof value === "string" 
 const escapeHtml = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, char =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char] ?? char),
 )
+const freePlanNames = new Set(["trial", "trial gratuito", "trial-gratuito", "trial_gratuito", "free trial", "free_trial", "free-trial", "teste gratuito", "free", "gratis", "gratuito", "teste", "none", "sem plano"])
+const trialPlanNames = new Set(["trial", "trial gratuito", "trial-gratuito", "trial_gratuito", "free trial", "free_trial", "free-trial", "teste gratuito"])
 const paidHint = (record: RecordData) => record.hasPaid === true || record.isPremium === true ||
   record.status === "customer" || record.stage === "cliente" ||
   Boolean(record.stripeCustomerId || record.asaasPaymentId ||
     [record.planType, record.plan, record.planName].some(value =>
-      typeof value === "string" && value.trim() && !["trial", "free", "gratis", "gratuito", "teste", "none", "sem plano"].includes(clean(value))))
+      typeof value === "string" && value.trim() && !freePlanNames.has(clean(value))))
 const trialHint = (record: RecordData) => record.hasTrialActivated === true ||
-  Boolean(record.trialActivatedAt) || clean(record.plan) === "trial" || clean(record.planType) === "trial"
-const currentExpiry = (record: RecordData) =>
-  isoDate(record.subscriptionExpiresAt) ?? isoDate(record.expirationDate) ?? isoDate(record.planExpiresAt)
+  Boolean(record.trialActivatedAt) || [record.plan,record.planType,record.planName].some(value=>trialPlanNames.has(clean(value)))
+const currentExpiry = (record: RecordData) => accountExpiry(record)
 const blocked = (record: RecordData) => record.blocked === true || record.isBlocked === true
 const priorEntitlement = (record: RecordData) => paidHint(record) || trialHint(record) ||
   Boolean(currentExpiry(record)) || clean(record.subscriptionStatus) === "active"
@@ -94,6 +96,9 @@ export async function POST(request: Request) {
         email, name, quizData: quiz, hasPaid: paid,
         hasTrialActivated: previouslyTrial || (!paid && priorEntitlement(current)),
         expirationDate: currentExpiry(current),
+        accessStatus: accessStatus(current, Date.now()),
+        authState: !authUser ? "unlinked" : authUser.disabled ? "blocked" : authUser.emailVerified ? "verified" : "unverified",
+        quizComplete: hasSavedQuiz({quizData:quiz}),
       })
     }
 

@@ -12,6 +12,7 @@ import { signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswor
 import { auth } from "@/lib/firebaseClient"
 import { useRouter } from "next/navigation"
 import { SUPPORT_CHAT } from "@/lib/fitgoal-contact"
+import { pendingActivationDestination } from "@/lib/trial-journey"
 import { toast } from "@/components/ui/use-toast"
 import { db, doc, getDoc, setDoc } from "@/lib/firebaseClient" // Import Firebase Firestore
 
@@ -49,14 +50,21 @@ export default function AuthPage() {
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoginError("")
+    if (!auth || !db) { setLoginError("Conexão indisponível. Tente novamente."); return }
     setLoading(true)
     try {
-      await signInWithEmailAndPassword(auth, email, password)
+      const {user: signedIn} = await signInWithEmailAndPassword(auth, email, password)
+      // A login after the verification email is not the same as a trial activation.
+      // Only read this account's saved record; never attach a different lead by email.
+      const profile = await getDoc(doc(db, "users", signedIn.uid))
+      if (auth.currentUser?.uid !== signedIn.uid) return
+      const continueTrial = new URLSearchParams(window.location.search).get("next") === "trial"
+      const destination = pendingActivationDestination(profile.exists()?profile.data():null,continueTrial) ?? "/dashboard"
       toast({
         title: "Sucesso!",
         description: "Login realizado com sucesso.",
       })
-      router.push("/dashboard")
+      router.push(destination)
     } catch (error: any) {
       const errorCode = error.code || "unknown"
       const errorMessage = getErrorMessage(errorCode)
