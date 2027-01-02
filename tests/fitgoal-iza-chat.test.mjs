@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { todayWorkout, workoutDayOptions } from '../lib/workout-week.ts'
 import {
   buildIzaContext, hasIzaAccess, izaIntent, parseIzaRequest, parseIzaReply, recentIzaMessages,
   IZA_DESTINATIONS, izaDestinationFromPath, IZA_MAX_CONTEXT_CHARS,
@@ -159,4 +160,54 @@ test('server and clients use an authenticated, read-only chat contract', () => {
   assert.match(conversation,/Ela não modifica seus planos/)
   assert.match(read('app/dashboard/layout.tsx'),/<FloatingChat \/>/)
   assert.doesNotMatch(read('components/iza-chat.tsx'),/Math\.random|apply-optimization/)
+})
+
+test('local weekday is optional and bounded; it cannot select another account or arbitrary ficha', () => {
+  for (let weekday = 0; weekday < 7; weekday++) {
+    assert.deepEqual(parseIzaRequest({messages:[u('Qual exercício faço hoje?')], weekday}), {messages:[u('Qual exercício faço hoje?')], destination:null, weekday})
+  }
+  for (const weekday of [-1, 7, 1.5, '1', null, {}]) assert.equal(parseIzaRequest({messages:[u('Hoje')], weekday}), null)
+  assert.equal(parseIzaRequest({messages:[u('Hoje')], weekday:1, workoutDay:2}), null)
+})
+
+test('Iza distinguishes scheduled ficha, rest and unconfigured week without changing the workout', () => {
+  const user = {workoutPlan:{days:[{title:'Peito', exercises:[{name:'Supino reto'}]},{title:'Costas', exercises:[{name:'Remada'}]}]}}
+  const before = JSON.stringify(user)
+  const options = workoutDayOptions(user.workoutPlan.days)
+  const week = {version:1,slots:[options[0].key,null,null,null,options[1].key,null,null]}
+  const scheduled = todayWorkout(user.workoutPlan.days, week, 4)
+  assert.equal(scheduled.status,'training')
+  assert.equal(scheduled.option.index,1)
+  assert.equal(todayWorkout(user.workoutPlan.days, week, 5).status,'rest')
+  assert.equal(todayWorkout(user.workoutPlan.days, null, 4).status,'unconfigured')
+  const intent = izaIntent([u('A máquina está ocupada, que exercício posso fazer hoje?')], 'treino')
+  for (const status of ['training','rest','unconfigured']) {
+    const ctx = JSON.parse(buildIzaContext({user,intent,todayWorkout:{weekday:4,status,index:1}}))
+    assert.deepEqual(ctx.treino.hoje, {diaDaSemana:'Sexta',status,...(status==='training'?{indiceFicha:1}:{})})
+    assert.equal(ctx.treino.days[1].exercises[0][0],'Remada')
+  }
+  const unrelated = JSON.parse(buildIzaContext({user,intent:izaIntent([u('Onde falo com suporte?')],null),todayWorkout:{weekday:4,status:'training',index:1}}))
+  assert.equal(unrelated.treino, undefined)
+  assert.equal(JSON.stringify(user),before)
+})
+
+test('real AI SDK transport requests strict JSON schema and returns an independently validated alternative', async () => {
+  const { createOpenAI } = await import('@ai-sdk/openai')
+  const { generateText } = await import('ai')
+  const { izaStructuredOutput } = await import('../lib/iza-chat-output.ts')
+  let sent
+  const proposal = {response:'Se o supino com barra estiver ocupado e houver banco e halteres, use supino com halteres, com carga confortável e técnica controlada.',support:false,destination:'treino'}
+  const provider = createOpenAI({apiKey:'test-only-not-real', fetch: async (url, init) => {
+    assert.match(String(url), /\/chat\/completions$/)
+    sent=JSON.parse(init.body)
+    return new Response(JSON.stringify({id:'chatcmpl-test',object:'chat.completion',created:0,model:'gpt-4o-mini',choices:[{index:0,message:{role:'assistant',content:JSON.stringify(proposal)},finish_reason:'stop'}],usage:{prompt_tokens:50,completion_tokens:25,total_tokens:75}}),{status:200, headers:{'Content-Type':'application/json'}})
+  }})
+  const result = await generateText({model:provider.chat('gpt-4o-mini'),experimental_output:izaStructuredOutput(Object.keys(IZA_DESTINATIONS)),providerOptions:{openai:{structuredOutputs:true,strictJsonSchema:true}},prompt:'A barra do supino está ocupada. Tenho halteres e banco.',maxOutputTokens:650,maxRetries:0})
+  assert.equal(sent.response_format.type,'json_schema')
+  assert.equal(sent.response_format.json_schema.strict,true)
+  assert.deepEqual(sent.response_format.json_schema.schema.required.sort(),['destination','response','support'])
+  assert.equal(sent.response_format.json_schema.schema.additionalProperties,false)
+  assert.deepEqual(parseIzaReply(result.text),proposal)
+  assert.equal(result.usage.inputTokens,50)
+  assert.equal(result.usage.outputTokens,25)
 })

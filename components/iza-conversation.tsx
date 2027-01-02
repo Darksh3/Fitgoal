@@ -11,6 +11,7 @@ import {
   IZA_DESTINATIONS, IZA_MAX_MESSAGE_LENGTH, izaDestinationFromPath, parseIzaReply,
   recentIzaMessages, type IzaReply, type IzaMessage,
 } from "@/lib/iza-chat-context"
+import { localDay } from "@/lib/workout-week"
 import styles from "./iza-chat.module.css"
 
 type ChatTurn = IzaMessage & { reply?: IzaReply }
@@ -88,6 +89,7 @@ export default function IzaConversation({
         body: JSON.stringify({
           messages: recentIzaMessages(next.map(({ role, content }) => ({ role, content }))),
           destination: izaDestinationFromPath(pathname ?? ""),
+          weekday: localDay().day,
         }),
       })
       // The endpoint also returns useful, truthful messages on failure statuses.

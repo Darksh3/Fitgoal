@@ -73,9 +73,9 @@ const records = (value: unknown, limit: number): Record<string, any>[] =>
   Array.isArray(value) ? value.slice(0, limit).filter(item => item && typeof item === "object" && !Array.isArray(item)) : []
 
 /** Validate roles on the server, never accept user IDs, system messages or arbitrary routes. */
-export function parseIzaRequest(value: unknown): { messages: IzaMessage[]; destination: IzaDestination | null } | null {
+export function parseIzaRequest(value: unknown): { messages: IzaMessage[]; destination: IzaDestination | null; weekday?: number } | null {
   const input = record(value)
-  if (Object.keys(input).some(key => key !== "messages" && key !== "destination")) return null
+  if (Object.keys(input).some(key => key !== "messages" && key !== "destination" && key !== "weekday")) return null
   if (!Array.isArray(input.messages) || input.messages.length < 1 || input.messages.length > IZA_MAX_HISTORY) return null
   const messages: IzaMessage[] = []
   let chars = 0
@@ -94,7 +94,8 @@ export function parseIzaRequest(value: unknown): { messages: IzaMessage[]; desti
   }
   if (messages.at(-1)?.role !== "user") return null
   if (input.destination != null && !isIzaDestination(input.destination)) return null
-  return { messages, destination: input.destination ?? null }
+  if (input.weekday !== undefined && (!Number.isInteger(input.weekday) || input.weekday < 0 || input.weekday > 6)) return null
+  return { messages, destination: input.destination ?? null, ...(input.weekday !== undefined ? { weekday: input.weekday } : {}) }
 }
 
 /** The browser also respects the cap, but the server enforces it independently. */
@@ -160,12 +161,14 @@ const food = (item: unknown) => {
 }
 const meaningfulWords = (text: string) => normalize(text).split(/[^a-z0-9]+/)
   .filter(t => t.length > 3 && !["treino", "exercicio", "exercicios", "fazer", "como", "qual", "quais", "hoje", "meu", "tenho", "ocupada", "ocupado", "alternativa", "substituir", "series", "repeticoes", "usar", "maquina", "academia", "forma", "plano"].includes(t))
-function compactWorkout(data: Record<string, any>, topic: string) {
+function compactWorkout(data: Record<string, any>, topic: string, today?: { weekday: number; status: "training" | "rest" | "unconfigured"; index?: number }) {
   const plan = [data.workoutPlan, data.plans?.workoutPlan].find(p => Array.isArray(p?.days) && p.days.length > 0)
   if (!plan) return null
   const words = meaningfulWords(topic)
   return {
     origem: "Plano de treino registrado; não significa que o usuário tenha executado.",
+    ...(today ? { hoje: { diaDaSemana: ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"][today.weekday],
+      status: today.status, ...(today.status === "training" && Number.isInteger(today.index) && today.index! >= 0 && today.index! < plan.days.length ? { indiceFicha: today.index } : {}) } } : {}),
     days: records(plan.days, 7).map(day => {
       const exercises = records(day.exercises, 12)
       return {
@@ -252,7 +255,7 @@ function compactFeedback(value: unknown) {
   if (!date || !Object.values(summary).some(v => v !== undefined)) return null
   return { date, origem: "Resumo de feedback anterior; não é uma nova avaliação das fotos nem prova clínica.", ...summary }
 }
-export function buildIzaContext(input: { user: unknown; intent: IzaIntent; dietAudit?: unknown; measurements?: unknown; feedback?: unknown }) {
+export function buildIzaContext(input: { user: unknown; intent: IzaIntent; dietAudit?: unknown; measurements?: unknown; feedback?: unknown; todayWorkout?: { weekday: number; status: "training" | "rest" | "unconfigured"; index?: number } }) {
   const data = record(input.user), { intent } = input
   const context: Record<string, unknown> = {
     ...profile(data, intent),
@@ -268,7 +271,7 @@ export function buildIzaContext(input: { user: unknown; intent: IzaIntent; dietA
       origem: "Cadastro da conta; não é confirmação do gateway de pagamento.",
     }
   }
-  if (intent.treino) context.treino = compactWorkout(data, intent.topic)
+  if (intent.treino) context.treino = compactWorkout(data, intent.topic, input.todayWorkout)
   if (intent.dieta) context.dieta = compactDiet(input.dietAudit)
   if (intent.progresso) {
     context.medidasPerfilSemData = { origem: "Medidas autodeclaradas da tela Meus dados, sem data de medição; não são histórico.", ...project(data.measurements, ["weight", "height", "chest", "waist", "thigh", "leftArm", "rightArm", "leftLeg", "rightLeg"], 24) }
