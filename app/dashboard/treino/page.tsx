@@ -1,6 +1,7 @@
 "use client"
 
 import HalLoader from "@/components/hal-loader"
+import WorkoutMuscleIcon from "@/components/fitgoal-muscle-icon"
 import { useEffect, useState, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { useAuthState } from "react-firebase-hooks/auth"
@@ -373,7 +374,7 @@ export default function TreinoPage() {
                 >
                   <AccordionTrigger className="px-4 sm:px-6 py-5 gap-3 hover:no-underline hover:bg-[var(--fg-soft)] transition-colors [&>svg]:shrink-0 [&>svg]:text-[var(--fg-muted)]">
                     <div className="flex items-center gap-3 text-left min-w-0 w-full">
-                      <span className={styles.iconTile}><Dumbbell className="h-5 w-5" aria-hidden="true" /></span>
+                      <span className={`${styles.iconTile} ${styles.muscleTile}`}><WorkoutMuscleIcon day={day} gender={userData?.quizData?.gender} /></span>
                       <div className="flex-1 min-w-0">
                         <h3 className="text-base sm:text-lg font-bold tracking-tight text-[var(--fg-text)] break-words">
                           {day.title || day.day} - {day.focus}

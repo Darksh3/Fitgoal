@@ -137,12 +137,16 @@ test("training route no longer renders redundant programming details, retaining 
   }
   const loadsOutput=ts.transpileModule(loadsSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true,target:ts.ScriptTarget.ES2022}}).outputText
   new Function("require","module","exports",loadsOutput)(loadModuleRequire,loadsCompiled,loadsCompiled.exports)
+  const muscleHelpers=await import("../lib/workout-muscle-icon.ts")
+  const muscleCompiled={exports:{}}
+  const muscleOutput=ts.transpileModule(readFileSync(new URL("../components/fitgoal-muscle-icon.tsx",import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true,target:ts.ScriptTarget.ES2022}}).outputText
+  new Function("require","module","exports",muscleOutput)(path=>path==="@/lib/workout-muscle-icon"?muscleHelpers:require(path),muscleCompiled,muscleCompiled.exports)
   const rules=await import("../lib/plan-optimization-rules.ts")
   const fixtureDays=[
     {day:"A",title:"Push",focus:"Peito",duration:"45 minutos",exercises:[{name:"Supino Reto",sets:"3",reps:"10",rest:"60s",description:"Execução de teste"}]},
     {day:"B",title:"Pull",focus:"Costas",duration:"45 minutos",exercises:[{name:"Remada",sets:"3",reps:"10",rest:"60s",description:"Execução de teste"},{name:"Esteira",sets:"1",reps:"20 min",rest:"—",description:"Cardio de teste"}]},
   ]
-  const quiz={trainingDays:"2",trainingDaysPerWeek:2,trainingWeekdays:[0,2]}
+  const quiz={trainingDays:"2",trainingDaysPerWeek:2,trainingWeekdays:[0,2],gender:"mulher"}
   const user={uid:"synthetic",displayName:"Fixture"}
   const data={name:"Fixture",quizData:quiz,workoutPlan:{days:fixtureDays,weeklySchedule:"2x",tips:["Dica de treino"]}}
   const readyWeek=initialWorkoutWeek(undefined,quiz,fixtureDays)
@@ -167,6 +171,7 @@ test("training route no longer renders redundant programming details, retaining 
     if(path==="@/lib/premium-plan-pdf")return {renderWorkoutPDF:forbidden}
     if(path==="@/components/protected-route")return renderChildren
     if(path==="@/components/exercise-video"||path==="@/components/hal-loader")return ()=>null
+    if(path==="@/components/fitgoal-muscle-icon")return muscleCompiled.exports
     if(path==="@/components/ui/accordion")return {Accordion:renderChildren,AccordionContent:renderChildren,AccordionItem:renderChildren,AccordionTrigger:renderChildren}
     if(path==="@/components/fitgoal-weekly-workout")return {
       WorkoutWeekPanel:({days,week,editable})=>{
@@ -190,6 +195,10 @@ test("training route no longer renders redundant programming details, retaining 
   new Function("require","module","exports",outputText)(moduleRequire,compiled,compiled.exports)
   const html=renderToStaticMarkup(React.createElement(compiled.exports.default))
   assert.doesNotMatch(html,/Detalhes da programação|Tempo de musculação|Programação semanal/)
+  assert.equal((html.match(/data-muscle-icon="muscles"/g)||[]).length,2)
+  assert.equal((html.match(/data-figure="female"/g)||[]).length,2)
+  assert.match(html,/data-view="front"[^>]*data-muscles="chest"/)
+  assert.match(html,/data-view="back"[^>]*data-muscles="back"/)
   for(const label of ["Minha semana organizada","Progressão de cargas","Ver outras fichas de treino","Supino Reto","Remada","Baixar PDF","Dicas de treino","Descanso","Séries","Repetições"])
     assert.ok(html.includes(label),"missing "+label)
   assert.doesNotMatch(html,/Carga \(kg\)|Último registro|Histórico \(|Repetições \/ tempo|Reps\s*\/\s*tempo/)

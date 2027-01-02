@@ -1,13 +1,14 @@
 "use client"
 
 import HalLoader from "@/components/hal-loader"
+import FitGoalMealIcon from "@/components/fitgoal-meal-icon"
 import { useEffect, useState, useRef } from "react"
 import { useAuthState } from "react-firebase-hooks/auth"
 import { auth, db } from "@/lib/firebaseClient"
 import { doc, getDoc, updateDoc } from "firebase/firestore"
 import styles from "../premium-pages.module.css"
 import { Badge } from "@/components/ui/badge"
-import { Clock, RefreshCw, Replace, Download, Plus, RotateCcw, Trash2, Flame, PieChart } from "lucide-react"
+import { RefreshCw, Replace, Download, Plus, RotateCcw, Trash2, Flame, PieChart } from "lucide-react"
 import ProtectedRoute from "@/components/protected-route"
 import { NutritionRing, MacroIndicator } from "@/components/fitgoal-nutrition-indicators"
 import { Button } from "@/components/ui/button"
@@ -1541,7 +1542,7 @@ export default function DietPage() {
                     <AccordionTrigger className="px-4 sm:px-6 py-4 sm:py-5 hover:no-underline hover:bg-[var(--fg-soft)]">
                       <div className="flex flex-wrap items-center justify-between gap-2 min-w-0 w-full pr-2 sm:pr-4">
                         <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <span className={styles.iconTile}><Clock className="h-5 w-5" aria-hidden="true" /></span>
+                          <span className={styles.iconTile}><FitGoalMealIcon name={meal.name} /></span>
                           <div className="text-left min-w-0 break-words">
                             <h3 className="text-lg font-semibold text-[var(--fg-text)]">
                               {meal.name || `Refeição ${index + 1}`}
