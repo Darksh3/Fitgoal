@@ -93,6 +93,7 @@ export default function DashboardPage() {
   const [isDemoMode, setIsDemoMode] = useState(false)
   const workoutWeek = useWorkoutWeek(isDemoMode ? null : user?.uid)
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const generationInFlight = useRef(new Set<string>())
   const drawerRef = useRef<HTMLDialogElement>(null)
   const menuRef = useRef<HTMLButtonElement>(null)
   const [weightEditBounds, setWeightEditBounds] = useState<{ min: number; max: number } | null>(null)
@@ -152,7 +153,12 @@ export default function DashboardPage() {
       return
     }
 
+    let disposed = false
+    let authRevision = 0
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      const revision = ++authRevision
+      const isCurrent = () => !disposed && revision === authRevision && auth.currentUser?.uid === user?.uid
+      if (disposed) return
       console.log("[v0] Usuário autenticado:", user ? user.uid : "anonymous")
       setLoading(true)
       setUser(user)
@@ -172,8 +178,8 @@ export default function DashboardPage() {
       setIsWeightSliderLocked(true)
       if (user) {
         loadProgressData(user.uid)
-        await loadQuizDataAndGeneratePlans(user)
-        if (auth.currentUser?.uid === user.uid) setLoading(false)
+        await loadQuizDataAndGeneratePlans(user, isCurrent)
+        if (isCurrent()) setLoading(false)
       } else {
         console.log("[v0] Usuário não autenticado, redirecionando para /auth")
         router.push("/auth")
@@ -194,6 +200,7 @@ export default function DashboardPage() {
     const interval = setInterval(updateTime, 60000)
 
     return () => {
+      disposed = true
       unsubscribe()
       clearInterval(interval)
     }
@@ -268,14 +275,14 @@ export default function DashboardPage() {
     return () => { stopped=true;clearTimeout(timer) }
   }, [user?.uid,isDemoMode])
 
-  const loadQuizDataAndGeneratePlans = async (user: any) => {
+  const loadQuizDataAndGeneratePlans = async (user: any, isCurrent: () => boolean) => {
     let foundQuizData = null
 
     if (db) {
       try {
         const userDocRef = doc(db, "users", user.uid)
         const docSnap = await getDoc(userDocRef)
-        if (auth.currentUser?.uid !== user.uid) return
+        if (!isCurrent()) return
         if (docSnap.exists()) {
           const data = docSnap.data()
           setProfilePhoto(readProfilePhoto(data.profilePhoto))
@@ -339,7 +346,7 @@ export default function DashboardPage() {
                 console.error("[v0] Erro ao salvar initialWeight:", error)
               }
             }
-            if (auth.currentUser?.uid !== user.uid) return
+            if (!isCurrent()) return
             setQuizData(foundQuizData)
             writeUserCache(localStorage, user.uid, "quizData", { ...foundQuizData, uid: user.uid })
           }
@@ -358,13 +365,15 @@ export default function DashboardPage() {
             const scope = existingDiet ? "workout" : existingWorkout ? "diet" : "both"
             // New activations own a durable job; never launch the legacy direct
             // generator while that job is running or retryable.
-            const prep = await fetch("/api/activation-preparation", {headers:{Authorization:"Bearer " + await user.getIdToken()},cache:"no-store"}).then(async response => response.ok ? response.json() : null).catch(()=>null)
-            if (auth.currentUser?.uid !== user.uid) return
-            if (prep?.status === "not_started" || (!user.emailVerified && !prep)) await generatePlans(user, scope)
+            const token = await user.getIdToken()
+            if (!isCurrent()) return
+            const prep = await fetch("/api/activation-preparation", {headers:{Authorization:"Bearer " + token},cache:"no-store"}).then(async response => response.ok ? response.json() : null).catch(()=>null)
+            if (!isCurrent()) return
+            if (prep?.status === "not_started" || (!user.emailVerified && !prep)) await generatePlans(user, scope, isCurrent)
             else if (prep) setPreparationStatus(prep.status)
             // A resposta 422 pode incluir uma gravação parcial válida. O Firestore é a autoridade.
             const refreshed = await getDoc(userDocRef)
-            if (auth.currentUser?.uid !== user.uid) return
+            if (!isCurrent()) return
             const fresh = refreshed.data()
             const freshDiet = [fresh?.dietPlan, fresh?.plans?.dietPlan].find(plan =>
               Array.isArray(plan?.meals) && plan.meals.length > 0)
@@ -382,30 +391,40 @@ export default function DashboardPage() {
       }
     }
 
-    if (!foundQuizData && auth.currentUser?.uid === user.uid) {
+    if (!foundQuizData && isCurrent()) {
       const cached = readUserCache<QuizData>(localStorage, user.uid, "quizData")
       if (cached) setQuizData(cached)
     }
   }
 
-  const generatePlans = async (user: any, scope: "diet" | "workout" | "both") => {
+  const generatePlans = async (user: any, scope: "diet" | "workout" | "both", isCurrent: () => boolean) => {
+    const uid = user.uid
+    if (!isCurrent() || generationInFlight.current.has(uid)) return
+    generationInFlight.current.add(uid)
     try {
+      const token = await user.getIdToken()
+      if (!isCurrent()) return
       const response = await fetch("/api/generate-plans-on-demand", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${await user.getIdToken()}`,
+          Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ userId: user.uid, scope }),
+        body: JSON.stringify({ userId: uid, scope, autoInitial: true }),
       })
       const result = await response.json().catch(() => null)
-      if (response.ok && result?.success) {
+      if (!isCurrent()) return
+      if (response.status === 409 && result?.code === "GENERATION_IN_PROGRESS") {
+        setPreparationStatus("preparing")
+      } else if (response.ok && (result?.success || result?.alreadyChecked)) {
         console.log("[v0] Geração solicitada concluída")
       } else {
         console.warn("[v0] Geração parcial ou não concluída:", response.status, result?.plansStatus)
       }
     } catch (error) {
       console.error("[v0] Erro ao gerar planos:", error)
+    } finally {
+      generationInFlight.current.delete(uid)
     }
   }
 

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef } from "react"
 import { useAuthState } from "react-firebase-hooks/auth"
 import { auth, db } from "@/lib/firebaseClient"
 import { doc, getDoc, updateDoc } from "firebase/firestore"
@@ -23,6 +23,7 @@ import { calculateScientificCalories } from "@/lib/calorieCalculator"
 import { dietPreferences, formattedNutrition, mealNutrition, nutritionNumber, planNutrition, readNutrition, supplementQuantity, visibleMealFoods, type ManualDietAdjustments } from "@/lib/client-plan-view"
 
 export default function DietPage() {
+  const generationInFlight = useRef(new Set<string>())
   const [isHydrated, setIsHydrated] = useState(false)
 
   console.log("[v0] DietPage component rendering")
@@ -393,21 +394,27 @@ export default function DietPage() {
   }
 
   const generatePlans = async () => {
-    if (!user) return
+    if (!user || auth?.currentUser?.uid !== user.uid || generationInFlight.current.has(user.uid)) return
+    const uid = user.uid
+    generationInFlight.current.add(uid)
     setLoading(true)
     setError(null)
     try {
+      const token = await user.getIdToken()
+      if (auth?.currentUser?.uid !== uid) return
       const response = await fetch("/api/generate-plans-on-demand", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${await user.getIdToken()}`,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ userId: user.uid, forceRegenerate: true, scope: "diet" }),
       })
       const result = await response.json().catch(() => null)
-      if (auth.currentUser?.uid !== user.uid) return
-      if ((response.ok && result?.success) || result?.plansStatus?.diet === "saved") {
+      if (auth?.currentUser?.uid !== user.uid) return
+      if (response.status === 409 && result?.code === "GENERATION_IN_PROGRESS") {
+        setError("Já existe uma geração em andamento. Aguarde e atualize a página.")
+      } else if ((response.ok && result?.success) || result?.plansStatus?.diet === "saved") {
         window.location.reload()
       } else {
         const preserved = result?.plansStatus?.diet === "preserved"
@@ -419,7 +426,8 @@ export default function DietPage() {
       console.error("[v0] Error regenerating diet:", err)
       setError("Erro ao gerar dieta. Tente novamente.")
     } finally {
-      setLoading(false)
+      generationInFlight.current.delete(uid)
+      if (auth?.currentUser?.uid === uid) setLoading(false)
     }
   }
 
@@ -929,6 +937,7 @@ export default function DietPage() {
               </p>
               <Button
                 onClick={generatePlans}
+                disabled={loading}
                 variant="outline"
                 size="sm"
                 className={`${styles.secondaryButton} mt-3`}

@@ -44,12 +44,12 @@ export async function scheduleActivationPreparation(uid: string, create: boolean
   })
   if (claimed) {
     after(async () => {
-      const finish = async (patch: Record<string,unknown>) => {
+      const finish = async (patch: Record<string,unknown>, didNotGenerate = false) => {
         await db.runTransaction(async tx => {
           const snapshot = await tx.get(jobRef)
           if (snapshot.data()?.claimId !== claimId) return
-          const attempts = Number(snapshot.data()?.attempts || 1)
-          tx.set(jobRef, { ...patch, ...(patch.status === "pending" && attempts >= MAX_PREPARATION_ATTEMPTS ? {status:"review"} : {}), leaseUntil:0, retryAfter:Date.now()+60_000, updatedAt:Date.now() }, {merge:true})
+          const attempts = Math.max(0, Number(snapshot.data()?.attempts || 1) - (didNotGenerate ? 1 : 0))
+          tx.set(jobRef, { ...patch, ...(didNotGenerate ? {attempts} : {}), ...(patch.status === "pending" && attempts >= MAX_PREPARATION_ATTEMPTS ? {status:"review"} : {}), leaseUntil:0, retryAfter:Date.now()+60_000, updatedAt:Date.now() }, {merge:true})
         })
       }
       try {
@@ -61,8 +61,22 @@ export async function scheduleActivationPreparation(uid: string, create: boolean
         const scope = preparationScope(user)
         if (scope) {
           const controller = new AbortController(), timeout = setTimeout(()=>controller.abort(), 105_000)
-          try { await generatePlansForAuthorizedUser(uid, controller.signal, scope) } finally { clearTimeout(timeout) }
+          let busy = false
+          try {
+            const response = await generatePlansForAuthorizedUser(uid, controller.signal, scope)
+            if (response instanceof Response && response.status === 409) {
+              const result = await response.json().catch(() => null)
+              busy = result?.code === "GENERATION_IN_PROGRESS"
+            }
+          } finally { clearTimeout(timeout) }
           user = (await userRef.get()).data()
+          if (busy && !planState(user).ready) {
+            // Another valid request owns the user lease. Continue the existing
+            // bounded status flow after its normal cooldown; do not count busy
+            // as a generation failure or start a new model request.
+            await finish({status:"pending"}, true)
+            return
+          }
         }
         if (!planState(user).ready) { await finish({status:"pending"}); return }
         if (!activePreparationAccount(user, Date.now())) { await finish({status:"cancelled"}); return }

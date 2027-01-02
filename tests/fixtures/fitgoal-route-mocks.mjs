@@ -1,9 +1,9 @@
 // Synthetic test doubles; never contact external services.
 export const state = {
-  data: {}, writes: [], prompts: [], models: [], formats: [], invalidDiet: false, dietCandidate: null, foodCounts: null, invalidWorkout: false, workoutCandidate: null, mutateBeforeCommit: false, throwModel: false, adjustmentResponse:null, adjustmentLogs:[],
+  data: {}, writes: [], prompts: [], models: [], formats: [], invalidDiet: false, dietCandidate: null, foodCounts: null, invalidWorkout: false, workoutCandidate: null, mutateBeforeCommit: false, throwModel: false, adjustmentResponse:null, adjustmentLogs:[], locks: new Map(), modelGate:null,
 }
 export function reset(data = {}, options={}) {
-  Object.assign(state, {data: structuredClone(data), writes: [], prompts: [], models: [], formats: [], invalidDiet:false, dietCandidate:null, foodCounts:null, invalidWorkout:false, workoutCandidate:null, mutateBeforeCommit:false, throwModel:false, adjustmentResponse:null, adjustmentLogs:[]}, options)
+  Object.assign(state, {data: structuredClone(data), writes: [], prompts: [], models: [], formats: [], invalidDiet:false, dietCandidate:null, foodCounts:null, invalidWorkout:false, workoutCandidate:null, mutateBeforeCommit:false, throwModel:false, adjustmentResponse:null, adjustmentLogs:[], locks:new Map(), modelGate:null}, options)
 }
 export const auth = { async verifyIdToken(token, revocation) {
   if (token !== "test-user") throw new Error("invalid token")
@@ -15,20 +15,42 @@ export const admin = { firestore: { FieldValue: { serverTimestamp() { return "te
 export const calculateScientificCaloriesDetails = q => ({ finalCalories: q.calorieGoal, tmb: 1300, tdee: 1900 })
 function snap() { return {exists:true, data:()=>structuredClone(state.data)} }
 const ref = { get:async()=>snap(), collection: name => ({ add:async payload=>state.adjustmentLogs.push(structuredClone(payload)) }) }
+let transactionQueue = Promise.resolve()
 export const adminDb = {
- collection:(name)=>({doc(uid){ if(name!=="users"||uid!=="u1") throw new Error("wrong ref"); return ref }}),
+ collection:(name)=>({doc(uid){
+   if(name==="planGenerationLocks") return {lockUid:uid}
+   if(name!=="users"||uid!=="u1") throw new Error("wrong ref")
+   return ref
+ }}),
  async runTransaction(fn) {
-  if(state.mutateBeforeCommit) state.data.quizData = {...state.data.quizData, concurrentTest:true}
-  const updates=[]
-  await fn({get:async()=>snap(),update:(ref,update)=>updates.push(structuredClone(update))})
-  for(const update of updates) {
-   state.writes.push(update)
-   for(const [k,v] of Object.entries(update)) {
-    const keys=k.split("."); let obj=state.data
-    for(const key of keys.slice(0,-1)) obj=obj[key] ||= {}
-    obj[keys.at(-1)]=v
-   }
-  }
+   const operation=transactionQueue.then(async()=>{
+     const updates=[]
+     const lockUpdates=[]
+     const result=await fn({
+       get:async target=>{
+         if (target.lockUid) return {exists:state.locks.has(target.lockUid),data:()=>structuredClone(state.locks.get(target.lockUid))}
+         if(state.mutateBeforeCommit) state.data.quizData = {...state.data.quizData, concurrentTest:true}
+         return snap()
+       },
+       set:(target,value)=> {
+         if(!target.lockUid)throw Error("unexpected set")
+         lockUpdates.push([target.lockUid,structuredClone(value)])
+       },
+       update:(ref,update)=>updates.push(structuredClone(update)),
+     })
+     for(const [uid,value] of lockUpdates) state.locks.set(uid,value)
+     for(const update of updates) {
+       state.writes.push(update)
+       for(const [k,v] of Object.entries(update)) {
+         const keys=k.split("."); let obj=state.data
+         for(const key of keys.slice(0,-1)) obj=obj[key] ||= {}
+         obj[keys.at(-1)]=v
+       }
+     }
+     return result
+   })
+   transactionQueue=operation.catch(()=>undefined)
+   return operation
  }
 }
 function modelResult(data) { return {choices:[{message:{content:JSON.stringify(data)}}]} }
@@ -38,6 +60,7 @@ export default class OpenAI {
   state.prompts.push(p)
   state.models.push(cfg.model)
   state.formats.push(cfg.response_format)
+  if(state.modelGate) await state.modelGate
   if(state.throwModel || opt?.signal?.aborted) throw new Error("model denied")
   const isGoal=p.includes("METAS NUTRICIONAIS EXCLUSIVAS")
   const isWorkout=!isGoal&&cfg.messages[0].content.includes("treinamento")

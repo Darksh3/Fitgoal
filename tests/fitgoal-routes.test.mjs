@@ -16,6 +16,7 @@ const transform = async (source, dest, replacements) => {
   for (const [from, to] of replacements) text = text.replaceAll(from, to)
   await writeFile(join(temp, dest), text)
 }
+await copy("lib/plan-generation-lease.ts", "lease.mts")
 await copy("lib/plan-optimization-rules.ts", "rules.mts")
 await copy("lib/calorieCalculator.ts", "calorie-calculator.mts")
 await copy("lib/verified-food-catalog.ts", "catalog.mts")
@@ -23,6 +24,11 @@ await copy("lib/diet-linear-solver.ts", "linear.mts")
 await transform("lib/diet-portion-balance.ts", "balance.mts", [
   ["@/lib/verified-food-catalog", "./catalog.mts"],
   ["@/lib/diet-linear-solver", "./linear.mts"],
+  ["@/lib/plan-optimization-rules", "./rules.mts"],
+])
+await transform("lib/generation-quality-planner.ts", "generation-quality.mts", [
+  ["@/lib/diet-portion-balance", "./balance.mts"],
+  ["@/lib/verified-food-catalog", "./catalog.mts"],
   ["@/lib/plan-optimization-rules", "./rules.mts"],
 ])
 await copy("tests/fixtures/fitgoal-route-mocks.mjs", "mocks.mts")
@@ -37,7 +43,9 @@ const commonImports = [
   ["@/lib/verified-food-catalog", "./catalog.mts"],
 ]
 await transform("app/api/generate-plans-on-demand/route.ts", "generate.mts", [
+  ["@/lib/plan-generation-lease", "./lease.mts"],
   ...commonImports, ["@/lib/calorieCalculator", "./calorie-calculator.mts"], ["@/lib/diet-portion-balance", "./balance.mts"],
+  ["@/lib/generation-quality-planner", "./generation-quality.mts"],
 ])
 await transform("app/api/update-goal-plan/route.ts", "goal.mts", [
   ...commonImports, ['from "next/server"', 'from "./mocks.mts"'], ["@/lib/diet-portion-balance","./balance.mts"],
@@ -78,7 +86,7 @@ await run("only diet leaves workout and its mirror untouched",async()=>{reset(ex
 await run("only workout leaves diet and scientific metadata untouched",async()=>{reset({...existing,scientificCalculations:{old:true}});const r=await generate(req({userId:"u1",scope:"workout"}));assert.equal(r.status,200,await r.clone().text());assert.equal((await r.json()).plansStatus.diet,"not_requested");assert.equal(state.prompts.length,1);assert.deepEqual(state.data.dietPlan,oldDiet);assert.deepEqual(state.data.scientificCalculations,{old:true})})
 await run("invalid diet preserves both old plans on partial both generation",async()=>{reset(existing,{invalidDiet:true});const r=await generate(req({userId:"u1"}));assert.equal(r.status,422,await r.clone().text());assert.deepEqual((await r.json()).plansStatus,{diet:"preserved",workout:"preserved"});assert.deepEqual(state.data.dietPlan,oldDiet);assert.deepEqual(state.data.workoutPlan,oldWorkout)})
 await run("new account gets valid workout despite diet failure, then isolated diet can complete",async()=>{reset({quizData},{invalidDiet:true});const r=await generate(req({userId:"u1"}));assert.equal(r.status,422);assert.equal((await r.json()).plansReady,false);assert.ok(state.data.workoutPlan?.days.length);assert.equal(state.data.dietPlan,undefined);state.invalidDiet=false;const r2=await generate(req({userId:"u1",scope:"diet"}));assert.equal(r2.status,200,await r2.clone().text());assert.equal((await r2.json()).plansReady,true)})
-await run("concurrent quiz modification rejects publication",async()=>{reset(existing,{mutateBeforeCommit:true});const r=await generate(req({userId:"u1",scope:"diet"}));assert.equal(r.status,500);assert.equal(state.writes.length,0);assert.deepEqual(state.data.dietPlan,oldDiet)})
+await run("concurrent quiz modification rejects publication",async()=>{reset(existing,{mutateBeforeCommit:true});const r=await generate(req({userId:"u1",scope:"diet"}));assert.equal(r.status,409);assert.equal((await r.json()).code,"PLAN_CHANGED");assert.equal(state.writes.length,0);assert.deepEqual(state.data.dietPlan,oldDiet)})
 await run("bad scope rejected without OpenAI",async()=>{reset(existing);assert.equal((await generate(req({userId:"u1",scope:"foo"}))).status,400);assert.equal(state.prompts.length,0);assert.equal(state.writes.length,0)})
 const input={userId:"u1",currentWeight:70,targetWeight:72,gender:"masculino",bodyType:"mesomorfo",phase:"bulking",trainingDays:3,age:28,height:170}
 await run("goal update rejects invalid model without writing anything",async()=>{reset(existing,{invalidDiet:true});const r=await goal(req(input));assert.equal(r.status,422,await r.clone().text());assert.equal(state.writes.length,0);assert.deepEqual(state.data.dietPlan,oldDiet)})
@@ -758,4 +766,87 @@ await run("a manual addition cannot bypass the chicken allergy even when AI woul
   const r=await add(req({...riceRequest,mealFoods:[]}))
   assert.equal((await r.json()).canAdd,true)
   assert.equal(state.prompts.length,0)
+})
+
+await run("four requests across two pairs 24s apart run exactly one model batch per UID",async()=>{
+  reset({quizData})
+  let release; state.modelGate=new Promise(resolve=>{release=resolve})
+  const originalNow=Date.now; const base=originalNow(); let elapsed=0
+  Date.now=()=>base+elapsed
+  const first=generate(req({userId:"u1",scope:"both",autoInitial:true}))
+  try {
+    for(let i=0;state.prompts.length<2&&i<200;i++) await new Promise(resolve=>setImmediate(resolve))
+    assert.equal(state.prompts.length,2)
+    elapsed=36
+    const second=await generate(req({userId:"u1",scope:"both",autoInitial:true}))
+    assert.equal(second.status,409)
+    assert.equal((await second.json()).code,"GENERATION_IN_PROGRESS")
+    elapsed=24000
+    const third=await generate(req({userId:"u1",scope:"both",autoInitial:true}))
+    elapsed+=42
+    const fourth=await generate(req({userId:"u1",scope:"workout",forceRegenerate:true}))
+    for(const response of [third,fourth]) {
+      assert.equal(response.status,409)
+      assert.equal((await response.json()).code,"GENERATION_IN_PROGRESS")
+    }
+    assert.equal(state.prompts.length,2); assert.equal(state.writes.length,0)
+    release()
+    assert.equal((await first).status,200)
+    assert.equal(state.writes.length,1)
+    assert.equal(state.locks.get("u1").owner,null)
+    const late=await generate(req({userId:"u1",scope:"both",autoInitial:true}))
+    assert.equal(late.status,200)
+    assert.equal((await late.json()).alreadyChecked,true)
+    assert.equal(state.prompts.length,2)
+  } finally { release(); await first; Date.now=originalNow }
+})
+await run("partial 422 and provider failure release only the owned generation lease",async()=>{
+  reset({quizData},{invalidDiet:true})
+  const partial=await generate(req({userId:"u1",scope:"both"}))
+  assert.equal(partial.status,422); assert.ok(state.data.workoutPlan)
+  assert.equal(state.locks.get("u1").owner,null)
+  const attempts=state.prompts.length
+  const late=await generate(req({userId:"u1",scope:"both",autoInitial:true}))
+  assert.equal(late.status,200); assert.equal((await late.json()).alreadyChecked,true)
+  assert.equal(state.prompts.length,attempts)
+  state.invalidDiet=false
+  const retry=await generate(req({userId:"u1",scope:"diet",forceRegenerate:true}))
+  assert.equal(retry.status,200); assert.equal(state.locks.get("u1").owner,null)
+  reset({quizData},{throwModel:true})
+  assert.equal((await generate(req({userId:"u1",scope:"diet"}))).status,422)
+  assert.equal(state.locks.get("u1").owner,null)
+})
+await run("lease stolen or expired during generation cannot publish or clear successor",async()=>{
+  reset({quizData})
+  let release;state.modelGate=new Promise(resolve=>{release=resolve})
+  const generation=generate(req({userId:"u1",scope:"workout"}))
+  try {
+    for(let i=0;state.prompts.length<1&&i<200;i++)await new Promise(resolve=>setImmediate(resolve))
+    assert.equal(state.prompts.length,1)
+    const successor={owner:"new-attempt",scope:"diet",expiresAt:Date.now()+60_000}
+    state.locks.set("u1",successor)
+    release()
+    const result=await generation
+    assert.equal(result.status,409)
+    assert.equal((await result.json()).code,"PLAN_CHANGED")
+    assert.deepEqual(state.locks.get("u1"),successor)
+    assert.equal(state.writes.length,0)
+  } finally {release();await generation}
+})
+await run("request cancellation releases lease and never publishes stale plans",async()=>{
+  reset({quizData})
+  const cancelled=new AbortController();cancelled.abort()
+  const before=await generate(req({userId:"u1",scope:"workout"},true,cancelled.signal))
+  assert.equal(before.status,500);assert.equal(state.prompts.length,0);assert.equal(state.locks.has("u1"),false)
+  const controller=new AbortController()
+  let release;state.modelGate=new Promise(resolve=>{release=resolve})
+  const active=generate(req({userId:"u1",scope:"workout"},true,controller.signal))
+  try {
+    for(let i=0;state.prompts.length<1&&i<200;i++)await new Promise(resolve=>setImmediate(resolve))
+    assert.equal(state.prompts.length,1)
+    controller.abort();release()
+    assert.equal((await active).status,500)
+    assert.equal(state.writes.length,0)
+    assert.equal(state.locks.get("u1").owner,null)
+  } finally {release(); await active}
 })

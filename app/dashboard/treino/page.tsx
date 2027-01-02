@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { useAuthState } from "react-firebase-hooks/auth"
 import { auth, db } from "@/lib/firebaseClient"
@@ -148,6 +148,7 @@ export default function TreinoPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [loadedUid, setLoadedUid] = useState<string | null>(null)
   const [actualTrainingFrequency, setActualTrainingFrequency] = useState<string>("")
+  const generationInFlight = useRef(new Set<string>())
   const [isRegenerating, setIsRegenerating] = useState(false)
   const router = useRouter()
   const week = useWorkoutWeek(user?.uid)
@@ -179,17 +180,21 @@ export default function TreinoPage() {
   }
 
   const generatePlans = async () => {
-    if (!user || auth.currentUser?.uid !== user.uid) return
+    if (!user || auth?.currentUser?.uid !== user.uid || generationInFlight.current.has(user.uid)) return
+    const uid = user.uid
+    generationInFlight.current.add(uid)
 
     try {
       setIsRegenerating(true)
       console.log("[DASHBOARD] Calling generate-plans-on-demand API...")
 
+      const token = await user.getIdToken()
+      if (auth?.currentUser?.uid !== uid) return
       const response = await fetch("/api/generate-plans-on-demand", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${await user.getIdToken()}`,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           userId: user.uid,
@@ -199,8 +204,10 @@ export default function TreinoPage() {
       })
 
       const result = await response.json().catch(() => null)
-      if (auth.currentUser?.uid !== user.uid) return
-      if ((response.ok && result?.success) || result?.plansStatus?.workout === "saved") {
+      if (auth?.currentUser?.uid !== user.uid) return
+      if (response.status === 409 && result?.code === "GENERATION_IN_PROGRESS") {
+        alert("Já existe uma geração em andamento. Aguarde e atualize a página.")
+      } else if ((response.ok && result?.success) || result?.plansStatus?.workout === "saved") {
         window.location.reload()
       } else {
         alert(result?.plansStatus?.workout === "preserved"
@@ -212,7 +219,8 @@ export default function TreinoPage() {
       console.error("[DASHBOARD] Erro ao gerar planos:", error)
       alert("Não foi possível concluir a solicitação. Atualize a página antes de tentar novamente.")
     } finally {
-      setIsRegenerating(false)
+      generationInFlight.current.delete(uid)
+      if (auth?.currentUser?.uid === uid) setIsRegenerating(false)
     }
   }
 

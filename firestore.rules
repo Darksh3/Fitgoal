@@ -106,6 +106,7 @@ service cloud.firestore {
     match /checkoutWebhookEvents/{doc=**} { allow read, write: if false; }
     match /checkoutAddonReservations/{doc=**} { allow read, write: if false; }
     match /postPurchaseJobs/{doc=**} { allow read, write: if false; }
+    match /planGenerationLocks/{doc=**} { allow read, write: if false; }
     match /asaasRecurringContracts/{doc=**} { allow read, write: if false; }
     match /asaasRecurringLocks/{doc=**} { allow read, write: if false; }
     match /asaasRecurringCustomers/{doc=**} { allow read, write: if false; }
