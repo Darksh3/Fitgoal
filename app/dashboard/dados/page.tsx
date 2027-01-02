@@ -566,10 +566,6 @@ export default function DadosPage() {
                     readOnly
                     className={`${styles.field} mt-1`}
                   />
-                  <button type="button" className={`${styles.secondaryButton} mt-2`} onClick={() => {
-                    window.dispatchEvent(new Event("openFloatingChat"))
-                    window.dispatchEvent(new Event("halWorkoutTimeRequested"))
-                  }}>Alterar com Hal</button>
                 </div>
               </div>
 

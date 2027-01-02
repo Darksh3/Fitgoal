@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import type { User } from "firebase/auth"
-import { ArrowUpRight, Clock3, Dumbbell, Headphones, Loader2, MessageCircle, Send, TrendingUp, Utensils, X } from "lucide-react"
+import { ArrowUpRight, Dumbbell, Headphones, Loader2, MessageCircle, Send, TrendingUp, Utensils, X } from "lucide-react"
 import { auth } from "@/lib/firebaseClient"
 import { SUPPORT_WHATSAPP } from "@/lib/fitgoal-contact"
 import {
@@ -27,7 +27,6 @@ const replyOf = (response: string, destination: IzaReply["destination"] = null, 
 
 const quickQuestions = [
   { icon: Dumbbell, label: "Alternativa de exercício", question: "Como posso substituir um exercício se a máquina estiver ocupada hoje?" },
-  { icon: Clock3, label: "Alterar tempo de treino", question: "Quero alterar meu tempo disponível para treinar." },
   { icon: Utensils, label: "Alternativa de refeição", question: "Preciso de uma alternativa de refeição só para hoje, sem mudar minha dieta." },
   { icon: Utensils, label: "Entender minha dieta", question: "Pode me ajudar a entender minha dieta atual?" },
   { icon: TrendingUp, label: "Minha evolução", question: "Como acompanho minhas medidas e o feedback da análise corporal?" },
@@ -76,18 +75,6 @@ export default function IzaConversation({
   useEffect(() => {
     if (active && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight
   }, [turns, pending, active, timeStage])
-
-  useEffect(() => {
-    const start = () => {
-      if (controllerRef.current || auth?.currentUser?.uid !== user.uid) return
-      setTimeStage({ type: "choose" })
-      setInput("")
-      const reply = replyOf(CHOOSE_TIME)
-      setTurns(previous => [...previous, { role: "user", content: "Quero alterar meu tempo disponível para treinar." }, { role: "assistant", content: reply.response, reply }])
-    }
-    window.addEventListener("halWorkoutTimeRequested", start)
-    return () => window.removeEventListener("halWorkoutTimeRequested", start)
-  }, [user.uid])
 
   const appendReply = (content: string, reply: IzaReply) => {
     setInput("")
