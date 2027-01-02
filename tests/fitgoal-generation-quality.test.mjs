@@ -32,8 +32,9 @@ await transform("tests/fixtures/fitgoal-route-mocks.mjs","mocks.mts")
 await transform("lib/require-user.ts","auth.mts",{"@/lib/firebaseAdmin":"./mocks.mts"})
 await transform("lib/calorieCalculator.ts","calcs.mts")
 await transform("lib/plan-generation-lease.ts","lease.mts")
+await transform("lib/workout-week.ts","week.mts")
 await transform("app/api/generate-plans-on-demand/route.ts","generate.mts",{
- ...replacements,"@/lib/plan-generation-lease":"./lease.mts","@/lib/generation-quality-planner":"./quality.mts","@/lib/ai-cost-meter":"./mocks.mts",'from "openai"':'from "./mocks.mts"', "@/lib/require-user":"./auth.mts","@/lib/firebaseAdmin":"./mocks.mts","@/lib/calorieCalculator":"./calcs.mts",
+ ...replacements,"@/lib/workout-week":"./week.mts","@/lib/plan-generation-lease":"./lease.mts","@/lib/generation-quality-planner":"./quality.mts","@/lib/ai-cost-meter":"./mocks.mts",'from "openai"':'from "./mocks.mts"', "@/lib/require-user":"./auth.mts","@/lib/firebaseAdmin":"./mocks.mts","@/lib/calorieCalculator":"./calcs.mts",
 })
 const {POST:generate}=await load("generate.mts")
 const {state,reset}=await load("mocks.mts")

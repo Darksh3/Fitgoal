@@ -32,7 +32,7 @@ export const isIzaDestination = (v: unknown): v is IzaDestination =>
 export const IZA_APP_HELP = `
 Rotas reais e ações disponíveis (navegação, não ações que você pode executar):
 - dashboard: Visão geral (/dashboard) resume objetivo, dieta e rotina, mostra peso registrado.
-- treino: Meu treino (/dashboard/treino) contém dias, exercícios, séries, repetições, descanso, descrições e demonstrações quando disponíveis; "Substituir" permite ao usuário avaliar e confirmar uma troca no plano. "Regenerar plano" é uma ação do usuário. Não presuma que todos os exercícios têm vídeo.
+- treino: Meu treino (/dashboard/treino) contém dias, exercícios, séries, repetições, descanso, descrições e demonstrações quando disponíveis; "Substituir" permite ao usuário avaliar e confirmar uma troca no plano. "Regenerar plano" é uma ação do usuário. Progressão de cargas é opcional; o usuário registra uma carga de referência por exercício e data, corrige ou exclui o histórico. Iza só lê o resumo quando o recurso está ativo. Não presuma que todos os exercícios têm vídeo.
 - dieta: Minha dieta (/dashboard/dieta) mostra refeições, alimentos, quantidades, macros e suplementos registrados; o usuário pode usar os botões de substituir alimento/refeição, recomendar alimento e ajustar quantidades. Regenerar dieta pode ser oferecido se o plano estiver ausente ou incompleto. Não diga que uma troca automática foi realizada.
 - analise: Análise corporal (/dashboard/analise-corporal) recebe uma ou até quatro fotos com ângulos disponíveis e mostra feedback e histórico; sugestões de otimização dependem de validação e confirmação do usuário. Fotos não são medição clínica de gordura nem prova de ganho muscular.
 - progresso: Meu progresso (/dashboard/progresso) permite registrar e acompanhar medidas e peso por data. No histórico, o usuário pode usar o lápis para editar um registro ou a lixeira para excluí-lo e confirmar a exclusão.
@@ -118,7 +118,7 @@ export function izaIntent(messages: readonly IzaMessage[], page: IzaDestination 
   const billing = /assinatura|pagamento|pagou|paguei|pix|boleto|cartao|cobranca|cancel|reembolso|preco|valor|custa|compra|renov|mensalid|trimestral|semestral|trial|teste gratuito|plano pago/.test(current)
   const supportOnly = billing && !/treino|dieta|exercicio|comida|medida|foto|peso|musculo|gordura/.test(current)
   const question = supportOnly ? current : topic
-  const treino = !supportOnly && (/trein|exercic|muscul|supino|agacha|remada|puxada|rosca|leg press|cadeira|halter|maquina|equipament|series|repetic|along|cardio|esteira|academia|barra|lesao|dor ao|d[oó]i/.test(question) ||
+  const treino = !supportOnly && (/trein|exercic|muscul|carga|supino|agacha|remada|puxada|rosca|leg press|cadeira|halter|maquina|equipament|series|repetic|along|cardio|esteira|academia|barra|lesao|dor ao|d[oó]i/.test(question) ||
     (page === "treino" && /alternativa|substitui|como faco|como fazer|ocupad|execut/.test(question)))
   const dieta = !supportOnly && (/dieta|aliment|comida|refeic|lanche|caloria|macro|protein|carboid|gordur|suplement|whey|alerg|intoleran|receita|comer|fome|desjejum/.test(question) ||
     (page === "dieta" && /alternativa|substitui|trocar|esse item|porcao/.test(question)))
@@ -255,7 +255,7 @@ function compactFeedback(value: unknown) {
   if (!date || !Object.values(summary).some(v => v !== undefined)) return null
   return { date, origem: "Resumo de feedback anterior; não é uma nova avaliação das fotos nem prova clínica.", ...summary }
 }
-export function buildIzaContext(input: { user: unknown; intent: IzaIntent; dietAudit?: unknown; measurements?: unknown; feedback?: unknown; todayWorkout?: { weekday: number; status: "training" | "rest" | "unconfigured"; index?: number } }) {
+export function buildIzaContext(input: { user: unknown; intent: IzaIntent; dietAudit?: unknown; measurements?: unknown; feedback?: unknown; loadProgress?: unknown; todayWorkout?: { weekday: number; status: "training" | "rest" | "unconfigured"; index?: number } }) {
   const data = record(input.user), { intent } = input
   const context: Record<string, unknown> = {
     ...profile(data, intent),
@@ -272,6 +272,7 @@ export function buildIzaContext(input: { user: unknown; intent: IzaIntent; dietA
     }
   }
   if (intent.treino) context.treino = compactWorkout(data, intent.topic, input.todayWorkout)
+  if ((intent.treino || intent.progresso) && input.loadProgress !== undefined) context.progressaoCargas = input.loadProgress
   if (intent.dieta) context.dieta = compactDiet(input.dietAudit)
   if (intent.progresso) {
     context.medidasPerfilSemData = { origem: "Medidas autodeclaradas da tela Meus dados, sem data de medição; não são histórico.", ...project(data.measurements, ["weight", "height", "chest", "waist", "thigh", "leftArm", "rightArm", "leftLeg", "rightLeg"], 24) }
@@ -283,7 +284,7 @@ export function buildIzaContext(input: { user: unknown; intent: IzaIntent; dietA
   let json = JSON.stringify(context)
   if (json.length > IZA_MAX_CONTEXT_CHARS) {
     context.contextoLimitado = true
-    for (const key of ["ultimoFeedback", "dieta", "treino"] as const) {
+    for (const key of ["ultimoFeedback", "dieta", "treino", "progressaoCargas"] as const) {
       if (json.length <= IZA_MAX_CONTEXT_CHARS) break
       if (key in context) context[key] = { origem: "Dados extensos; peça ao cliente o trecho relevante." }
       json = JSON.stringify(context)
@@ -311,6 +312,16 @@ export function parseIzaReply(raw: string): IzaReply | null {
         /(?:\+55\s*)?\(?\d{2}\)?\s*\d{4,5}[- ]?\d{4}\b/.test(r.response)) return null
     return { response: r.response.trim(), support: r.support, destination: r.destination }
   } catch { return null }
+}
+
+/** Presentation only: Iza returns plain text; remove common accidental
+ * Markdown markers without interpreting markup or rendering any HTML. */
+export function izaVisibleText(value: string): string {
+  return value.replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+    .replace(/__([^_\n]+)__/g, "$1")
+    .replace(/^\s{0,3}[-*]\s+/gm, "• ")
+    .replace(/`([^`\n]+)`/g, "$1")
 }
 
 export function izaDestinationFromPath(path: string): IzaDestination | null {

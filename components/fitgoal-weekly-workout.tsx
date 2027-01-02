@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import { doc, onSnapshot, runTransaction } from "firebase/firestore"
 import { auth, db } from "@/lib/firebaseClient"
 import { CalendarDays, Check, ChevronDown, Dumbbell, Settings2 } from "lucide-react"
-import { WEEKDAYS, assignWeekSlot, emptyWeek, exerciseCheckKey, localDay, todayWorkout, validWeek, workoutDayOptions, type WorkoutDayView, type WeekSlots } from "@/lib/workout-week"
+import { WEEKDAYS, assignWeekSlot, emptyWeek, exerciseCheckKey, localDay, todayWorkout, validWeek, workoutDayOptions, workoutQuizWeekMismatch, type WorkoutDayView, type WeekSlots } from "@/lib/workout-week"
 import styles from "./fitgoal-daily.module.css"
 
 const planDays = (data: any): WorkoutDayView[] => {
@@ -13,7 +13,7 @@ const planDays = (data: any): WorkoutDayView[] => {
 }
 
 export function useWorkoutWeek(uid: string | null | undefined) {
-  const [snapshot, setSnapshot] = useState<{uid: string; days: WorkoutDayView[]; week: unknown} | null>(null)
+  const [snapshot, setSnapshot] = useState<{uid: string; days: WorkoutDayView[]; week: unknown; quizWeekMismatch: boolean} | null>(null)
   const [readError, setReadError] = useState<string | null>(null)
   const [date, setDate] = useState(() => localDay())
   useEffect(() => {
@@ -30,12 +30,14 @@ export function useWorkoutWeek(uid: string | null | undefined) {
     return onSnapshot(doc(db,"users",uid), snap => {
       if (auth.currentUser?.uid !== uid) return
       const data = snap.data()
-      setSnapshot({uid, days: planDays(data), week: data?.workoutWeekV1})
+      const days=planDays(data)
+      setSnapshot({uid, days, week: data?.workoutWeekV1, quizWeekMismatch: workoutQuizWeekMismatch(data?.workoutWeekV1,data?.quizData,days)})
       setReadError(null)
     }, () => { if (auth.currentUser?.uid === uid) setReadError("Não foi possível carregar a programação.") })
   }, [uid])
   const current = snapshot?.uid === uid ? snapshot : null
-  return { days: current?.days ?? [], week: current?.week, ready: !!current, date, error: readError }
+  return { days: current?.days ?? [], week: current?.week, ready: !!current, date,
+    error: readError || (current?.quizWeekMismatch ? "Os dias escolhidos no quiz não correspondem às fichas disponíveis. Organize sua semana manualmente." : null) }
 }
 
 export function useDailyChecks(uid: string | null | undefined, dateKey: string) {
@@ -98,27 +100,36 @@ export function WorkoutWeekPanel({uid,days,week,weekday,ready,error,onOpenTraini
     } catch { setMessage("Não foi possível salvar. Confira se a ficha mudou e tente novamente.") }
     finally {setSaving(false)}
   }
-  const title=today.status==="training"?today.option.title:today.status==="rest"?"Dia de descanso":"Organize sua semana"
+  const staleWeek=week!==undefined && week!==null && !schedule
+  const title=today.status==="training"?today.option.title:today.status==="rest"?"Dia de descanso":staleWeek?"Revise sua semana":"Organize sua semana"
   return <div className={styles.weekPanel}>
     <div className={styles.todayCard}>
       <div className={styles.todayText}>
         <p className={styles.eyebrow}>Ficha de hoje · {WEEKDAYS[weekday]}</p>
         <h3>{!ready ? "Carregando…" : !days.length ? "Ficha indisponível" : title}</h3>
         {ready && today.status==="training" && <p className={styles.muted}>{[today.option.focus, today.option.day.exercises?.length ? `${today.option.day.exercises.length} exercícios` : null, today.option.day.duration].filter(Boolean).join(" · ")}</p>}
-        {ready && days.length>0 && today.status==="unconfigured" && <p className={styles.muted}>Escolha os dias e a ordem das suas fichas.</p>}
+        {ready && days.length>0 && today.status==="unconfigured" && <p className={styles.muted}>{staleWeek ? "A programação salva não corresponde à ficha atual. Revise os dias e a ordem das fichas." : "Escolha os dias e a ordem das suas fichas."}</p>}
         {ready && today.status==="rest" && <p className={styles.muted}>Sem ficha programada para hoje.</p>}
         {ready && !days.length && <p className={styles.muted}>Seu plano de treino ainda não está disponível.</p>}
       </div>
       <Dumbbell className={styles.todayIcon} size={30} aria-hidden="true"/>
     </div>
     {error && <p role="alert" className={styles.muted}>{error}</p>}
+    {ready && schedule && !draft && <section className={styles.weekSummary} aria-label="Minha semana organizada">
+      <div className={styles.weekHeading}><h3><CalendarDays size={17} aria-hidden="true"/> Minha semana</h3><span className={styles.muted}>{options.length} {options.length===1?"dia de treino":"dias de treino"}</span></div>
+      <ul className={styles.weekStrip}>{WEEKDAYS.map((label,index)=>{
+        const ficha=options.find(o=>o.key===schedule.slots[index])
+        return <li key={label} className={[styles.weekTile,ficha?styles.trainingTile:"",index===weekday?styles.todayTile:""].join(" ")} aria-current={index===weekday?"date":undefined} aria-label={`${label}: ${ficha?.title??"Descanso"}`} title={`${label}: ${ficha?.title??"Descanso"}`}><span>{label.slice(0,3)}</span><span className={styles.weekDot} aria-hidden="true">{ficha?<Dumbbell size={13}/>:<span>—</span>}</span></li>
+      })}</ul>
+      <p className={styles.muted}>Sua semana está pronta. Você pode editar os dias e a ordem das fichas.</p>
+    </section>}
     {ready && days.length>0 && !editable && today.status==="training" && <details className={styles.details}>
       <summary>Exercícios de hoje <ChevronDown size={16} aria-hidden="true"/></summary>
       <ul className={styles.previewList}>{today.option.day.exercises?.map((exercise,index)=><li key={index}><span><strong>{exercise.name || "Exercício"}</strong><small>{[exercise.sets ? `${exercise.sets} séries` : null,exercise.reps].filter(Boolean).join(" · ")}</small></span></li>)}</ul>
     </details>}
-    {ready && days.length>0 && (editable ? <button className={styles.outline} type="button" onClick={startEdit} disabled={!!draft || days.length>7}><Settings2 size={16} aria-hidden="true"/>{schedule?"Editar dias da semana":"Organizar dias da semana"}</button> : <button className={styles.outline} type="button" onClick={onOpenTraining}>{today.status==="training"?"Abrir ficha de hoje":schedule?"Ver rotina semanal":"Organizar minha semana"}</button>)}
-    {editable && ready && schedule && !draft && <details className={styles.details}>
-      <summary>Minha semana <ChevronDown size={16} aria-hidden="true"/></summary>
+    {ready && days.length>0 && (editable ? <button className={styles.outline} type="button" onClick={startEdit} disabled={!!draft || days.length>7}><Settings2 size={16} aria-hidden="true"/>{schedule?"Editar dias da semana":staleWeek?"Revisar programação":"Organizar dias da semana"}</button> : <button className={styles.outline} type="button" onClick={onOpenTraining}>{today.status==="training"?"Abrir ficha de hoje":schedule?"Ver / editar rotina semanal":staleWeek?"Revisar minha semana":"Organizar minha semana"}</button>)}
+    {ready && schedule && !draft && <details className={styles.details}>
+      <summary>Ver fichas da semana <ChevronDown size={16} aria-hidden="true"/></summary>
       <ul className={styles.weekList}>{WEEKDAYS.map((label,index)=><li key={label} className={index===weekday?styles.currentDay:undefined}><span>{label}</span><strong>{options.find(o=>o.key===schedule.slots[index])?.title ?? "Descanso"}</strong></li>)}</ul>
     </details>}
     {editable && draft && <section className={styles.editor} aria-label="Editar programação semanal">

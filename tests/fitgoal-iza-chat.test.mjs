@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { todayWorkout, workoutDayOptions } from '../lib/workout-week.ts'
 import {
   buildIzaContext, hasIzaAccess, izaIntent, parseIzaRequest, parseIzaReply, recentIzaMessages,
-  IZA_DESTINATIONS, izaDestinationFromPath, IZA_MAX_CONTEXT_CHARS,
+  IZA_DESTINATIONS, izaDestinationFromPath, izaVisibleText, IZA_MAX_CONTEXT_CHARS,
   IZA_MAX_HISTORY_CHARS,
 } from '../lib/iza-chat-context.ts'
 
@@ -210,4 +210,11 @@ test('real AI SDK transport requests strict JSON schema and returns an independe
   assert.deepEqual(parseIzaReply(result.text),proposal)
   assert.equal(result.usage.inputTokens,50)
   assert.equal(result.usage.outputTokens,25)
+})
+
+
+test('Iza displays accidental Markdown as plain readable text without HTML interpretation',()=>{
+  assert.equal(izaVisibleText('### Alternativa\n- **Supino com halteres**\n- __Controle__'), 'Alternativa\n• Supino com halteres\n• Controle')
+  assert.equal(izaVisibleText('8-12 repetições; <b>texto</b>'), '8-12 repetições; <b>texto</b>')
+  assert.equal(parseIzaReply(reply('https://malicioso.com')),null)
 })

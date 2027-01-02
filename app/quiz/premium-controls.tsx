@@ -94,12 +94,12 @@ export function WeightScales({weight,targetWeight,onWeight,onTargetWeight}:{weig
 }
 export type MeasuresStepProps={part:"age"|"height"|"weights",age:number,height:string,weight:string,targetWeight:string,gender?:string,onAge:(n:number)=>void,onHeight:(v:string)=>void,onWeight:(v:string)=>void,onTargetWeight:(v:string)=>void}
 export function MeasuresStep(p:MeasuresStepProps){return p.part==="age"?<AgeWheel age={p.age} onAge={p.onAge}/>:p.part==="height"?<HeightRuler height={p.height} gender={p.gender} onHeight={p.onHeight}/>:<WeightScales weight={p.weight} targetWeight={p.targetWeight} onWeight={p.onWeight} onTargetWeight={p.onTargetWeight}/>}
-export type CalendarStepProps={trainingDays:string,days:number[],onDaysChange:(days:number[])=>void,workoutTime:string,equipment:string[]}
-export function CalendarStep({days,onDaysChange,trainingDays,workoutTime,equipment}:CalendarStepProps){
+export type CalendarStepProps={days:number[],onDaysChange:(days:number[])=>void,workoutTime:string,equipment:string[]}
+export function CalendarStep({days,onDaysChange,workoutTime,equipment}:CalendarStepProps){
  const timeLabel=({"15-30":"15–30 min","30-45":"30–45 min","45-60":"45–60 min","60+":"Mais de 60 min"} as Record<string,string>)[workoutTime]||workoutTime||"A definir"
  const equipmentLabel=equipment.map(value=>({"gym":"Academia completa","dumbbells":"Halteres","bodyweight":"Apenas peso corporal"} as Record<string,string>)[value]||value).join(" · ")||"A definir"
 
- const weekdays=["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"],count=days.length||Number(trainingDays)||0
+ const weekdays=["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"],count=days.length
  return <div className="screen-calendar"><div className="calendar-notebook"><div className="notebook-loops" aria-hidden="true">{Array.from({length:8},(_,i)=><i key={i}/>)}</div><div className="calendar-notebook-title"><div><span>MINHA ROTINA</span><h2>Minha semana.</h2></div><img src="/brand/symbol-lime.svg" alt="" aria-hidden="true"/></div>
  <div className="week-grid">{weekdays.map((d,i)=><button className={"day"+(days.includes(i)?" selected":"")} key={d} type="button" aria-pressed={days.includes(i)} aria-label={d} onClick={()=>onDaysChange(days.includes(i)?days.filter(x=>x!==i):[...days,i].sort((a,b)=>a-b))}>{d}<span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round"><path d="m4 12 5 5L20 6"/></svg></span></button>)}</div><div className="notebook-bottom"><span>{count} {count===1?"dia escolhido":"dias escolhidos"}</span><span>Seu ritmo, seu caminho</span></div></div>
  <div className="routine-mini-summary"><div><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><span><small>Tempo por treino</small><b>{timeLabel}</b></span></div><div><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M6 8v8M3 9v6m3-3h12m0-4v8m3-7v6"/></svg><span><small>Equipamentos</small><b>{equipmentLabel}</b></span></div></div></div>

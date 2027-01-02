@@ -28,6 +28,7 @@ import { onAuthStateChanged, signInAnonymously } from "firebase/auth"
 
 import { quizRegistrationFields, isoDate } from "@/lib/admin-metrics"
 import { calculateScientificCalories } from "@/lib/calorieCalculator"
+import { initialWorkoutWeek, quizTrainingWeekdays } from "@/lib/workout-week"
 
 interface QuizData {
   gender: string
@@ -61,6 +62,7 @@ interface QuizData {
     yoga: string
   }
   trainingDaysPerWeek: number
+  trainingWeekdays: number[] // Exact selected weekdays, Monday=0 through Sunday=6.
   email: string
   imc: number
   imcClassification: string
@@ -121,6 +123,7 @@ const initialQuizData: QuizData = {
     yoga: "",
   },
   trainingDaysPerWeek: 0,
+  trainingWeekdays: [],
   email: "",
   imc: 0,
   imcClassification: "",
@@ -306,7 +309,6 @@ export default function QuizPage() {
   const [chapterOverlay,setChapterOverlay]=useState<number|null>(0)
   const chapterLast=useRef<number|null>(null)
   const [measurePart,setMeasurePart]=useState<"age"|"height"|"weights">("age")
-  const [calendarDays,setCalendarDays]=useState<number[]>([])
   const [foodCategory,setFoodCategory]=useState(0)
   const [bodyFatUnknown,setBodyFatUnknown]=useState(false)
   const [showPaper,setShowPaper]=useState(true)
@@ -326,10 +328,11 @@ export default function QuizPage() {
   const questionRef = useRef<HTMLElement>(null)
   const visibleSteps = getQuizSteps(quizData.allergies)
   const progressIndex = Math.max(1, visibleSteps.indexOf(currentStep) + 1)
-  useEffect(()=>{
-    const count=Math.max(0,Math.min(7,Math.trunc(Number(quizData.trainingDays)||0)))
-    setCalendarDays(prev=>prev.length===count?prev:Array.from({length:count},(_,i)=>i))
-  },[quizData.trainingDays])
+  const calendarDays=quizTrainingWeekdays(quizData) ?? []
+  const updateTrainingWeekdays=(days:number[])=>{
+    // All three fields are updated together, even when deselecting the last day.
+    setQuizData(prev=>({...prev,trainingWeekdays:days,trainingDays:String(days.length),trainingDaysPerWeek:days.length}))
+  }
 
   useEffect(() => {
     if (!sessionIdRef.current) {
@@ -430,11 +433,14 @@ export default function QuizPage() {
         if (!active || revision !== authRevision || auth.currentUser?.uid !== user.uid || hasInteractedRef.current) return
         const saved = userDocSnap.data()?.quizData
         if (saved && typeof saved === "object") {
+          const savedWeekdays=quizTrainingWeekdays(saved)
           // Visual only: restoration skips the entry chapter.
           setChapterOverlay(previous=>previous===0?null:previous)
           setQuizData({
             ...initialQuizData,
             ...saved,
+            trainingWeekdays: savedWeekdays ?? [],
+            ...(savedWeekdays ? {trainingDays:String(savedWeekdays.length),trainingDaysPerWeek:savedWeekdays.length}:{}),
             cardioFeeling: saved.cardioFeeling || saved.exercisePreferences?.cardio || "",
             strengthFeeling: saved.strengthFeeling || saved.exercisePreferences?.pullups || "",
             stretchingFeeling: saved.stretchingFeeling || saved.exercisePreferences?.yoga || "",
@@ -819,6 +825,13 @@ export default function QuizPage() {
       setSubmitError("Não foi possível conectar sua sessão. Aguarde um instante e tente novamente.")
       return
     }
+    const selectedWeekdays = quizTrainingWeekdays(quizData)
+    if (!selectedWeekdays) {
+      setCheckpoint(null)
+      setCurrentStep(23)
+      setSubmitError("Escolha os dias da semana em que pode treinar.")
+      return
+    }
     submitLock.current = true
     setIsSubmitting(true)
     setSubmitError("")
@@ -842,8 +855,9 @@ export default function QuizPage() {
         imcStatus: status,
         // </CHANGE> Renaming fields for consistency with the canProceed updates
         sweetsFrequency: quizData.sugarFrequency, // Use sweetsFrequency
-        trainingDays: quizData.trainingDays, // Use trainingDays as string from slider
-        trainingDaysPerWeek: Number(quizData.trainingDays ?? 5), // Add trainingDaysPerWeek synchronized with trainingDays
+        trainingDays: String(selectedWeekdays.length),
+        trainingDaysPerWeek: selectedWeekdays.length,
+        trainingWeekdays: selectedWeekdays,
         exercisePreferences: {
           cardio: quizData.cardioFeeling || quizData.exercisePreferences.cardio,
           pullups: quizData.strengthFeeling || quizData.exercisePreferences.pullups,
@@ -875,8 +889,13 @@ export default function QuizPage() {
         const now=new Date().toISOString()
         const finalQuizData={...updatedQuizData,initialWeight:existingUser.quizData?.initialWeight||updatedQuizData.weight}
         const leadFields=quizRegistrationFields(existingLead,now)
+        // Returning users may already have a ficha and not need regeneration.
+        // Initialize only for an exact match, and never replace a saved week.
+        const currentWorkout=[existingUser.workoutPlan,existingUser.plans?.workoutPlan].find(plan=>Array.isArray(plan?.days)&&plan.days.length)
+        const firstWeek=currentWorkout ? initialWorkoutWeek(existingUser.workoutWeekV1,finalQuizData,currentWorkout.days) : null
         tx.set(userDocRef,{
           quizData:finalQuizData,email:updatedQuizData.email,name:updatedQuizData.name,updatedAt:now,
+          ...(firstWeek ? {workoutWeekV1:firstWeek}:{}),
           ...(!isoDate(existingUser.createdAt)?{createdAt:isoDate(existingLead.createdAt)??leadFields.createdAt??now}:{}),
         },{merge:true})
         tx.set(leadDocRef,{
@@ -1187,7 +1206,7 @@ export default function QuizPage() {
       case 22: // Updated from 21. Food Preferences
         return quizData.workoutTime !== ""
       case 23:
-        return Number(quizData.trainingDays) >= 1 && Number(quizData.trainingDays) <= 7
+        return calendarDays.length >= 1 && calendarDays.length <= 7
       case 24: // Updated from 22. Allergies
         // Allow proceeding if "Let Mad Muscles Choose" is true or if at least one food preference is selected
         return quizData.letMadMusclesChoose || Object.values(quizData.foodPreferences).some((arr) => arr.length > 0)
@@ -1283,7 +1302,7 @@ export default function QuizPage() {
     if(currentStep===15)setMeasurePart("weights")
     prevStep()
   }
-  const selectedDayCount=Number(quizData.trainingDays)||0
+  const selectedDayCount=calendarDays.length
   const goalsLabel=quizData.goal.map(v=>GOALS[v]||v).join(" · ")
   const dietLabel=DIETS[quizData.diet]||"A definir"
   const workoutLabel=TIMES[quizData.workoutTime]||"A definir"
@@ -1322,7 +1341,7 @@ export default function QuizPage() {
       case 20:return <>{heading("O que mais você quer melhorar?","Defina prioridades além do treino e da alimentação.")}{options(["better-sleep","feel-healthier","reduce-stress","increase-energy","none"].map((value,i)=>({value,label:["Melhorar o sono","Ter mais saúde","Reduzir estresse","Mais energia","Nenhuma das acima"][i],icon:pic(["sleep","heart","brain","bolt","check"][i])})),quizData.additionalGoals,v=>toggle("additionalGoals",v,"none"),"two",true)}</>
       case 21:return <>{heading("Quais equipamentos estão disponíveis?","Escolha os recursos que tem à disposição. Pode combinar opções.")}{options(Object.entries(EQUIP).map(([value,label],i)=>({value,label,desc:["Máquinas, barras, pesos e acessórios",undefined,"Treino sem equipamentos"][i],icon:i===2?pic("bodyweight","custom"):pic(i===0?"gym":"dumbbell"),extra:"routine-color routine-color-"+i})),quizData.equipment,v=>toggle("equipment",v),"",true)}</>
       case 22:return <>{heading("Quanto tempo pode dedicar ao treino?","Escolha um tempo realista para sua agenda.")}{options(Object.entries(TIMES).map(([value,label],i)=>({value,label,desc:["Sessão mais curta","Tempo intermediário","Sessão mais completa","Tempo mais amplo"][i],icon:pic("clock"),extra:"routine-color routine-color-"+i})),quizData.workoutTime,v=>choose("workoutTime",v),"two")}</>
-      case 23:return <>{heading("Em quais dias da semana você pode treinar?","Selecione de 1 a 7 dias. A quantidade representa sua frequência semanal.","ROTINA SEMANAL")}<CalendarStep trainingDays={quizData.trainingDays} days={calendarDays} onDaysChange={days=>{setCalendarDays(days);updateQuizData("trainingDays",String(days.length))}} workoutTime={quizData.workoutTime} equipment={quizData.equipment}/></>
+      case 23:return <>{heading("Em quais dias da semana você pode treinar?","Selecione de 1 a 7 dias. A quantidade representa sua frequência semanal.","ROTINA SEMANAL")}<CalendarStep days={calendarDays} onDaysChange={updateTrainingWeekdays} workoutTime={quizData.workoutTime} equipment={quizData.equipment}/></>
       case 24:{const group=FOOD_GROUPS[foodCategory],chosen=quizData.foodPreferences[group.key];const count=Object.values(quizData.foodPreferences).flat().length;return <>{heading("Quais alimentos você prefere?","Escolha seus favoritos, se quiser. Não marcar um alimento não significa restringi-lo.","PREFERÊNCIAS ALIMENTARES")}<div className="food-groups food-compact food-simple"><div className="food-diet-note"><span>Seu estilo</span><b>{quizData.diet==="nao-sigo"?"Sem dieta específica":dietLabel}</b><button type="button" className="food-edit-diet" onClick={()=>setCurrentStep(7)}>Editar</button></div><button type="button" className={"food-chip delegate-chip "+(quizData.letMadMusclesChoose?"selected":"")} aria-pressed={!!quizData.letMadMusclesChoose} onClick={()=>updateQuizData("letMadMusclesChoose",!quizData.letMadMusclesChoose)}><span>{pic("check")}</span><span><b>Sem favoritos específicos</b><small>Deixar o FitGoal escolher</small></span></button><div className="food-category-heading"><span>CATEGORIAS</span><small>Escolha um grupo</small></div><div className="food-category-tabs" role="tablist" aria-label="Categorias de alimentos">{FOOD_GROUPS.map((g,i)=><button key={g.key} type="button" role="tab" aria-selected={i===foodCategory} className={i===foodCategory?"active":""} onClick={()=>setFoodCategory(i)}><span className="food-category-glyph">{pic(g.icon,"line")}</span><span>{g.label}</span>{quizData.foodPreferences[g.key].length>0&&<i className="food-cat-count">{quizData.foodPreferences[g.key].length}</i>}</button>)}</div><div className="food-category-card" role="tabpanel"><div className="food-options-heading"><span>ALIMENTOS</span><small>{group.label}</small></div><div className="food-chips">{group.items.map(item=><button type="button" key={item} className={"food-chip "+(chosen.includes(item)?"selected":"")} aria-pressed={chosen.includes(item)} onClick={()=>updateQuizData("foodPreferences",{...quizData.foodPreferences,[group.key]:chosen.includes(item)?chosen.filter(f=>f!==item):[...chosen,item]})}>{chosen.includes(item)&&pic("check")}{item==="Carne moida"?"Carne moída":item}</button>)}</div></div><p className="food-total">{count} favorito(s) escolhidos em todas as categorias. Restrições vêm na próxima etapa.</p></div></>}
       case 25:return <>{heading("Tem alergias ou restrições alimentares?","É importante considerar os alimentos que você precisa evitar.")}{options([{value:"sim",label:"Sim",desc:"Tenho algo que preciso evitar",icon:<svg className="yes-no-glyph yes" viewBox="0 0 24 24"><path d="M4.5 12.5L9.5 17 20 6.5"/></svg>,extra:"yes-no-option"},{value:"nao",label:"Não",desc:"Não tenho restrições conhecidas",icon:<svg className="yes-no-glyph no" viewBox="0 0 24 24"><path d="M6 6L18 18M18 6L6 18"/></svg>,extra:"yes-no-option"}],quizData.allergies,v=>{updateQuizData("allergies",v);if(v==="nao")updateQuizData("allergyDetails","");markInteraction();setCurrentStep(v==="sim"?26:27)},"two")}</>
       case 26:return <>{heading("Quais alimentos precisa evitar?","Informe alergias, intolerâncias e demais restrições alimentares.")}<label className="text-label">Restrições alimentares<textarea className="textarea" placeholder="Ex.: amendoim, lactose, glúten..." value={quizData.allergyDetails} onChange={e=>updateQuizData("allergyDetails",e.target.value)}/></label></>

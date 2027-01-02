@@ -2,6 +2,8 @@ import { meterAI } from "@/lib/ai-cost-meter"
 import { generateText } from "ai"
 import { izaStructuredOutput } from "@/lib/iza-chat-output"
 import { todayWorkout } from "@/lib/workout-week"
+import { readLoadProgressContext } from "@/lib/workout-load-progress-server"
+import { LOAD_ANALYSIS_GUIDANCE } from "@/lib/workout-load-progress"
 import { openai } from "@ai-sdk/openai"
 import { adminDb } from "@/lib/firebaseAdmin"
 import { requireUser } from "@/lib/require-user"
@@ -53,6 +55,7 @@ REGRAS OBRIGATÓRIAS:
 - Progresso: fotos e feedbacks anteriores são informações complementares; não trate estimativas visuais, valores autodeclarados ou uma mudança de medida isolada como diagnóstico ou prova de alterações de gordura/músculo. Não atribua progresso a algo que não foi registrado. Distinga metas/informações do quiz de medições por data. Não analise fotos diretamente neste chat.
 - Suporte: não sabe, informação insuficiente mesmo após perguntar, dúvida técnica que não consegue resolver, conta/pagamento/reembolso que exige verificação ou pedido de atendimento humano -> support:true; diga que pode encaminhar o usuário ao WhatsApp oficial. Não invente número, e-mail, endereço ou prazo. Se não tiver certeza, encaminhe, não improvise.
 - Forneça somente JSON válido, sem Markdown, sem links/URLs, números de telefone, códigos HTML ou emojis excessivos. Formato exato: {"response":"texto claro em até 2200 caracteres","support":false,"destination":null}. destination deve ser null ou uma única chave válida do guia: ${Object.keys(IZA_DESTINATIONS).join(", ")}. Os botões são montados pelo app; não coloque URLs no texto.
+${LOAD_ANALYSIS_GUIDANCE}
 GUIA DO APP:
 ${IZA_APP_HELP}
 `
@@ -102,7 +105,9 @@ export async function POST(req: Request) {
     const days = [user.workoutPlan, user.plans?.workoutPlan].find(p => Array.isArray(p?.days) && p.days.length)?.days ?? []
     const validDays = Array.isArray(days) && days.every((d: unknown) => d !== null && typeof d === "object" && !Array.isArray(d))
     const today = intent.treino && payload.weekday !== undefined ? todayWorkout(validDays ? days : [], user.workoutWeekV1, payload.weekday) : undefined
+    const loadProgress = intent.treino || intent.progresso ? await readLoadProgressContext(adminDb, identity.uid, undefined, intent.topic) : undefined
     const context = buildIzaContext({
+      loadProgress,
       todayWorkout: today && payload.weekday !== undefined ? { weekday: payload.weekday, status: today.status, ...(today.status === "training" ? { index: today.option.index } : {}) } : undefined,
       user, intent, measurements, feedback,
       // Reuse the same real meal totals/manual overlays as photo analysis.

@@ -17,6 +17,7 @@ const transform = async (source, dest, replacements) => {
   await writeFile(join(temp, dest), text)
 }
 await copy("lib/plan-generation-lease.ts", "lease.mts")
+await copy("lib/workout-week.ts", "week.mts")
 await copy("lib/plan-optimization-rules.ts", "rules.mts")
 await copy("lib/calorieCalculator.ts", "calorie-calculator.mts")
 await copy("lib/verified-food-catalog.ts", "catalog.mts")
@@ -44,6 +45,7 @@ const commonImports = [
 ]
 await transform("app/api/generate-plans-on-demand/route.ts", "generate.mts", [
   ["@/lib/plan-generation-lease", "./lease.mts"],
+  ["@/lib/workout-week", "./week.mts"],
   ...commonImports, ["@/lib/calorieCalculator", "./calorie-calculator.mts"], ["@/lib/diet-portion-balance", "./balance.mts"],
   ["@/lib/generation-quality-planner", "./generation-quality.mts"],
 ])
@@ -62,6 +64,7 @@ await transform("app/api/substitute-food/route.ts", "substitute.mts", adjustment
 await transform("app/api/add-food-to-meal/route.ts", "add.mts", [...adjustmentImports, ["@/lib/verified-food-catalog", "./catalog.mts"]])
 const localImport = name => import(pathToFileURL(join(temp, name)).href)
 const { POST: generate } = await localImport("generate.mts")
+const { workoutDayOptions, validWeek, todayWorkout } = await localImport("week.mts")
 const { POST: goal } = await localImport("goal.mts")
 const { POST: substitute } = await localImport("substitute.mts")
 const { POST: add } = await localImport("add.mts")
@@ -82,6 +85,80 @@ async function run(title,fn) { await test(title, async () => {
 }) }
 await run("unauthenticated and wrong uid cannot call model or DB",async()=>{reset(existing);assert.equal((await generate(req({userId:"u1"},false))).status,401);assert.equal((await generate(req({userId:"u2"}))).status,403);assert.equal(state.prompts.length,0);assert.equal(state.writes.length,0)})
 await run("default both validates and publishes mirrors",async()=>{reset({quizData});const r=await generate(req({userId:"u1"}));assert.equal(r.status,200,await r.clone().text());const j=await r.json();assert.equal(j.plansReady,true);assert.deepEqual(j.plansStatus,{diet:"saved",workout:"saved"});assert.equal(state.writes.length,1);assert.deepEqual(state.data.plans.dietPlan,state.data.dietPlan);assert.deepEqual(state.data.plans.workoutPlan,state.data.workoutPlan)})
+await run("new quiz's exact nonconsecutive weekdays publish an editable week with the workout",async()=>{
+  const q={...quizData, trainingDays:"3",trainingDaysPerWeek:3,trainingWeekdays:[0,2,6]}
+  reset({quizData:q})
+  const r=await generate(req({userId:"u1",scope:"workout"}))
+  assert.equal(r.status,200,await r.clone().text())
+  const keys=workoutDayOptions(state.data.workoutPlan.days).map(o=>o.key)
+  assert.deepEqual(state.data.workoutWeekV1,{version:1,slots:[keys[0],null,keys[1],null,null,null,keys[2]]})
+  assert.ok(validWeek(state.data.workoutWeekV1,state.data.workoutPlan.days))
+  assert.equal(todayWorkout(state.data.workoutPlan.days,state.data.workoutWeekV1,6).option.index,2)
+  assert.equal(todayWorkout(state.data.workoutPlan.days,state.data.workoutWeekV1,5).status,"rest")
+  assert.deepEqual(state.data.quizData,q)
+})
+await run("explicit submitted quiz in generation persists selected days, then initializes workout atomically",async()=>{
+  reset({quizData})
+  const q={trainingDays:"3",trainingDaysPerWeek:3,trainingWeekdays:[2,4,6]}
+  const r=await generate(req({userId:"u1",scope:"workout",quizData:q}))
+  assert.equal(r.status,200,await r.clone().text())
+  const keys=workoutDayOptions(state.data.workoutPlan.days).map(p=>p.key)
+  assert.deepEqual(state.data.workoutWeekV1.slots,[null,null,keys[0],null,keys[1],null,keys[2]])
+  assert.equal(state.writes.length,1)
+  assert.deepEqual(state.writes[0].workoutWeekV1,state.data.workoutWeekV1)
+  assert.deepEqual(state.data.quizData.trainingWeekdays,q.trainingWeekdays)
+})
+await run("a weekly arrangement saved while generation is pending keeps priority",async()=>{
+  const q={...quizData,trainingDaysPerWeek:3,trainingWeekdays:[0,2,6]}
+  reset({quizData:q})
+  assert.equal((await generate(req({userId:"u1",scope:"workout"}))).status,200)
+  const plan=structuredClone(state.data.workoutPlan)
+  const keys=workoutDayOptions(plan.days).map(p=>p.key)
+  reset({quizData:q,workoutPlan:plan,plans:{workoutPlan:plan}})
+  let release;state.modelGate=new Promise(resolve=>{release=resolve})
+  const pending=generate(req({userId:"u1",scope:"workout"}))
+  for(let attempt=0;!state.prompts.length&&attempt<100;attempt++)await new Promise(resolve=>setTimeout(resolve,1))
+  const manual={version:1,slots:[null,keys[1],null,keys[0],null,keys[2],null]}
+  assert.ok(validWeek(manual,plan.days))
+  state.data.workoutWeekV1=manual
+  release()
+  assert.equal((await pending).status,200)
+  assert.deepEqual(state.data.workoutWeekV1,manual)
+  assert.equal(state.writes[0].workoutWeekV1,undefined)
+})
+await run("no guess for frequency-only or mismatched quiz; diet-only cannot prefill",async()=>{
+  for(const q of [quizData,{...quizData,trainingWeekdays:[1,4]},{...quizData,trainingWeekdays:[1,1,4]},{...quizData,trainingWeekdays:[0,2,6],trainingDaysPerWeek:4}]){
+    reset({quizData:q})
+    const r=await generate(req({userId:"u1",scope:"workout"}))
+    assert.equal(r.status,200,await r.clone().text())
+    assert.equal(state.data.workoutWeekV1,undefined)
+  }
+  reset({quizData:{...quizData,trainingDaysPerWeek:3,trainingWeekdays:[0,2,6]}})
+  const r=await generate(req({userId:"u1",scope:"diet"}))
+  assert.equal(r.status,200,await r.clone().text())
+  assert.equal(state.data.workoutWeekV1,undefined)
+})
+await run("regeneration preserves manual week even after changed fichas; a failed workout cannot publish a week",async()=>{
+  const q={...quizData,trainingDaysPerWeek:3,trainingWeekdays:[0,2,6]}
+  reset({quizData:q})
+  assert.equal((await generate(req({userId:"u1",scope:"workout"}))).status,200)
+  const plan=structuredClone(state.data.workoutPlan)
+  const keys=workoutDayOptions(plan.days).map(o=>o.key)
+  const manual={version:1,slots:[null,keys[2],null,keys[0],keys[1],null,null]}
+  assert.ok(validWeek(manual,plan.days))
+  reset({quizData:q,workoutPlan:plan,plans:{workoutPlan:plan},workoutWeekV1:manual})
+  assert.equal((await generate(req({userId:"u1",scope:"workout"}))).status,200)
+  assert.deepEqual(state.data.workoutWeekV1,manual)
+  const stale={version:1,slots:["old",null,null,null,null,null,null]}
+  reset({quizData:q,workoutPlan:plan,plans:{workoutPlan:plan},workoutWeekV1:stale})
+  assert.equal((await generate(req({userId:"u1",scope:"workout"}))).status,200)
+  assert.deepEqual(state.data.workoutWeekV1,stale)
+  assert.equal(validWeek(state.data.workoutWeekV1,state.data.workoutPlan.days),null)
+  reset({quizData:q},{invalidWorkout:true})
+  const failed=await generate(req({userId:"u1",scope:"workout"}))
+  assert.equal(failed.status,422)
+  assert.equal(state.data.workoutWeekV1,undefined)
+})
 await run("only diet leaves workout and its mirror untouched",async()=>{reset(existing);const r=await generate(req({userId:"u1",scope:"diet"}));assert.equal(r.status,200,await r.clone().text());assert.equal((await r.json()).plansStatus.workout,"not_requested");assert.equal(state.prompts.length,1);assert.deepEqual(state.data.workoutPlan,oldWorkout);assert.deepEqual(state.data.plans.workoutPlan,oldWorkout)})
 await run("only workout leaves diet and scientific metadata untouched",async()=>{reset({...existing,scientificCalculations:{old:true}});const r=await generate(req({userId:"u1",scope:"workout"}));assert.equal(r.status,200,await r.clone().text());assert.equal((await r.json()).plansStatus.diet,"not_requested");assert.equal(state.prompts.length,1);assert.deepEqual(state.data.dietPlan,oldDiet);assert.deepEqual(state.data.scientificCalculations,{old:true})})
 await run("invalid diet preserves both old plans on partial both generation",async()=>{reset(existing,{invalidDiet:true});const r=await generate(req({userId:"u1"}));assert.equal(r.status,422,await r.clone().text());assert.deepEqual((await r.json()).plansStatus,{diet:"preserved",workout:"preserved"});assert.deepEqual(state.data.dietPlan,oldDiet);assert.deepEqual(state.data.workoutPlan,oldWorkout)})

@@ -2,6 +2,8 @@ import { meterAI } from "@/lib/ai-cost-meter"
 import { requireUser } from "@/lib/require-user"
 import { MEASUREMENT_ANALYSIS_GUIDANCE, measurementToday, relevantProgressProfile } from "@/lib/measurement-history"
 import { readMeasurementContext } from "@/lib/measurement-history-server"
+import { readLoadProgressContext } from "@/lib/workout-load-progress-server"
+import { LOAD_ANALYSIS_GUIDANCE } from "@/lib/workout-load-progress"
 import { readProgressPhoto, progressPhotoId } from "@/lib/progress-photo-storage"
 import { type NextRequest, NextResponse } from "next/server"
 import { openai } from "@ai-sdk/openai"
@@ -53,10 +55,12 @@ export async function POST(request: NextRequest) {
     // at exactly the same time as a particular photo.
     const measurementHistory = await readMeasurementContext(adminDb, identity.uid,
       Number.isFinite(previousDate.getTime()) ? measurementToday(previousDate) : undefined)
+    const loadProgress = await readLoadProgressContext(adminDb, identity.uid,
+      Number.isFinite(previousDate.getTime()) ? measurementToday(previousDate) : undefined)
     const comparisonContext = {
       goal: quiz.goal, phase: quiz.phase, currentWeight: quiz.currentWeight || quiz.weight,
       targetWeight: quiz.targetWeight || quiz.goalWeight, weightUnit: quiz.weightUnit, timeToGoal: quiz.timeToGoal,
-      progressProfile, measurementHistory,
+      progressProfile, measurementHistory, loadProgress,
     }
     const comparisonPrompt = `
     Você é um personal trainer especialista. Compare estas duas fotos de progresso fitness da mesma pessoa.
@@ -70,6 +74,7 @@ export async function POST(request: NextRequest) {
     ${JSON.stringify(comparisonContext, null, 2)}
 
     ${MEASUREMENT_ANALYSIS_GUIDANCE}
+    ${LOAD_ANALYSIS_GUIDANCE}
 
     Forneça uma análise comparativa em JSON:
     {

@@ -16,6 +16,7 @@ import ExerciseVideo from "@/components/exercise-video"
 import { renderWorkoutPDF } from "@/lib/premium-plan-pdf"
 import { WorkoutWeekPanel, ExerciseCheck, useWorkoutWeek, useDailyChecks, checkedExercises } from "@/components/fitgoal-weekly-workout"
 import { todayWorkout, exerciseCheckKey } from "@/lib/workout-week"
+import { LoadProgressControl, ExerciseLoadPanel, useLoadProgress } from "@/components/fitgoal-load-progress"
 
 interface Exercise {
   name: string
@@ -153,6 +154,7 @@ export default function TreinoPage() {
   const router = useRouter()
   const week = useWorkoutWeek(user?.uid)
   const checks = useDailyChecks(user?.uid, week.date.key)
+  const loadProgress = useLoadProgress(user?.uid, week.date.key)
 
   // Helper para obter trainingDaysPerWeek com fallback seguro
   const getTrainingDaysPerWeek = (quizData: any): number => {
@@ -433,6 +435,7 @@ export default function TreinoPage() {
                               </div>
                             </dl>
                             <p className={`${styles.muted} text-sm leading-relaxed break-words`}>{exercise.description}</p>
+                            {workoutExerciseKind(exercise) !== "treadmill" && <ExerciseLoadPanel key={`${user.uid}:${exercise.name}`} exerciseName={exercise.name} loads={loadProgress} today={week.date.key} />}
                           </article>
                         ))
                       ) : (
@@ -484,6 +487,7 @@ export default function TreinoPage() {
 
           <section className="space-y-4 mb-8" aria-labelledby="workout-days">
             <h2 id="workout-days" className={styles.sectionTitle}>Minha rotina</h2>
+            <LoadProgressControl loads={loadProgress} />
             <WorkoutWeekPanel key={user.uid} uid={user.uid} days={workoutPlan.days} week={week.week} weekday={week.date.day} ready={week.ready} error={week.error} editable />
             {todayIndex >= 0 && (
               <div>

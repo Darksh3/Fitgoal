@@ -9,7 +9,7 @@ import { auth } from "@/lib/firebaseClient"
 import { SUPPORT_WHATSAPP } from "@/lib/fitgoal-contact"
 import {
   IZA_DESTINATIONS, IZA_MAX_MESSAGE_LENGTH, izaDestinationFromPath, parseIzaReply,
-  recentIzaMessages, type IzaReply, type IzaMessage,
+  recentIzaMessages, izaVisibleText, type IzaReply, type IzaMessage,
 } from "@/lib/iza-chat-context"
 import { localDay } from "@/lib/workout-week"
 import styles from "./iza-chat.module.css"
@@ -148,7 +148,7 @@ export default function IzaConversation({
             {turn.role === "assistant" && <IzaMark />}
             <div className={styles.bubbleWrap}>
               <div className={styles.bubbleName}>{turn.role === "user" ? "Você" : "Iza"}</div>
-              <p className={styles.bubble}>{turn.content}</p>
+              <p className={styles.bubble}>{turn.role === "assistant" ? izaVisibleText(turn.content) : turn.content}</p>
               {turn.reply?.destination && (
                 <Link className={styles.destination} href={IZA_DESTINATIONS[turn.reply.destination].href} onClick={onClose}>
                   Abrir {IZA_DESTINATIONS[turn.reply.destination].label}<ArrowUpRight size={15} aria-hidden="true" />

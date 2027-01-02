@@ -24,6 +24,8 @@ await copy("lib/diet-linear-solver.ts", "solver.mts")
 await transform("lib/diet-feedback-receipt.ts","receipt.mts",[["@/lib/plan-optimization-rules","./rules.mts"]])
 await copy("lib/workout-feedback-contract.ts", "workout-feedback.mts")
 await copy("lib/measurement-history.ts", "measurement-history.mts")
+await copy("lib/workout-load-progress.ts", "workout-load-progress.mts")
+await transform("lib/workout-load-progress-server.ts", "workout-load-progress-server.mts", [["@/lib/workout-load-progress", "./workout-load-progress.mts"], ["@/lib/measurement-history", "./measurement-history.mts"]])
 await transform("lib/measurement-history-server.ts", "measurement-history-server.mts", [["@/lib/measurement-history", "./measurement-history.mts"]])
 await transform("lib/plan-feedback-audit.ts", "audit.mts", [
   ["@/lib/plan-optimization-rules", "./rules.mts"],
@@ -108,6 +110,8 @@ await transform("lib/require-user.ts", "require-user.mts", [["@/lib/firebaseAdmi
 const replacements = [
   ["@/lib/ai-cost-meter","./mock.mjs"],
   ["@/lib/measurement-history-server", "./measurement-history-server.mts"],
+  ["@/lib/workout-load-progress-server", "./workout-load-progress-server.mts"],
+  ["@/lib/workout-load-progress", "./workout-load-progress.mts"],
   ["@/lib/measurement-history", "./measurement-history.mts"],
   ["@/lib/require-user", "./require-user.mts"], ["@/lib/progress-photo-storage", "./mock.mjs"],
   ["next/server", "./mock.mjs"], ["@/lib/firebase-admin", "./mock.mjs"],
@@ -1346,4 +1350,25 @@ test("photo progress comparison receives dated records only within the compariso
   assert.equal(response.status,200,await response.clone().text())
   assert.match(state.calls[0],/"weight": 74\.123/)
   assert.doesNotMatch(state.calls[0],/88\.123/)
+})
+
+test("photo analysis reads only opted-in load records belonging to authenticated owner, not client input or other users",async()=>{
+  reset()
+  const key="users/u1/workouts/load-progress-v1",data={version:1,enabled:true,exercises:[{key:"supino sintético",name:"Supino Sintético",records:[{date:"2020-01-20",kg:32.25,mode:"dumbbell",reps:10}]}]}
+  // Stored keys are normalized (accent-insensitive), unlike display names.
+  data.exercises[0].key="supino sintetico"
+  state.records.set(key,data)
+  state.records.set("users/u2/workouts/load-progress-v1",{version:1,enabled:true,exercises:[{key:"remada privada",name:"Remada Privada",records:[{date:"2020-01-20",kg:999,mode:"machine"}]}]})
+  const photo={photoType:"front",photoUrl:"https://example.invalid/test.png"}
+  const response=await analyze(req({userId:"u1",photos:[photo],loadProgress:{exercise:"INJETADO",kg:123}}))
+  assert.equal(response.status,200,await response.clone().text())
+  assert.match(state.calls[0],/"kg": 32\.25/)
+  assert.match(state.calls[0],/"mode": "dumbbell"/)
+  assert.doesNotMatch(state.calls[0],/Remada Privada|INJETADO/)
+  state.records.set(key,{...data,enabled:false})
+  const single=await analyzeSingle(req({userId:"u1",...photo}))
+  assert.equal(single.status,200,await single.clone().text())
+  assert.doesNotMatch(state.calls[1],/"kg": 32\.25|Supino Sintético/)
+  assert.match(state.calls[1],/"status": "disabled"/)
+  assert.deepEqual(state.records.get(key),{...data,enabled:false})
 })

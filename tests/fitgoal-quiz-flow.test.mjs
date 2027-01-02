@@ -87,3 +87,22 @@ test("grouped inputs preserve current and nested preference fields and normalize
   assert.match(quiz, /readOnly=\{Boolean\(lockedAccountEmail\)\}/)
   assert.match(quiz, /updateQuizData\("allergies",v\);if\(v==="nao"\)updateQuizData\("allergyDetails",""\);markInteraction\(\);setCurrentStep\(v==="sim"\?26:27\)/)
 })
+
+test("weekday controls save and restore exact canonical selection, never a guessed subset", () => {
+  assert.match(quiz,/const savedWeekdays=quizTrainingWeekdays\(saved\)/)
+  assert.match(quiz,/trainingWeekdays:\s*savedWeekdays \?\? \[\]/)
+  assert.match(quiz,/trainingDays:String\(savedWeekdays.length\),trainingDaysPerWeek:savedWeekdays.length/)
+  assert.match(quiz,/trainingWeekdays:days,trainingDays:String\(days.length\),trainingDaysPerWeek:days.length/)
+  assert.match(quiz,/trainingDays: String\(selectedWeekdays.length\),\s*trainingDaysPerWeek: selectedWeekdays.length,\s*trainingWeekdays: selectedWeekdays/)
+  assert.match(quiz,/<CalendarStep days=\{calendarDays\} onDaysChange=\{updateTrainingWeekdays\}/)
+  assert.doesNotMatch(quiz,/setCalendarDays|Array.from\(\{length:count\},\(_,i\)=>i\)/)
+  assert.match(controls,/count=days.length/)
+  assert.match(quiz,/case 23:\s*return calendarDays.length >= 1/)
+})
+
+test("quiz re-answer can initialize an existing exact ficha without overwriting the saved weekly plan", () => {
+  const submit=quiz.slice(quiz.indexOf("const handleSubmit"),quiz.indexOf("const BodyIllustration"))
+  assert.match(submit,/currentWorkout \? initialWorkoutWeek\(existingUser.workoutWeekV1,finalQuizData,currentWorkout.days\) : null/)
+  assert.match(submit,/\.\.\.\(firstWeek \? \{workoutWeekV1:firstWeek\}:\{\}\)/)
+  assert.match(submit,/await runTransaction\(db, async tx =>/)
+})

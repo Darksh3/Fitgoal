@@ -1,4 +1,5 @@
 import { meterAI } from "@/lib/ai-cost-meter"
+import { initialWorkoutWeek } from "@/lib/workout-week"
 import { dietQualityGuidance, findVerifiedDietAlternative, workoutValidationIssues, workoutResponseFormat } from "@/lib/generation-quality-planner"
 import OpenAI from "openai"
 import { balanceDietPortions, referenceFoodPrompt, restrictedDietResponseFormat, restrictedDietSelectionPrompt, materializeRestrictedDietSelection } from "@/lib/diet-portion-balance"
@@ -1354,6 +1355,10 @@ Retorne a estrutura JSON completa. Se não conseguir, não falsifique dados.`
             const persistedWorkout = JSON.parse(JSON.stringify(workoutPlan))
             update.workoutPlan = persistedWorkout
             update["plans.workoutPlan"] = persistedWorkout
+            // Read the latest persisted week in this transaction: a concurrent
+            // manual organization is never overwritten or silently remapped.
+            const firstWeek = initialWorkoutWeek(currentData?.workoutWeekV1, storedQuizSnapshot, persistedWorkout.days)
+            if (firstWeek) update.workoutWeekV1 = firstWeek
             plansStatus.workout = "saved"
           }
           if ((providedQuizData && (plansStatus.diet === "saved" || plansStatus.workout === "saved")) ||

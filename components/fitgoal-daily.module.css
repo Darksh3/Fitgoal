@@ -39,3 +39,14 @@
 .macroTrack{height:5px;background:var(--fg-track);border-radius:5px;overflow:hidden;margin-top:8px}
 .macroTrack>span{display:block;height:100%;border-radius:5px}
 @media(max-width:380px){.todayCard{padding:14px}.todayIcon{width:24px}.nutritionRing{width:70px;height:70px;flex-basis:70px}.nutritionRing strong{font-size:14px}}
+
+.weekSummary{min-width:0;display:grid;gap:10px;padding:12px;border:1px solid var(--fg-border);border-radius:12px;background:var(--fg-soft)}
+.weekHeading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+.weekHeading h3{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:700;color:var(--fg-text);margin:0}
+.weekHeading h3 svg{color:var(--fg-accent);flex-shrink:0}
+.weekStrip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;list-style:none;padding:0;margin:0}
+.weekTile{display:grid;justify-items:center;gap:4px;padding:5px 1px;border:1px solid transparent;border-radius:8px;color:var(--fg-muted);font-size:10px}
+.weekTile .weekDot{display:grid;place-items:center;width:18px;height:18px}
+.trainingTile{color:var(--fg-text)}
+.trainingTile .weekDot{color:var(--fg-accent);border-radius:50%;background:var(--fg-accent-soft)}
+.todayTile{border-color:var(--fg-accent);font-weight:700;color:var(--fg-accent)}
