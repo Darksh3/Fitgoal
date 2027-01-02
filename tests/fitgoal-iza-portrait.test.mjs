@@ -27,11 +27,32 @@ test("Hal shares the selected mascot across conversation, dashboard and landing"
   assert.match(read("app/quiz/page.tsx"), /FITGOAL \/ HAL/)
 })
 
-test("both local mascot assets are compact WebP images", () => {
+test("both local mascot assets are compact WebP images with real alpha", () => {
   for (const filename of ["hal-avatar.webp", "hal-mascot.webp"]) {
     const asset = readFileSync(new URL("../public/brand/" + filename, import.meta.url))
     assert.equal(asset.subarray(0, 4).toString("ascii"), "RIFF")
     assert.equal(asset.subarray(8, 12).toString("ascii"), "WEBP")
     assert.ok(asset.length < 40_000)
+    // Extended WebP header bit 4 signals an actual alpha channel.
+    assert.equal(asset.subarray(12, 16).toString("ascii"), "VP8X")
+    assert.ok(asset[20] & 0x10, filename+" should preserve alpha")
+    assert.ok(asset.includes(Buffer.from("ALPH")), filename+" is missing an alpha chunk")
   }
+})
+
+
+test("portrait wrappers have no badge or glow and preserve the surrounding chat buttons", () => {
+  const portrait = read("components/hal-portrait.tsx")
+  const chatCss = read("components/iza-chat.module.css")
+  assert.match(portrait, /object-contain/)
+  assert.doesNotMatch(portrait, /rounded-|object-cover/)
+  const mark = chatCss.match(/\.mark, \.markLarge \{([^}]+)\}/)?.[1]
+  assert.match(mark, /background:\s*transparent/)
+  assert.doesNotMatch(mark, /box-shadow|border-radius|overflow:\s*hidden/)
+  const large = chatCss.match(/\n\.markLarge \{([^}]+)\}/)?.[1]
+  assert.doesNotMatch(large, /box-shadow|border-radius/)
+  assert.match(chatCss, /\.launcher \{[\s\S]*?background: var\(--iza-surface\)/)
+  assert.match(read("app/dashboard/premium-dashboard.module.css"), /\.quickIconHal \{ background: transparent; \}/)
+  assert.match(read("app/dashboard/page.tsx"), /styles\.quickIconHal/)
+  assert.doesNotMatch(read("app/landing-premium.module.css"), /\.izaHeader>img\s*\{[^}]*border:/)
 })

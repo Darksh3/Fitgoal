@@ -748,7 +748,7 @@ export default function DashboardPage() {
           </div>
           <div className={styles.quickGrid}>
             <button type="button" className={styles.quickAction} onClick={() => goTo("/dashboard/analise-corporal")}><span className={styles.quickIcon}><Camera size={23} aria-hidden="true" /></span><span><strong>Análise corporal</strong><small>Avalie sua evolução por fotos</small></span><ArrowUpRight size={19} aria-hidden="true" /></button>
-            <button type="button" className={styles.quickAction} onClick={handleOpenChat}><span className={styles.quickIcon}><HalPortrait size={42} /></span><span><strong>Falar com Hal</strong><small>Tire dúvidas sobre o plano</small></span><ArrowUpRight size={19} aria-hidden="true" /></button>
+            <button type="button" className={styles.quickAction} onClick={handleOpenChat}><span className={`${styles.quickIcon} ${styles.quickIconHal}`}><HalPortrait size={42} /></span><span><strong>Falar com Hal</strong><small>Tire dúvidas sobre o plano</small></span><ArrowUpRight size={19} aria-hidden="true" /></button>
           </div>
         </div>
       </main>
