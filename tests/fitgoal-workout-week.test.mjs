@@ -190,15 +190,22 @@ test("training route no longer renders redundant programming details, retaining 
   new Function("require","module","exports",outputText)(moduleRequire,compiled,compiled.exports)
   const html=renderToStaticMarkup(React.createElement(compiled.exports.default))
   assert.doesNotMatch(html,/Detalhes da programação|Tempo de musculação|Programação semanal/)
-  for(const label of ["Minha semana organizada","Progressão de cargas","Ver outras fichas de treino","Supino Reto","Remada","Baixar PDF","Dicas de treino","Descanso","Séries","Repetições / tempo"])
+  for(const label of ["Minha semana organizada","Progressão de cargas","Ver outras fichas de treino","Supino Reto","Remada","Baixar PDF","Dicas de treino","Descanso","Séries","Repetições"])
     assert.ok(html.includes(label),"missing "+label)
-  assert.doesNotMatch(html,/Carga \(kg\)|Último registro|Histórico \(/)
+  assert.doesNotMatch(html,/Carga \(kg\)|Último registro|Histórico \(|Repetições \/ tempo|Reps\s*\/\s*tempo/)
   assert.equal((html.match(/grid grid-cols-3/g)||[]).length,3)
   loadsEnabled=true
   stateIndex=0
   const enabledHtml=renderToStaticMarkup(React.createElement(compiled.exports.default))
   assert.equal((enabledHtml.match(/<input\b/g)||[]).length,2,"only strength exercises get exactly one editable field")
-  assert.doesNotMatch(enabledHtml,/Registrar cargas/)
+  assert.doesNotMatch(enabledHtml,/Registrar cargas|Repetições \/ tempo|Reps\s*\/\s*tempo/)
+  assert.match(enabledHtml,/>Repetições<\/dt>/)
+  for(const enabled of [false,true]){
+    const timed=renderToStaticMarkup(React.createElement(loadsCompiled.exports.WorkoutExercisePrescription,{exercise:{name:"Prancha",sets:"3",reps:"30s",rest:"60s"},loads:{state:{...savedLoads,enabled},ready:true,busy:false,save:forbidden,remove:forbidden},today:"2027-01-04"}))
+    assert.match(timed,/>Repetições<\/dt>/)
+    assert.match(timed,/>30s<\/dd>/,"duration value remains unchanged")
+    assert.doesNotMatch(timed,/Repetições \/ tempo|Reps\s*\/\s*tempo/)
+  }
   assert.equal((enabledHtml.match(/grid grid-cols-4/g)||[]).length,2)
   assert.equal((enabledHtml.match(/grid grid-cols-3/g)||[]).length,1,"treadmill remains read-only")
   for(const exercise of ["Supino Reto","Remada"]){

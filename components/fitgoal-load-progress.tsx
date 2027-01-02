@@ -81,7 +81,7 @@ export function WorkoutExercisePrescription({exercise,loads,today,treadmill=fals
 }
 function PrescriptionCells({exercise,treadmill=false,compact=false}:{exercise:WorkoutLoadExercise;treadmill?:boolean;compact?:boolean}) {
   return <>
-    {([[treadmill?'Blocos':'Séries',exercise.sets],[treadmill?'Tempo adicional':'Repetições / tempo',exercise.reps],['Descanso',exercise.rest]] as const).map(([title,value])=><div key={title} className={compact?"min-w-0 px-1.5 py-2 sm:px-4 sm:py-3":"min-w-0 px-2.5 sm:px-4 py-3"}>
+    {([[treadmill?'Blocos':'Séries',exercise.sets],[treadmill?'Tempo adicional':'Repetições',exercise.reps],['Descanso',exercise.rest]] as const).map(([title,value])=><div key={title} className={compact?"min-w-0 px-1.5 py-2 sm:px-4 sm:py-3":"min-w-0 px-2.5 sm:px-4 py-3"}>
       <dt className={"text-[var(--fg-muted)] leading-tight break-words "+(compact?"min-h-[2.1em] text-[10px] sm:min-h-0 sm:text-xs":"text-[11px] sm:text-xs")}>{title}</dt>
       <dd className={"mt-1 font-bold tabular-nums text-[var(--fg-text)] break-words "+(compact?"flex min-h-8 items-center text-xs min-[390px]:text-sm sm:text-base":"text-sm sm:text-base")}>{prescriptionText(value)}</dd>
     </div>)}
