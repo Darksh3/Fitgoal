@@ -25,6 +25,23 @@ export function loadExerciseName(value: unknown): string | null {
 export function loadExerciseKey(value: unknown): string | null {
   return loadExerciseName(value)?.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR') ?? null
 }
+/** A fixed reference convention keeps the compact UI to one editable field.
+ * Preserve a customer's previous mode rather than silently redefining a load. */
+export function loadModeForExercise(name:string, previous?:LoadRecord|null):LoadMode {
+  if(previous)return previous.mode
+  const normalized=(loadExerciseKey(name)??'').replace(/[-_]/g,' ')
+  if(/\b(halter|halteres)\b/.test(normalized))return 'dumbbell'
+  if(/\b(maquina|maquinas|polia|cabo|cabos|smith|peck deck|leg press|hack)\b/.test(normalized))return 'machine'
+  if(/\b(peso corporal|flexao|flexoes|prancha|barra fixa|mergulho|abdominal|abdominais)\b/.test(normalized))return 'extra'
+  return 'total'
+}
+/** Never choose a weight for a customer without their own saved history. */
+export function loadDraftForDate(exercise:ExerciseLoads|undefined, today:string) {
+  const history=describeLoadHistory(exercise,today)
+  const current=history?.latest.date===today?history.latest:null
+  const reference=history?.latest??null
+  return {current,reference,value:reference?String(reference.kg).replace('.',','):''}
+}
 export function validLoadDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^20\d\d-\d\d-\d\d$/.test(value)) return false
   const date = new Date(value + 'T00:00:00Z')
@@ -89,7 +106,7 @@ export function describeLoadHistory(exercise:ExerciseLoads|undefined,today:strin
     daysSinceLastRecord:elapsedDays(latest.date,today),deltaKg:priorComparable?Math.round((latest.kg-priorComparable.kg)*100)/100:null,
     limited:(!!exercise?.truncated&&count===records.length)||!!fromDate}
 }
-export const LOAD_ANALYSIS_GUIDANCE = `O histórico de cargas é opcional e autodeclarado: apenas registros de referência escolhidos pelo usuário, não prova de realização de todas as séries nem medição de força. Compare somente o mesmo exercício e a mesma forma de registrar a carga (total = total, dumbbell = por halter, side = por lado, machine = máquina, extra = carga adicional). Não confunda valores entre equipamentos. Datas e sessões registradas delimitam a evidência; ausência, carga mantida ou queda podem refletir registros incompletos, técnica, recuperação ou mudança de repetições, não estagnação ou perda muscular. Não recomende aumento obrigatório, cargas exatas, teste máximo, diagnóstico ou mudança automática apenas pelo tempo na mesma carga. Se houver dor, sintomas, restrição ou pouca informação, priorize segurança e avaliação profissional. Considere técnica, repetições, esforço percebido e recuperação antes de sugerir revisão; nunca invente esses dados. Se desativado, vazio ou indisponível, não presuma histórico.`
+export const LOAD_ANALYSIS_GUIDANCE = `O histórico de cargas é opcional e autodeclarado: apenas registros de referência escolhidos pelo usuário, não prova de realização de todas as séries nem medição de força. Compare somente o mesmo exercício e a mesma forma de registrar a carga (total = total, dumbbell = por halter, side = por lado, machine = máquina, extra = carga adicional). Não confunda valores entre equipamentos. Datas e sessões registradas delimitam a evidência; ausência, carga mantida ou queda podem refletir registros incompletos, técnica, recuperação ou mudança de repetições, não estagnação ou perda muscular. Não recomende aumento obrigatório, cargas exatas, teste máximo, diagnóstico ou mudança automática apenas pelo tempo na mesma carga. Se houver dor, sintomas, restrição ou pouca informação, priorize segurança e avaliação profissional. Na interface compacta, somente a carga é registrada; séries, repetições e descanso exibidos na ficha são prescritos, não realizados. Se não houver repetições autodeclaradas no registro histórico, não use repetições planejadas como evidência. Considere técnica, repetições, esforço percebido e recuperação antes de sugerir revisão; nunca invente esses dados. Se desativado, vazio ou indisponível, não presuma histórico.`
 export function loadProgressContext(value:unknown,today:string,fromDate?:string,query?:string) {
   const state=sanitizeLoadProgress(value,today)
   if(!state.enabled)return {status:'disabled' as const,exercises:[]}

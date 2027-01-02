@@ -16,7 +16,7 @@ import ExerciseVideo from "@/components/exercise-video"
 import { renderWorkoutPDF } from "@/lib/premium-plan-pdf"
 import { WorkoutWeekPanel, ExerciseCheck, useWorkoutWeek, useDailyChecks, checkedExercises } from "@/components/fitgoal-weekly-workout"
 import { todayWorkout, exerciseCheckKey } from "@/lib/workout-week"
-import { LoadProgressControl, ExerciseLoadPanel, useLoadProgress } from "@/components/fitgoal-load-progress"
+import { LoadProgressControl, WorkoutLoadPanel, useLoadProgress } from "@/components/fitgoal-load-progress"
 
 interface Exercise {
   name: string
@@ -390,6 +390,7 @@ export default function TreinoPage() {
                   </AccordionTrigger>
                   <AccordionContent className="px-3 sm:px-6 pb-5 pt-1">
                     <div className="space-y-3">
+                      <WorkoutLoadPanel key={`${user.uid}:${dayIndex}:${week.date.key}`} exercises={(day.exercises ?? []).filter(e=>workoutExerciseKind(e)!=="treadmill")} loads={loadProgress} today={week.date.key} />
                       {day.exercises && day.exercises.length > 0 ? (
                         day.exercises.map((exercise, exerciseIndex) => (
                           <article
@@ -435,7 +436,6 @@ export default function TreinoPage() {
                               </div>
                             </dl>
                             <p className={`${styles.muted} text-sm leading-relaxed break-words`}>{exercise.description}</p>
-                            {workoutExerciseKind(exercise) !== "treadmill" && <ExerciseLoadPanel key={`${user.uid}:${exercise.name}`} exerciseName={exercise.name} loads={loadProgress} today={week.date.key} />}
                           </article>
                         ))
                       ) : (
