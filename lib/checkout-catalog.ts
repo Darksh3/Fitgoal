@@ -116,12 +116,21 @@ export type ImmutableCheckoutOrder = Selection & {
   paymentMethod: PaymentMethod
   mode: CheckoutMode
   fingerprint: string
+  controlledLiveTest?: true
 }
 export function requireMatchingOrder(stored: unknown, expected: ImmutableCheckoutOrder): void {
   if (!stored || typeof stored !== "object") throw new CheckoutError(409, "ORDER_CONFLICT", "Pedido não disponível. Revise a compra.")
   const order = stored as Record<string, unknown>
   if (order.uid !== expected.uid) throw new CheckoutError(404, "ORDER_NOT_FOUND", "Pedido não encontrado.")
   const selected = parseCheckoutSelection(order)
+  if ((order.controlledLiveTest === true) !== (expected.controlledLiveTest === true))
+    throw new CheckoutError(409, "ORDER_CONFLICT", "A condição deste pedido não confere. Consulte o pedido anterior.")
+  if (expected.controlledLiveTest) {
+    if (selected.planType !== "mensal" || selected.days !== 30 || selected.orderBumps.ebook || selected.orderBumps.protocolo ||
+        expected.gateway !== "asaas" || expected.mode !== "live" || expected.paymentMethod !== "pix" || expected.amountCents !== 100)
+      throw new CheckoutError(409, "ORDER_CONFLICT", "Pedido de teste inválido.")
+    selected.amountCents = 100
+  }
   if (order.version !== 1 || order.email !== expected.email || order.name !== expected.name ||
     order.gateway !== expected.gateway || order.paymentMethod !== expected.paymentMethod || order.mode !== expected.mode ||
     order.fingerprint !== expected.fingerprint ||

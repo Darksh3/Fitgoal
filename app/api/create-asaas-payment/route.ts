@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     const body = await readCheckoutBody(request)
     const actor = await checkoutIdentity(request, body.clientUid)
     if (actor instanceof Response) return actor
-    const config = asaasConfig()
+    const config = asaasConfig({ email: actor.email })
     const { orderId, order, contact } = parseOrderBody(body, actor, "asaas", config.mode)
     const { isNew, record } = await reserveCheckoutOrder(orderId, order)
     requireUsableOrder(record)
@@ -65,7 +65,8 @@ export async function POST(request: Request) {
         billingType: order.paymentMethod === "pix" ? "PIX" : order.paymentMethod === "boleto" ? "BOLETO" : "CREDIT_CARD",
         value: order.amountCents / 100,
         dueDate: asaasDueDate(),
-        description: order.planType ? PLAN_CATALOG[order.planType].name + " - FitGoal" : "Complementos - FitGoal",
+        description: order.controlledLiveTest ? "Teste controlado FitGoal - 30 dias" : order.planType ? PLAN_CATALOG[order.planType].name + " - FitGoal" : "Complementos - FitGoal",
+        ...(order.controlledLiveTest ? { daysAfterDueDateToRegistrationCancellation: 0 } : {}),
         externalReference: orderId,
       })
     } else {
@@ -84,7 +85,7 @@ export async function POST(request: Request) {
 
     const response: Record<string, unknown> = {
       orderId, paymentId: payment.id, status: typeof payment.status === "string" ? payment.status : "PENDING",
-      mode: config.mode, amountCents: order.amountCents, value: order.amountCents / 100,
+      mode: config.mode, ...(order.controlledLiveTest ? { controlledLiveTest: true } : {}), amountCents: order.amountCents, value: order.amountCents / 100,
     }
     // An existing paid charge must never present a new payable QR / bank slip.
     if (payment.status === "CONFIRMED" || payment.status === "RECEIVED") {

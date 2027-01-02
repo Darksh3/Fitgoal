@@ -1,3 +1,4 @@
+import { canReconcileLiveOrder, isControlledLiveOrder } from "@/lib/controlled-live-checkout"
 import { createHash, timingSafeEqual } from "node:crypto"
 import Stripe from "stripe"
 import { admin, adminDb, auth } from "@/lib/firebaseAdmin"
@@ -99,7 +100,7 @@ async function prepareConfirmedOrder(data: LoadedOrder) {
 async function ownerState(data: LoadedOrder) {
   const response = publicCheckoutState(data.order, data.payment, data.receipt)
   // A live order receipt is never presented as a completed purchase in a preview.
-  if (!response.test && (process.env.VERCEL_ENV !== "production" || process.env.CHECKOUT_LIVE_ENABLED !== "true")) {
+  if (!response.test && !canReconcileLiveOrder(process.env, data.order)) {
     throw new ReconciliationError(503,"LIVE_CHECKOUT_DISABLED","Pagamentos reais não estão habilitados neste ambiente.")
   }
   if (!response.entitlementGranted) return { ...response, plansReady:false }
@@ -109,7 +110,7 @@ async function ownerState(data: LoadedOrder) {
   return { ...response, plansReady:hasPlans(user) }
 }
 
-async function retrieveEvidence(gateway: Gateway, paymentId: string, reversalHint?: string): Promise<GatewayObservation> {
+async function retrieveEvidence(gateway: Gateway, paymentId: string, reversalHint?: string, trustedOrder?: OrderRecord): Promise<GatewayObservation> {
   if (!isPaymentId(paymentId) || (gateway === "stripe" && !paymentId.startsWith("pi_")) || (gateway === "asaas" && !paymentId.startsWith("pay_"))) {
     throw new ReconciliationError(400,"INVALID_PAYMENT_ID","Identificador do pagamento inválido.")
   }
@@ -122,7 +123,7 @@ async function retrieveEvidence(gateway: Gateway, paymentId: string, reversalHin
     if (observation.mode !== mode || observation.gatewayId !== paymentId) throw unavailable()
     return observation
   }
-  const config = asaasConfig()
+  const config = asaasConfig(trustedOrder ? { order: trustedOrder } : undefined)
   const data = await asaasCall(config, "/payments/" + encodeURIComponent(paymentId))
   const observation = asaasObservation(data, config.mode, reversalHint)
   if (observation.gatewayId !== paymentId) throw unavailable()
@@ -133,9 +134,11 @@ async function retrieveEvidence(gateway: Gateway, paymentId: string, reversalHin
 // Repeated and concurrent callbacks cannot grant a second term or addon.
 async function reconcileEvidence(observation: GatewayObservation, actor?: Actor, webhookId?: string) {
   const { db, firebaseAuth } = requireDb()
-  if (observation.mode === "live" && (process.env.VERCEL_ENV !== "production" || process.env.CHECKOUT_LIVE_ENABLED !== "true")) {
+  // In the general path, only the existing live flag permits reconciliation.
+  // A controlled live order is checked independently against its persisted
+  // immutable snapshot before and again inside the transaction.
+  if (observation.mode === "live" && process.env.VERCEL_ENV !== "production")
     throw new ReconciliationError(503,"LIVE_CHECKOUT_DISABLED","Pagamentos reais não estão habilitados neste ambiente.")
-  }
   const paymentRef = db.collection("payments").doc(observation.gatewayId)
   // The provider reference is verified from GET, and the payment mapping must
   // independently agree. Unknown old flows never obtain an entitlement.
@@ -161,6 +164,8 @@ async function reconcileEvidence(observation: GatewayObservation, actor?: Actor,
     throw awaitingMapping()
   }
   if (typeof preliminary.uid !== "string" || !preliminary.uid || preliminary.uid.includes("/")) throw new ReconciliationError(409,"ORDER_INVALID","Pedido precisa de revisão.")
+  if (observation.mode === "live" && !canReconcileLiveOrder(process.env, preliminary))
+    throw new ReconciliationError(503,"LIVE_CHECKOUT_DISABLED","Pagamentos reais não estão habilitados neste ambiente.")
   const userRef = db.collection("users").doc(preliminary.uid)
   const leadRef = db.collection("leads").doc(preliminary.uid)
   const evRef = webhookId ? db.collection("checkoutWebhookEvents").doc(eventDoc(observation.gateway, observation.mode, webhookId)) : null
@@ -174,6 +179,7 @@ async function reconcileEvidence(observation: GatewayObservation, actor?: Actor,
   return db.runTransaction(async tx => {
     const order = parseOrder(orderId, docData(await tx.get(orderRef)))
     if (actor) assertActor(order, actor)
+    if (order.mode === "live" && !canReconcileLiveOrder(process.env, order)) throw new ReconciliationError(503,"LIVE_CHECKOUT_DISABLED","Pagamentos reais não estão habilitados neste ambiente.")
     if (order.uid !== preliminary.uid || order.gatewayId !== observation.gatewayId) throw new ReconciliationError(409,"ORDER_INVALID","Pedido precisa de revisão.")
     const payment = docData(await tx.get(paymentRef))
     assertPaymentMapping(order, payment)
@@ -226,6 +232,7 @@ async function reconcileEvidence(observation: GatewayObservation, actor?: Actor,
           // Only update an existing lead under the same UID; no email search
           // or profile migration and no conversion counted for add-on alone.
           tx.update(leadRef, { status:"customer",stage:"cliente",hasPaid:true,userUid:order.uid,
+            ...(order.controlledLiveTest ? {controlledLiveTest:true} : {}),
             planType:order.planType,planName:patch.planName,subscriptionStatus:"active",
             subscriptionExpiresAt:admin.firestore.Timestamp.fromMillis(subscriptionExpiresAtMs),
             convertedAt:lead.convertedAt ?? ts,paymentDate:ts,updatedAt:ts })
@@ -248,23 +255,34 @@ export async function ownedPaymentStatus(request: Request, lookup: Lookup, refre
   if (!refresh || loaded.order.requiresReview || loaded.order.status === "refunded") return reconciliationResponse(await ownerState(loaded))
   // Do not contact the other mode's provider even when a shared database
   // contains real production records.
-  if (configuredCheckoutMode(loaded.order.gateway) !== loaded.order.mode) throw unavailable()
-  const observation = await retrieveEvidence(loaded.order.gateway, loaded.order.gatewayId)
+  if (configuredCheckoutMode(loaded.order.gateway, {order:loaded.order}) !== loaded.order.mode) throw unavailable()
+  const observation = await retrieveEvidence(loaded.order.gateway, loaded.order.gatewayId, undefined, loaded.order)
   const result = await reconcileEvidence(observation, actor)
   if (!result) throw notFound()
   return reconciliationResponse(await ownerState(result))
 }
 
-export async function reconcileWebhook(gateway: Gateway, paymentId: string, eventId: string, reversalHint?: string) {
+export async function reconcileWebhook(gateway: Gateway, paymentId: string, eventId: string, reversalHint?: string, controlledOrderId?: string) {
   if (!validEventId(eventId)) throw new ReconciliationError(400,"INVALID_EVENT","Notificação inválida.")
   const { db } = requireDb()
-  const mode = configuredCheckoutMode(gateway)
+  let trustedOrder: OrderRecord | undefined
+  if (controlledOrderId !== undefined) {
+    if (gateway !== "asaas" || !isOrderId(controlledOrderId)) throw unavailable()
+    const map = docData(await db.collection("payments").doc(paymentId).get())
+    if (!map) throw awaitingMapping()
+    if (map.orderId !== controlledOrderId) throw unavailable()
+    const order = parseOrder(controlledOrderId, docData(await db.collection("checkoutOrders").doc(controlledOrderId).get()))
+    if (!isControlledLiveOrder(order) || order.gatewayId !== paymentId) throw unavailable()
+    assertPaymentMapping(order, map)
+    trustedOrder = order
+  }
+  const mode = configuredCheckoutMode(gateway, trustedOrder ? { order: trustedOrder } : undefined)
   const previous = docData(await db.collection("checkoutWebhookEvents").doc(eventDoc(gateway, mode, eventId)).get())
   if (previous) {
     if (previous.gatewayId !== paymentId) throw new ReconciliationError(409,"EVENT_MISMATCH","Notificação inválida.")
     return reconciliationResponse({ accepted:true, duplicate:true })
   }
-  const observation = await retrieveEvidence(gateway, paymentId, reversalHint)
+  const observation = await retrieveEvidence(gateway, paymentId, reversalHint, trustedOrder)
   const result = await reconcileEvidence(observation, undefined, eventId)
   if (result) await prepareConfirmedOrder(result)
   return reconciliationResponse({ accepted:true, ...(result ? {} : { ignored:true }) })

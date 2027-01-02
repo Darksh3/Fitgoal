@@ -22,6 +22,7 @@ export type OrderRecord = {
   status: OrderState
   requiresReview?: boolean
   reviewReason?: string
+  controlledLiveTest?: true
 }
 export type GatewayObservation = {
   orderId: string | null
@@ -49,6 +50,7 @@ export type Receipt = {
   simulatedFulfillment: boolean
   fulfilledAtMs: number
   expiresAtMs?: number
+  controlledLiveTest?: true
 }
 type Account = { uid: string; email?: string; emailVerified?: boolean; disabled?: boolean }
 type RecordData = Record<string, any>
@@ -75,6 +77,10 @@ export function assertOrderShape(order: OrderRecord): void {
       !order.orderBumps || typeof order.orderBumps.ebook !== "boolean" || typeof order.orderBumps.protocolo !== "boolean") {
     throw new ReconciliationError(409,"ORDER_INVALID","Pedido precisa de revisão.")
   }
+  if (order.controlledLiveTest === true && (order.mode !== "live" || order.gateway !== "asaas" || order.paymentMethod !== "pix" ||
+      order.planType !== "mensal" || order.days !== 30 || order.amountCents !== 100 ||
+      order.orderBumps.ebook || order.orderBumps.protocolo))
+    throw new ReconciliationError(409,"ORDER_INVALID","Pedido de teste precisa de revisão.")
   const duration = order.planType === "mensal" ? 30 : order.planType === "trimestral" ? 90 : order.planType === "semestral" ? 180 : order.planType === null ? 0 : -1
   if (order.days !== duration || (!order.planType && !order.orderBumps.ebook && !order.orderBumps.protocolo)) {
     throw new ReconciliationError(409,"ORDER_INVALID","Pedido precisa de revisão.")
@@ -93,6 +99,7 @@ export function assertMatchingEvidence(order: OrderRecord, observation: GatewayO
 export function assertPaymentMapping(order: OrderRecord, payment: RecordData | null | undefined): void {
   if (!payment || payment.orderId !== order.orderId || payment.userId !== order.uid ||
       payment.uid !== order.uid || payment.gateway !== order.gateway ||
+      (payment.controlledLiveTest === true) !== (order.controlledLiveTest === true) ||
       payment.paymentId !== order.gatewayId || payment.test !== (order.mode === "test") ||
       payment.amountCents !== order.amountCents || payment.currency !== order.currency || payment.mode !== order.mode) {
     throw new ReconciliationError(409,"PAYMENT_MAPPING_MISMATCH","Pagamento precisa de conciliação manual.")
@@ -102,6 +109,7 @@ export function assertMatchingReceipt(order: OrderRecord, receipt: Receipt): voi
   if (receipt.version !== 1 || receipt.orderId !== order.orderId || receipt.uid !== order.uid ||
       receipt.gatewayId !== order.gatewayId || receipt.gateway !== order.gateway ||
       receipt.mode !== order.mode || receipt.amountCents !== order.amountCents ||
+      (receipt.controlledLiveTest === true) !== (order.controlledLiveTest === true) ||
       receipt.entitlementGranted !== (order.mode === "live") || receipt.simulatedFulfillment !== (order.mode === "test")) {
     throw new ReconciliationError(409,"RECEIPT_MISMATCH","Pagamento precisa de conciliação manual.")
   }
@@ -173,6 +181,9 @@ export function decideFulfillment(
     return { orderStatus:"fulfilled", paymentStatus: observation.state === "RECEIVED" || previousPaymentState === "RECEIVED" ? "RECEIVED" : "CONFIRMED", requiresReview:false }
   }
   if (order.status === "fulfilled") throw new ReconciliationError(409,"RECEIPT_MISSING","Pagamento precisa de conciliação manual.")
+  if (order.controlledLiveTest && !receipt && observation.state === "CONFIRMED") {
+    return {orderStatus:"pending",paymentStatus:"PENDING",requiresReview:false}
+  }
   if (!paidState(observation.state)) {
     return { orderStatus: observation.state === "CANCELED" ? "canceled" : "pending", paymentStatus: observation.state, requiresReview:false }
   }
@@ -198,6 +209,7 @@ export function decideFulfillment(
   }
   const userPatch: RecordData = {
     email: safeEmail(account!.email),
+    ...(order.controlledLiveTest ? {controlledLiveTest:true} : {}),
     orderBumps: { ...(user.orderBumps && typeof user.orderBumps === "object" ? user.orderBumps : {}),
       ...(order.orderBumps.ebook ? {ebook:true} : {}), ...(order.orderBumps.protocolo ? {protocolo:true} : {}) }
   }
@@ -214,7 +226,7 @@ export function decideFulfillment(
   }
   return { orderStatus:"fulfilled", paymentStatus:observation.state, requiresReview:false,userPatch,
     newReceipt:{version:1,orderId:order.orderId,gatewayId:order.gatewayId,gateway:order.gateway,mode:order.mode,uid:order.uid,amountCents:order.amountCents,
-      entitlementGranted:true,simulatedFulfillment:false,fulfilledAtMs:now,...(expiresAtMs ? {expiresAtMs} : {})} }
+      entitlementGranted:true,simulatedFulfillment:false,fulfilledAtMs:now,...(order.controlledLiveTest ? {controlledLiveTest:true as const} : {}),...(expiresAtMs ? {expiresAtMs} : {})} }
 }
 export function publicCheckoutState(order: OrderRecord, payment: RecordData, receipt: Receipt | null) {
   if (receipt) assertMatchingReceipt(order, receipt)
@@ -225,7 +237,7 @@ export function publicCheckoutState(order: OrderRecord, payment: RecordData, rec
   return {
     orderId:order.orderId, paymentId:order.gatewayId, userUid:order.uid, status:payment.status || "PENDING",
     orderStatus:order.status, entitlementGranted, accountProcessed:entitlementGranted, success:entitlementGranted,
-    received:entitlementGranted, test:order.mode === "test", simulatedFulfillment:fulfilled && receipt!.simulatedFulfillment,
+    received:entitlementGranted, test:order.mode === "test", controlledLiveTest:order.controlledLiveTest === true, simulatedFulfillment:fulfilled && receipt!.simulatedFulfillment,
     requiresReview:review,
     planType:order.planType, planName: order.planType === "mensal" ? "Plano Mensal" : order.planType === "trimestral" ? "Plano Trimestral" : order.planType === "semestral" ? "Plano Semestral" : "Complementos FitGoal",
     planPrice:order.amountCents/100, currency:order.currency,

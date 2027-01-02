@@ -1,3 +1,5 @@
+import { after } from "next/server"
+import { drainControlledAsaasWebhooks } from "@/lib/controlled-asaas-webhook"
 import { timingSafeEqual,createHash } from "node:crypto"
 import { adminDb,auth } from "@/lib/firebaseAdmin"
 import { Resend } from "resend"
@@ -11,6 +13,8 @@ const digest=(s:string)=>createHash("sha256").update(s).digest()
 export async function GET(request:Request){
   const secret=process.env.CRON_SECRET
   if(!secret||secret.length<16||!timingSafeEqual(digest(request.headers.get("authorization")||""),digest("Bearer "+secret)))return Response.json({error:"Não autorizado"},{status:401})
+  // Independent retry of persisted personal-test jobs; existing recurring reminders remain unchanged.
+  if(process.env.VERCEL_ENV==="production"&&process.env.ASAAS_ENVIRONMENT==="production"&&adminDb)after(async()=>{try{await drainControlledAsaasWebhooks()}catch{/* next cron retries */}})
   if(process.env.VERCEL_ENV!=="production"||process.env.ASAAS_ENVIRONMENT!=="production"||!adminDb||!auth||!process.env.RESEND_API_KEY)return Response.json({skipped:true})
   const db=adminDb
   const resend=new Resend(process.env.RESEND_API_KEY)

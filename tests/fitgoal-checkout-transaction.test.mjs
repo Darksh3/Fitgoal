@@ -85,6 +85,7 @@ async function harness(mode="live", { paymentMethod="card", status="CONFIRMED", 
     .replace('import Stripe from "stripe"','')
     .replace('import { admin, adminDb, auth } from "@/lib/firebaseAdmin"','')
     .replace('import { checkoutIdentity, configuredCheckoutMode, asaasConfig, asaasCall } from "@/lib/checkout-orders"','')
+    .replace('"@/lib/controlled-live-checkout"',JSON.stringify(new URL("../lib/controlled-live-checkout.ts",import.meta.url).href))
     .replace('"@/lib/checkout-catalog"',JSON.stringify(new URL("../lib/checkout-catalog.ts",import.meta.url).href))
     .replace('"@/lib/checkout-fulfillment-core"',JSON.stringify(new URL("../lib/checkout-fulfillment-core.ts",import.meta.url).href))
   assert.ok(!transformed.includes('from "@/'),"all external integrations must be injected in test")

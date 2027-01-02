@@ -1,3 +1,4 @@
+import { controlledLiveOffer, isControlledLiveOrder, CONTROLLED_TEST_CENTS } from "@/lib/controlled-live-checkout"
 import { createHash } from "node:crypto"
 import { adminDb, admin, auth } from "@/lib/firebaseAdmin"
 import { requireUser } from "@/lib/require-user"
@@ -92,6 +93,16 @@ function maskedDigits(value: unknown, min: number, max: number, label: string, o
 export function parseOrderBody(body: Body, actor: Identity, gateway: CheckoutGateway, mode: CheckoutMode) {
   const orderId = checkoutRequestId(body.clientRequestId)
   const selection = parseCheckoutSelection(body)
+  const controlled = gateway === "asaas" && mode === "live" && controlledLiveOffer(process.env, actor.email)
+  if (controlled) {
+    if (selection.planType !== "mensal" || selection.orderBumps.ebook || selection.orderBumps.protocolo || body.paymentMethod !== "pix")
+      throw new CheckoutError(400, "CONTROLLED_TEST_SELECTION", "O teste controlado aceita somente Pix de R$ 1 por 30 dias, sem complementos.")
+    selection.amountCents = CONTROLLED_TEST_CENTS
+    // Both prices are optional for normal checkout; this limited offer must be
+    // displayed and reviewed before the server accepts the payment order.
+    if (body.totalPrice === undefined && body.amount === undefined)
+      throw new CheckoutError(400, "PRICE_REQUIRED", "Revise o valor de R$ 1 antes de gerar o Pix.")
+  }
   requireDisplayedAmount(body.amount, selection.amountCents)
   requireDisplayedAmount(body.totalPrice, selection.amountCents)
   if (body.clientUid !== undefined && body.clientUid !== actor.uid) throw new CheckoutError(403, "INVALID_ACCOUNT", "Acesso negado.")
@@ -121,11 +132,11 @@ export function parseOrderBody(body: Body, actor: Identity, gateway: CheckoutGat
   // in the checkout order, and the hash is for request equality, not identity.
   const fingerprint = createHash("sha256").update(JSON.stringify({
     orderId, uid: actor.uid, email: buyerEmail, name, gateway, paymentMethod, mode,
-    ...selection, ...contact,
+    ...selection, ...(controlled ? { controlledLiveTest: true } : {}), ...contact,
   })).digest("hex")
   const order: ImmutableCheckoutOrder = {
     version: 1, uid: actor.uid, email: buyerEmail, name, gateway, paymentMethod, mode,
-    ...selection, fingerprint,
+    ...selection, ...(controlled ? { controlledLiveTest: true as const } : {}), fingerprint,
   }
   return { orderId, order, contact }
 }
@@ -153,6 +164,21 @@ export async function reserveCheckoutOrder(orderId: string, expected: ImmutableC
     if (existing.exists) {
       requireMatchingOrder(existing.data(), expected)
       return { isNew: false, record: existing.data() as OrderRecord }
+    }
+    // A controlled offer may create at most one payable order for this email,
+    // even if its Firebase UID was later deleted/recreated. A pre-payment
+    // canceled order without gateway ID is the only safe replacement.
+    const claimRef = expected.controlledLiveTest ? db.collection("controlledLiveCheckoutClaims").doc(
+      createHash("sha256").update(expected.email.trim().toLowerCase()).digest("hex")) : null
+    if (claimRef) {
+      const claim = (await tx.get(claimRef)).data()
+      if (claim) {
+        const priorId = checkoutRequestId(claim.orderId)
+        const prior = (await tx.get(db.collection("checkoutOrders").doc(priorId))).data()
+        if (!prior || prior.controlledLiveTest !== true || prior.status !== "canceled" || prior.gatewayId || prior.requiresReview)
+          throw new CheckoutError(409,"CONTROLLED_TEST_ALREADY_RESERVED","O teste já possui um pedido. Consulte o pedido anterior; não gere outra cobrança.",
+            prior?.uid === expected.uid ? {existingOrderId:priorId} : undefined)
+      }
     }
     if (expected.planType) {
       const recurring = (await tx.get(db.collection("asaasRecurringLocks").doc(reserveRef.id))).data()
@@ -182,6 +208,7 @@ export async function reserveCheckoutOrder(orderId: string, expected: ImmutableC
     }
     const ts = admin.firestore.FieldValue.serverTimestamp()
     tx.create(orderRef, { ...expected, orderId, status: "creating", createdAt: ts, updatedAt: ts })
+    if (claimRef) tx.set(claimRef, {orderId, uid:expected.uid, updatedAt:ts})
     tx.set(reserveRef, Object.fromEntries(requestedSlots.map(key => [key, orderId])), { merge: true })
     return { isNew: true, record: { ...expected, status: "creating", createdAt: new Date() } satisfies OrderRecord }
   })
@@ -239,7 +266,7 @@ export async function attachGatewayPayment(orderId: string, expected: ImmutableC
     requireMatchingOrder(record, expected)
     if (record?.gatewayId && record.gatewayId !== gatewayId) throw pendingOrder()
     if (record?.status !== "creating" && record?.gatewayId !== gatewayId) throw pendingOrder()
-    if (payment.exists && (payment.data()?.orderId !== orderId || payment.data()?.userId !== expected.uid || payment.data()?.gateway !== expected.gateway)) throw pendingOrder()
+    if (payment.exists && (payment.data()?.orderId !== orderId || payment.data()?.userId !== expected.uid || payment.data()?.gateway !== expected.gateway || (payment.data()?.controlledLiveTest === true) !== (expected.controlledLiveTest === true))) throw pendingOrder()
     const timestamp = admin.firestore.FieldValue.serverTimestamp()
     if (!payment.exists) {
       tx.create(paymentRef, {
@@ -249,7 +276,7 @@ export async function attachGatewayPayment(orderId: string, expected: ImmutableC
         planType: expected.planType, orderBumps: expected.orderBumps, days: expected.days,
         billingType: expected.paymentMethod === "card" ? "CREDIT_CARD" : expected.paymentMethod === "pix" ? "PIX" : "BOLETO",
         amountCents: expected.amountCents, amount: expected.amountCents / 100, value: expected.amountCents / 100,
-        currency: expected.currency, test: expected.mode === "test", mode: expected.mode,
+        currency: expected.currency, test: expected.mode === "test", mode: expected.mode, ...(expected.controlledLiveTest ? { controlledLiveTest: true } : {}),
         customerEmail: expected.email, customerName: expected.name,
         status: "PENDING", source: "checkout", createdAt: timestamp, updatedAt: timestamp,
       })
@@ -274,15 +301,19 @@ export async function ownedCheckoutOrder(gateway: CheckoutGateway, gatewayId: un
   return { orderId, order, gatewayId }
 }
 
-export function configuredCheckoutMode(gateway: CheckoutGateway) {
-  const mode = checkoutModeFromEnvironment(gateway, process.env)
+type TrustedCheckoutAccess = { email?: string; order?: Record<string, unknown> }
+export function configuredCheckoutMode(gateway: CheckoutGateway, access?: TrustedCheckoutAccess) {
+  const controlled = gateway === "asaas" && process.env.VERCEL_ENV === "production" &&
+    process.env.ASAAS_ENVIRONMENT === "production" && Boolean(process.env.ASAAS_API_KEY?.trim()) &&
+    (controlledLiveOffer(process.env, access?.email) || isControlledLiveOrder(access?.order))
+  const mode = controlled ? "live" : checkoutModeFromEnvironment(gateway, process.env)
   const webhookConfigured = gateway === "stripe" ? process.env.STRIPE_WEBHOOK_SECRET?.startsWith("whsec_") :
     (process.env.ASAAS_WEBHOOK_TOKEN?.trim().length ?? 0) >= 16
   if (!webhookConfigured) throw new CheckoutError(503, "GATEWAY_UNAVAILABLE", "Pagamento temporariamente indisponível.")
   return mode
 }
-export function asaasConfig(): AsaasConfig {
-  const mode = configuredCheckoutMode("asaas")
+export function asaasConfig(access?: TrustedCheckoutAccess): AsaasConfig {
+  const mode = configuredCheckoutMode("asaas", access)
   return { mode, key: process.env.ASAAS_API_KEY!, baseUrl: mode === "test" ? "https://api-sandbox.asaas.com/v3" : "https://api.asaas.com/v3" }
 }
 export async function asaasCall(config: AsaasConfig, path: string, body?: Body) {

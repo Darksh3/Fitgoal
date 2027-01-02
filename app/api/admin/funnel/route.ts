@@ -11,10 +11,10 @@ export async function GET(request: NextRequest) {
     const campaign = searchParams.get("campaign")
     const allTime=searchParams.get("daysAgo")==="all"
     const daysAgo = limitParam(searchParams.get("daysAgo"), 30, 365)
-    const snapshot = await adminDb.collection("leads").select("createdAt","createdAtSource","completedAt","quizCompletedAt","quizCompleted","visitedResultsAt","visitedCheckoutAt","trialActivatedAt","hasTrialActivated","stage","status","hasPaid","visitedCheckout","visitedResults","utm_campaign","test","isTest","plan","planType","planName","livemode").limit(METRIC_SCAN_LIMIT+1).get()
+    const snapshot = await adminDb.collection("leads").select("controlledLiveTest","createdAt","createdAtSource","completedAt","quizCompletedAt","quizCompleted","visitedResultsAt","visitedCheckoutAt","trialActivatedAt","hasTrialActivated","stage","status","hasPaid","visitedCheckout","visitedResults","utm_campaign","test","isTest","plan","planType","planName","livemode").limit(METRIC_SCAN_LIMIT+1).get()
     if (snapshot.size > METRIC_SCAN_LIMIT) return NextResponse.json({ error: "Limite de consolidação atingido." }, { status: 409 })
     const now = Date.now()
-    const all = snapshot.docs.map(d => ({...d.data(),documentCreatedAt:d.createTime}))
+    const all = snapshot.docs.filter(d=>d.data().controlledLiveTest!==true).map(d => ({...d.data(),documentCreatedAt:d.createTime}))
     const missingDates = all.filter(l => !leadRegistrationDate(l,now).date).length
     const recoveredDates=all.filter(l=>leadRegistrationDate(l,now).source==="activity").length
     const inPeriod = all.filter(l => {

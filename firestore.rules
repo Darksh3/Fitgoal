@@ -14,7 +14,7 @@ service cloud.firestore {
               "trialActivatedBy", "linkedUserId", "stripeCustomerId",
               "subscriptionId", "customerId", "planType", "planDuration",
               "subscription", "orderBumps", "paymentStatus", "planExpiresAt", "planDaysRemaining",
-              "planName", "isPremium", "paidAt", "blocked", "isBlocked", "lastPaymentId", "lastOrderId"];
+              "planName", "isPremium", "paidAt", "blocked", "isBlocked", "lastPaymentId", "lastOrderId", "controlledLiveTest"];
     }
 
     function owner(uid) {
@@ -101,6 +101,8 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    match /controlledLiveCheckoutClaims/{doc=**} { allow read, write: if false; }
+    match /controlledAsaasWebhookJobs/{doc=**} { allow read, write: if false; }
     match /checkoutOrders/{doc=**} { allow read, write: if false; }
     match /paymentReceipts/{doc=**} { allow read, write: if false; }
     match /checkoutWebhookEvents/{doc=**} { allow read, write: if false; }

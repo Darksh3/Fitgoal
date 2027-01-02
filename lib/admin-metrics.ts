@@ -71,7 +71,7 @@ export function isTestRecord(data: AdminRecord): boolean {
   return data.test === true || data.isTest === true || data.livemode === false || [data.plan, data.planType, data.planName].some(value => /(?:^|[-_ ])(?:test|teste|sandbox|diagnostic)(?:$|[-_ ])/i.test(planKey(value)))
 }
 export function registeredPaidLead(data: AdminRecord): boolean {
-  return !isTestRecord(data) && (data.hasPaid === true || data.status === "customer" || data.stage === "cliente")
+  return !isTestRecord(data) && data.controlledLiveTest !== true && (data.hasPaid === true || data.status === "customer" || data.stage === "cliente")
 }
 const trialPlans = new Set(["trial", "trial gratuito", "trial-gratuito", "trial_gratuito", "free trial", "free_trial", "free-trial", "teste gratuito"])
 export function accessStatus(data: AdminRecord, now: number) {
@@ -119,7 +119,7 @@ export function normalizePayment(id: string, data: AdminRecord) {
     billingType: data.billingType || gateway, customerEmail: data.customerEmail ?? null,
     customerName: data.customerName ?? null, asaasPaymentId: data.asaasPaymentId ?? null,
     leadId: data.leadId ?? null, userId: data.userId ?? null,
-    test: isTestRecord(data),
+    test: isTestRecord(data), controlledLiveTest: data.controlledLiveTest === true,
   }
 }
 export type NormalizedPayment = ReturnType<typeof normalizePayment>
@@ -154,6 +154,7 @@ export function overviewPeriod(params:URLSearchParams,now:number){
 }
 export function summarizeOverview(leads: AdminRecord[], users: AdminRecord[], payments: NormalizedPayment[], now: number, period=overviewPeriod(new URLSearchParams(),now)) {
   const {start,end}=period
+  leads=leads.filter(l=>l.controlledLiveTest!==true)
   const inRange=(date:string|null)=>!!date&&Date.parse(date)>=start&&Date.parse(date)<=end
   const cleanPayments = payments.filter(p => !p.test)
   const confirmed = cleanPayments.filter(p => p.status === "CONFIRMED")
@@ -173,7 +174,7 @@ export function summarizeOverview(leads: AdminRecord[], users: AdminRecord[], pa
     if(leadDays[i])leadDays[i].count++
     periodLeads++;if(registeredPaidLead(lead))periodPaidLeads++
   }
-  const statuses=users.map(u=>accessStatus(u,now))
+  const statuses=users.filter(u=>u.controlledLiveTest!==true).map(u=>accessStatus(u,now))
   return {
     period:{from:period.from,to:period.to,label:period.label},periodLeads,periodPaidLeads,periodConversionRate:periodLeads?periodPaidLeads/periodLeads*100:null,
     totalLeads:leads.length,paidLeads,leadDays,undatedLeads,conversionRate:leads.length?paidLeads/leads.length*100:null,

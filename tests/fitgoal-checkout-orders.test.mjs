@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { registerHooks } from "node:module"
-import { randomUUID } from "node:crypto"
+import { randomUUID, createHash } from "node:crypto"
 import {
   PLAN_CATALOG, ADDON_PRICE_CENTS, CheckoutError, parseCheckoutSelection,
   requireDisplayedAmount, requireBuyerEmail, checkoutModeFromEnvironment, checkoutRequestId,
@@ -126,10 +126,11 @@ const stripe=await import("../app/api/create-stripe-payment-intent/route.ts")
 const asaas=await import("../app/api/create-asaas-payment/route.ts")
 const pix=await import("../app/api/get-pix-qrcode/route.ts")
 const bumps=await import("../app/api/check-order-bumps-purchased/route.ts")
+const availability=await import("../app/api/checkout-availability/route.ts")
 const legacyCard=await import("../app/api/process-asaas-card/route.ts")
 hooks.deregister()
 const oldFetch=globalThis.fetch
-const envKeys=["STRIPE_SECRET_KEY","NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY","STRIPE_WEBHOOK_SECRET","ASAAS_API_KEY","ASAAS_ENVIRONMENT","ASAAS_WEBHOOK_TOKEN","VERCEL_ENV","CHECKOUT_LIVE_ENABLED","CHECKOUT_STRIPE_ENABLED"]
+const envKeys=["STRIPE_SECRET_KEY","NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY","STRIPE_WEBHOOK_SECRET","ASAAS_API_KEY","ASAAS_ENVIRONMENT","ASAAS_WEBHOOK_TOKEN","VERCEL_ENV","CHECKOUT_LIVE_ENABLED","CHECKOUT_STRIPE_ENABLED","CHECKOUT_LIVE_TEST_EMAIL_SHA256","CHECKOUT_LIVE_TEST_AMOUNT_CENTS"]
 const oldEnv=Object.fromEntries(envKeys.map(k=>[k,process.env[k]]))
 function setup() {
   store.clear()
@@ -144,7 +145,7 @@ function setup() {
   Object.assign(process.env,{STRIPE_SECRET_KEY:"sk_test_unit",NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:"pk_test_unit",STRIPE_WEBHOOK_SECRET:"whsec_fake",ASAAS_API_KEY:"mock-only",ASAAS_ENVIRONMENT:"sandbox",ASAAS_WEBHOOK_TOKEN:"mock-webhook-token",VERCEL_ENV:"preview",CHECKOUT_LIVE_ENABLED:"false",CHECKOUT_STRIPE_ENABLED:"true"})
   globalThis.fetch=async (url,options)=>{
     const parsed=new URL(url)
-    assert.equal(parsed.origin,"https://api-sandbox.asaas.com")
+    assert.equal(parsed.origin,process.env.ASAAS_ENVIRONMENT==="production"?"https://api.asaas.com":"https://api-sandbox.asaas.com")
     assert.equal(options.headers.access_token,"mock-only")
     const path=parsed.pathname
     if(options.method==="POST"&&path==="/v3/customers"){
@@ -303,6 +304,36 @@ test("Asaas hosted card is supported without card data; Stripe closed by default
   assert.equal(calls.asaasCreate,1)
   asaasPayments.get(data.paymentId).invoiceUrl="https://fake-asaas.com/i/malicious"
   assert.equal((await asaas.POST(request("create-asaas-payment",payload))).status,409)
+  assert.equal(calls.asaasCreate,1)
+})
+test("controlled production offer is verified, one-time, exact Pix R$1, and cannot be spoofed",async()=>{
+  setup()
+  Object.assign(process.env,{VERCEL_ENV:"production",ASAAS_ENVIRONMENT:"production",CHECKOUT_LIVE_ENABLED:"false",CHECKOUT_STRIPE_ENABLED:"false",ASAAS_WEBHOOK_TOKEN:"mock-webhook-token-long",CHECKOUT_LIVE_TEST_EMAIL_SHA256:createHash("sha256").update("owner@example.test").digest("hex"),CHECKOUT_LIVE_TEST_AMOUNT_CENTS:"100"})
+  const check=async token=>availability.GET(new Request("https://fitgoal.example.test/api/checkout-availability",{headers:{Authorization:"Bearer "+token}}))
+  const offer=await check("owner")
+  assert.deepEqual(await offer.json(),{available:true,controlledLiveTest:true,amountCents:100,days:30,method:"pix"})
+  assert.equal((await (await check("other")).json()).available,false)
+  assert.equal((await (await check("unverified")).json()).available,false)
+  const payload=asaasBody({amount:1})
+  for(const [input,token] of [[payload,null],[payload,"other"],[asaasBody({amount:1,clientUid:"other",email:"other@example.test",controlledLiveTest:true}),"other"],[asaasBody({amount:29.9}),"owner"],[asaasBody({amount:1,paymentMethod:"card"}),"owner"],[asaasBody({amount:1,planType:"trimestral"}),"owner"],[asaasBody({amount:1,orderBumps:{ebook:true}}),"owner"]]){
+    const res=await asaas.POST(request("create-asaas-payment",input,token))
+    assert.ok(res.status>=400)
+  }
+  assert.equal(calls.asaasCreate,0)
+  const [a,b]=await Promise.all([asaas.POST(request("create-asaas-payment",payload)),asaas.POST(request("create-asaas-payment",asaasBody({amount:1})))])
+  assert.equal(a.status,200);assert.equal(b.status,409)
+  const result=await a.json()
+  assert.equal(result.amountCents,100);assert.equal(result.controlledLiveTest,true)
+  assert.equal(asaasPayments.get(result.paymentId).value,1)
+  assert.equal(store.get("checkoutOrders/"+payload.clientRequestId).days,30)
+  assert.equal(store.get("payments/"+result.paymentId).test,false)
+  assert.equal(calls.asaasCreate,1)
+  authAccounts.newUID={email:"owner@example.test",emailVerified:true}
+  delete authAccounts.owner
+  store.set("users/newUID",{uid:"newUID",email:"owner@example.test",orderBumps:{}})
+  assert.equal((await (await check("newUID")).json()).controlledLiveTest,true)
+  assert.equal((await asaas.POST(request("create-asaas-payment",asaasBody({amount:1,clientUid:"newUID"}),"newUID"))).status,409)
+  assert.equal((await asaas.POST(request("create-asaas-payment",payload,"owner"))).status,401)
   assert.equal(calls.asaasCreate,1)
 })
 test.after(()=>{

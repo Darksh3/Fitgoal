@@ -11,7 +11,7 @@ export async function GET(request: Request) {
     const actor = await checkoutIdentity(request)
     if (actor instanceof Response) return actor
     const { orderId, order, gatewayId } = await ownedCheckoutOrder("asaas", new URL(request.url).searchParams.get("paymentId"), actor)
-    const config = asaasConfig()
+    const config = asaasConfig({ order })
     if (order.mode !== config.mode || order.paymentMethod !== "pix") throw pendingOrder()
     const payment = await asaasCall(config, "/payments/" + encodeURIComponent(gatewayId))
     validateAsaasPayment(payment, orderId, order, order.gatewayCustomerId)

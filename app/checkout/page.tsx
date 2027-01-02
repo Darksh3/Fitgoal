@@ -54,6 +54,22 @@ export default function CheckoutPage() {
   const [checkoutAuthResolved, setCheckoutAuthResolved] = useState(false)
   const [verifiedUid, setVerifiedUid] = useState<string | null>(null)
   const [identityError, setIdentityError] = useState("")
+  const [availability,setAvailability]=useState<{uid:string;available:boolean;controlledLiveTest:boolean}|null>(null)
+  const checkoutAvailable=availability?.uid===verifiedUid && availability?.uid===user?.uid && availability?.available===true
+  const controlledTest=checkoutAvailable && availability?.controlledLiveTest===true
+  useEffect(()=>{
+    let active=true
+    setAvailability(null)
+    const account=auth?.currentUser
+    if(!account||!verifiedUid||account.uid!==verifiedUid||account.isAnonymous||!account.emailVerified)return
+    const uid=account.uid
+    void account.getIdToken(true).then(token=>fetch("/api/checkout-availability",{headers:{Authorization:"Bearer "+token},cache:"no-store"}))
+      .then(async response=>response.ok?response.json():{available:false})
+      .then(data=>{if(active&&auth?.currentUser?.uid===uid)setAvailability({uid,available:data.available===true,
+        controlledLiveTest:data.controlledLiveTest===true&&data.amountCents===100&&data.days===30&&data.method==="pix"})})
+      .catch(()=>{if(active&&auth?.currentUser?.uid===uid)setAvailability({uid,available:false,controlledLiveTest:false})})
+    return()=>{active=false}
+  },[verifiedUid,user?.uid])
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null)
   const [recurringAvailable,setRecurringAvailable]=useState(false)
   const [billingResolved,setBillingResolved]=useState(false)
@@ -68,7 +84,7 @@ export default function CheckoutPage() {
   const [processing, setProcessing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
-  const [selectedPlan, setSelectedPlan] = useState<"mensal" | "trimestral" | "semestral">(() => { const p=searchParams.get("planKey") ?? searchParams.get("plan"); return p==="trimestral"||p==="semestral"?p:"mensal" })
+  const [urlPlan, setSelectedPlan] = useState<"mensal" | "trimestral" | "semestral">(() => { const p=searchParams.get("planKey") ?? searchParams.get("plan"); return p==="trimestral"||p==="semestral"?p:"mensal" })
   const [prefillLoading, setPrefillLoading] = useState(false)
   const [cardRequest, setCardRequest] = useState<{
     amount: number; planType: string | null; clientUid: string; customerEmail: string; customerName: string; clientRequestId:string; attempt: string;
@@ -77,7 +93,7 @@ export default function CheckoutPage() {
   const cardPrepared = cardRequest !== null
   const [cardProcessing, setCardProcessing] = useState(false)
   const [copiedPix, setCopiedPix] = useState(false)
-  const [isComplementosOnly, setIsComplementosOnly] = useState(()=>searchParams.get("complementosOnly")==="true")
+  const [urlComplementosOnly, setIsComplementosOnly] = useState(()=>searchParams.get("complementosOnly")==="true")
 
   // ========== TRIAL STATE ==========
   // ==================================
@@ -112,8 +128,10 @@ export default function CheckoutPage() {
     protocolo: boolean
   } | null>(null)
 
-  const recurringMode = recurringAvailable && recurring && !isComplementosOnly && !stripeEnabled
-  const effectiveBumps = recurringMode ? {ebook:false,protocolo:false} : selectedOrderBumps
+  const selectedPlan=controlledTest?"mensal":urlPlan
+  const isComplementosOnly=!controlledTest&&urlComplementosOnly
+  const recurringMode = !controlledTest && recurringAvailable && recurring && !isComplementosOnly && !stripeEnabled
+  const effectiveBumps = controlledTest || recurringMode ? {ebook:false,protocolo:false} : selectedOrderBumps
   useEffect(()=>{
     if(recurringMode){setPaymentMethod("card");setRecurringConsent(false)}
   },[recurringMode,selectedPlan])
@@ -121,10 +139,10 @@ export default function CheckoutPage() {
     setRecurring(isRecurring);setRecurringConsent(false);setError(null)
     if(isRecurring){setPaymentMethod("card");setSelectedOrderBumps({ebook:false,protocolo:false})}
   }
-  const planName = PLAN_CATALOG[selectedPlan].name
-  const planPrice = (PLAN_CATALOG[selectedPlan].amountCents / 100).toFixed(2)
+  const planName = controlledTest ? "Teste controlado · 30 dias" : PLAN_CATALOG[selectedPlan].name
+  const planPrice = (controlledTest ? 1 : PLAN_CATALOG[selectedPlan].amountCents / 100).toFixed(2)
   const addonPrice = ADDON_PRICE_CENTS / 100
-  const getTotalPrice = () => (((isComplementosOnly ? 0 : PLAN_CATALOG[selectedPlan].amountCents) +
+  const getTotalPrice = () => (((isComplementosOnly ? 0 : controlledTest ? 100 : PLAN_CATALOG[selectedPlan].amountCents) +
     ADDON_PRICE_CENTS * (Number(effectiveBumps.ebook) + Number(effectiveBumps.protocolo))) / 100).toFixed(2)
 
   const totalPrice = getTotalPrice()
@@ -197,6 +215,7 @@ export default function CheckoutPage() {
       setCheckoutAuthResolved(true)
       if (accountChanged) {
         setVerifiedUid(null)
+        setAvailability(null)
         setIdentityError("")
         setFormData({ email: currentUser?.email || "", name: "", cpf: "", phone: "" })
         setOrderBumpsStatus(null)
@@ -401,7 +420,7 @@ export default function CheckoutPage() {
   }
 
   const handlePayment = async () => {
-    if (!billingResolved || !checkoutAuthResolved || processing || !paymentMethod || pixData || boletoData || hostedCard || cardPrepared) return
+    if (!checkoutAvailable || (controlledTest&&paymentMethod!=="pix") || !billingResolved || !checkoutAuthResolved || processing || !paymentMethod || pixData || boletoData || hostedCard || cardPrepared) return
     const account=auth?.currentUser
     if(!account || account.uid!==verifiedUid || account.isAnonymous || !account.emailVerified || !account.email){setError("Confirme sua conta antes de pagar.");return}
     if(recurringMode && !recurringConsent){setError("Autorize expressamente a renovação automática para continuar.");return}
@@ -473,7 +492,7 @@ export default function CheckoutPage() {
         paymentMethod: paymentMethod || undefined,
         clientUid: finalClientUid,
         planType: requestedPlan,
-        orderBumps: {...selectedOrderBumps},
+        orderBumps: {...effectiveBumps},
         totalPrice: totalPrice, // Total including order bumps
       }
 
@@ -487,10 +506,10 @@ export default function CheckoutPage() {
       }
 
       // Add order bumps to payload if selected
-      if (selectedOrderBumps.ebook || selectedOrderBumps.protocolo) {
+      if (effectiveBumps.ebook || effectiveBumps.protocolo) {
         paymentPayload.orderBumps = {
-          ebook: selectedOrderBumps.ebook,
-          protocolo: selectedOrderBumps.protocolo,
+          ebook: effectiveBumps.ebook,
+          protocolo: effectiveBumps.protocolo,
         }
       }
 
@@ -583,7 +602,7 @@ export default function CheckoutPage() {
   const money = (amount: number | string) => Number(amount).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
   const hasPendingPayment = Boolean(pixData || boletoData || hostedCard)
   const identityReady = !!verifiedUid && verifiedUid===user?.uid
-  const canEdit = billingResolved && checkoutAuthResolved && identityReady && !processing && !cardPrepared && !hasPendingPayment
+  const canEdit = checkoutAvailable && billingResolved && checkoutAuthResolved && identityReady && !processing && !cardPrepared && !hasPendingPayment
   const planMonths = selectedPlan === "mensal" ? 1 : selectedPlan === "trimestral" ? 3 : 6
   const addonsValue = (selectedOrderBumps.ebook ? addonPrice : 0) + (selectedOrderBumps.protocolo ? addonPrice : 0)
   const copyPix = async () => {
@@ -663,7 +682,7 @@ export default function CheckoutPage() {
               </ul>
             )}
             <div className={styles.inset}>
-              {!isComplementosOnly && <div className="flex justify-between gap-2 text-sm"><span className={styles.muted}>{planName}</span><span className="text-right"><del className={styles.muted}>{money(PLAN_CATALOG[selectedPlan].previousAmountCents/100)}</del> <strong>{money(planPrice)}</strong></span></div>}
+              {!isComplementosOnly && <div className="flex justify-between gap-2 text-sm"><span className={styles.muted}>{planName}</span><span className="text-right">{!controlledTest&&<del className={styles.muted}>{money(PLAN_CATALOG[selectedPlan].previousAmountCents/100)}</del>} <strong>{money(planPrice)}</strong></span></div>}
               {effectiveBumps.ebook && <div className="flex justify-between gap-2 text-sm"><span className={styles.muted}>Protocolo Anti-Plateau</span><span>{money(addonPrice)}</span></div>}
               {effectiveBumps.protocolo && <div className="flex justify-between gap-2 text-sm"><span className={styles.muted}>Protocolo S.O.S</span><span>{money(addonPrice)}</span></div>}
               <hr className={styles.divider} />
@@ -681,10 +700,15 @@ export default function CheckoutPage() {
               <><CheckoutIdentity user={user} initialEmail={formData.email} onVerified={prepareVerifiedIdentity}/>{identityError&&<div className={styles.notice} role="alert">{identityError} <Link href="/quiz" className="underline">Ir para o quiz</Link></div>}
               {!isComplementosOnly&&<button type="button" onClick={()=>router.push("/trial")} className={styles.secondary}>Experimentar grátis por 7 dias</button>}</>
             )}
-            {identityReady && !hasPendingPayment && (
+            {identityReady && !hasPendingPayment && !checkoutAvailable && <div className={styles.form}>
+              <div className={styles.notice} role="status">{!availability ? "Verificando disponibilidade desta conta..." : "Pagamentos ainda indisponíveis nesta conta."}</div>
+              {!isComplementosOnly&&<button type="button" onClick={()=>router.push("/trial")} className={styles.secondary}>Experimentar grátis por 7 dias</button>}
+            </div>}
+            {identityReady && checkoutAvailable && !hasPendingPayment && (
               <>
                 <div className={styles.form}>
-                  {recurringAvailable&&!isComplementosOnly&&!stripeEnabled&&<div className={styles.form}>
+                  {controlledTest&&<div className={styles.notice} role="status"><strong>Teste controlado: R$ 1 por 30 dias.</strong><p className={styles.muted}>Pagamento real por Pix, uma única vez. Sem renovação automática ou complementos. Confira o valor antes de pagar.</p></div>}
+                  {!controlledTest&&recurringAvailable&&!isComplementosOnly&&!stripeEnabled&&<div className={styles.form}>
                     <h2 className={styles.sectionTitle}>Como deseja manter seu acesso?</h2>
                     <button type="button" disabled={!canEdit} aria-pressed={recurringMode} className={styles.addon} onClick={()=>chooseBilling(true)}>
                       <span className={styles.addonText}><strong>Renovação automática</strong><span className={styles.muted}>{money(planPrice)} a cada {planMonths} {planMonths===1?"mês":"meses"} · cartão de crédito · cancele quando quiser.</span></span><span className={styles.selection}>{recurringMode&&<Check size={15}/>}</span>
@@ -699,18 +723,18 @@ export default function CheckoutPage() {
                     <button type="button" disabled={!canEdit||recurringMode} onClick={async () => { setPaymentMethod("pix"); setError(null); await prefillFromProfile() }} aria-pressed={paymentMethod === "pix"} className={styles.method}>
                       <QrCode size={23} aria-hidden="true" /> Pix
                     </button>
-                    <button type="button" disabled={!canEdit} onClick={async () => { setPaymentMethod("card"); setError(null); await prefillFromProfile() }} aria-pressed={paymentMethod === "card"} className={styles.method}>
+                    {!controlledTest&&<button type="button" disabled={!canEdit} onClick={async () => { setPaymentMethod("card"); setError(null); await prefillFromProfile() }} aria-pressed={paymentMethod === "card"} className={styles.method}>
                       <CreditCard size={23} aria-hidden="true" /> Cartão de crédito
-                    </button>
-                    <button type="button" disabled={!canEdit||recurringMode} onClick={async () => { setPaymentMethod("boleto"); setError(null); await prefillFromProfile() }} aria-pressed={paymentMethod === "boleto"} className={styles.method}>
+                    </button>}
+                    {!controlledTest&&<button type="button" disabled={!canEdit||recurringMode} onClick={async () => { setPaymentMethod("boleto"); setError(null); await prefillFromProfile() }} aria-pressed={paymentMethod === "boleto"} className={styles.method}>
                       <FileText size={23} aria-hidden="true" /> Boleto
-                    </button>
+                    </button>}
                   </div>
                   {!isComplementosOnly && !cardPrepared && (
                     <button type="button" disabled={processing} onClick={() => router.push("/trial")} className={styles.secondary}><Gift size={19} aria-hidden="true" /> Experimentar grátis por 7 dias</button>
                   )}
                 </div>
-                {paymentMethod && paymentMethod !== "trial" && (
+                {paymentMethod && paymentMethod !== "trial" && (!controlledTest||paymentMethod==="pix") && (
                   <>
                     <hr className={styles.divider} />
                     <fieldset className={styles.form} disabled={!canEdit}>
@@ -758,7 +782,7 @@ export default function CheckoutPage() {
                     </fieldset>
                     {error && <div className={`${styles.notice} ${styles.error}`} role="alert"><div className={styles.row}><AlertCircle size={19} aria-hidden="true" /><p>{getErrorMessage()}</p></div><button type="button" onClick={() => setError(null)} className={styles.inlineLink}>Dispensar aviso</button></div>}
                     <hr className={styles.divider} />
-                    {recurringMode ? <div className={styles.inset}>
+                    {controlledTest ? null : recurringMode ? <div className={styles.inset}>
                       <p className={styles.detailsTitle}>Complementos são pagamentos únicos</p><p className={styles.muted}>Você poderá adquiri-los separadamente no painel, sem adicioná-los à renovação.</p>
                     </div> : <div className={styles.form}>
                       <div><h2 className={styles.sectionTitle}>{isComplementosOnly ? "Seus complementos" : "Complementos opcionais"}</h2><p className={styles.muted}>Escolha apenas os que você deseja incluir.</p></div>
@@ -793,7 +817,7 @@ export default function CheckoutPage() {
                           <span>Autorizo a cobrança de <strong>{money(planPrice)} a cada {planMonths} {planMonths===1?"mês":"meses"}</strong> no cartão, até cancelar. A primeira cobrança ocorre na contratação. Poderei cancelar a renovação na aba Assinaturas, sem perder o acesso já pago.</span></label>
                           <p className={styles.finePrint}>Leia a <Link href="/politica-assinatura">Política de Assinatura</Link>. Enviaremos lembretes antes da próxima cobrança.</p>
                         </div>}
-                        <button type="button" onClick={handlePayment} disabled={!billingResolved || !identityReady || !paymentMethod || processing || (recurringMode&&!recurringConsent) || (isComplementosOnly && addonsValue === 0)} className={styles.primary}>
+                        <button type="button" onClick={handlePayment} disabled={!checkoutAvailable || !billingResolved || !identityReady || !paymentMethod || processing || (recurringMode&&!recurringConsent) || (isComplementosOnly && addonsValue === 0)} className={styles.primary}>
                           {processing ? <HalLoader size={18} tone="current" /> : <Lock size={18} aria-hidden="true" />}
                           {processing ? "Preparando pagamento..." : recurringMode ? "Continuar para assinatura segura" : paymentMethod === "pix" ? "Gerar Pix" : paymentMethod === "boleto" ? "Gerar boleto" : stripeEnabled ? "Continuar para o cartão" : "Preparar pagamento no Asaas"}
                         </button>

@@ -19,6 +19,7 @@ interface Payment {
   confirmedDate?: string
   updatedAt?: string
   description?: string
+  controlledLiveTest?: boolean
 }
 
 export default function PaymentsPage() {
@@ -184,7 +185,7 @@ export default function PaymentsPage() {
                   const colors = getStatusColor(payment.status)
                   return (
                     <tr key={payment.id} className="hover:bg-slate-800/50 transition-colors">
-                      <td className="px-6 py-4 text-sm text-white font-medium">{payment.customerEmail || "-"}</td>
+                      <td className="px-6 py-4 text-sm text-white font-medium">{payment.customerEmail || "-"}{payment.controlledLiveTest&&<span className="block text-xs text-amber-300">Teste controlado · pagamento real</span>}</td>
                       <td className="px-6 py-4">
                         <span className={`text-xs font-semibold px-2 py-1 rounded-full border ${colors.badge} ${colors.text}`}>
                           {payment.status}

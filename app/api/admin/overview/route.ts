@@ -13,9 +13,9 @@ export async function GET(request: Request) {
   try { period=overviewPeriod(new URL(request.url).searchParams,now) } catch(e) { return NextResponse.json({error:e instanceof Error?e.message:"Período inválido"},{status:400,headers}) }
   try {
     const [leads, users, payments, recurring] = await Promise.all([
-      adminDb.collection("leads").select("hasPaid", "status", "stage", "createdAt", "createdAtSource", "completedAt", "quizCompletedAt", "visitedResultsAt", "visitedCheckoutAt", "trialActivatedAt", "test", "isTest", "plan", "planType","planName","livemode").limit(METRIC_SCAN_LIMIT + 1).get(),
-      adminDb.collection("users").select("plan", "planType", "planName", "test", "isTest","livemode", "hasPaid", "subscriptionStatus", "subscriptionExpiresAt", "expirationDate", "planExpiresAt", "trialExpiresAt", "trialActivatedAt", "hasTrialActivated", "subscription", "blocked", "isBlocked").limit(METRIC_SCAN_LIMIT + 1).get(),
-      adminDb.collection("payments").select("status", "value", "amount", "currency", "gateway", "asaasPaymentId", "confirmedDate", "confirmedAt", "paymentDate", "updatedAt", "createdAt", "test","isTest","planType","plan","planName","livemode").limit(METRIC_SCAN_LIMIT + 1).get(),
+      adminDb.collection("leads").select("controlledLiveTest","hasPaid", "status", "stage", "createdAt", "createdAtSource", "completedAt", "quizCompletedAt", "visitedResultsAt", "visitedCheckoutAt", "trialActivatedAt", "test", "isTest", "plan", "planType","planName","livemode").limit(METRIC_SCAN_LIMIT + 1).get(),
+      adminDb.collection("users").select("controlledLiveTest","plan", "planType", "planName", "test", "isTest","livemode", "hasPaid", "subscriptionStatus", "subscriptionExpiresAt", "expirationDate", "planExpiresAt", "trialExpiresAt", "trialActivatedAt", "hasTrialActivated", "subscription", "blocked", "isBlocked").limit(METRIC_SCAN_LIMIT + 1).get(),
+      adminDb.collection("payments").select("controlledLiveTest","status", "value", "amount", "currency", "gateway", "asaasPaymentId", "confirmedDate", "confirmedAt", "paymentDate", "updatedAt", "createdAt", "test","isTest","planType","plan","planName","livemode").limit(METRIC_SCAN_LIMIT + 1).get(),
       adminDb.collection("asaasRecurringContracts").where("mode","==","live").select("status","amountCents","planType","lastPaidDueDate","nextDueDate","requiresReview").limit(METRIC_SCAN_LIMIT+1).get(),
     ])
     const limited = [leads, users, payments, recurring].some(s => s.size > METRIC_SCAN_LIMIT)

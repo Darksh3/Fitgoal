@@ -51,7 +51,7 @@ export default function SuccessPage() {
           const value=getConfirmedPurchaseValue(data.planPrice)
           if(data.paymentId)clearConfirmedCheckoutAttempt(account.uid,data.paymentId)
           // No synthetic purchase events, and one event ID per verified order.
-          if(id&&value!==null){
+          if(id&&value!==null&&data.controlledLiveTest!==true){
             const key="fitgoal-purchase-"+id
             try{if(!sessionStorage.getItem(key)){sessionStorage.setItem(key,"1");trackPurchase({value,currency:"BRL",content_name:data.planName||"Complemento FitGoal",content_ids:[data.planType||"fitgoal_complemento"],content_type:"product",num_items:1,eventId:"purchase_"+id,userId:account.uid})}}catch{}
           }
