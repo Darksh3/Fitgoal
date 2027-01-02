@@ -142,7 +142,7 @@ test('only verified active trial and paid entitlement can invoke Hal', () => {
   assert.equal(hasIzaAccess({subscriptionStatus:'active',subscriptionExpiresAt:'invalid'},now),false)
   assert.equal(hasIzaAccess(null,now),false)
 })
-test('server and clients use an authenticated, read-only chat contract', () => {
+test('model chat remains authenticated and read-only; explicit time changes use a separate confirmed action', () => {
   const read = file => readFileSync(new URL('../'+file,import.meta.url),'utf8')
   const route=read('app/api/chat/route.ts'), conversation=read('components/iza-conversation.tsx')
   assert.ok(route.indexOf('await requireUser(req)')<route.indexOf('const userRef = adminDb.collection'))
@@ -157,7 +157,7 @@ test('server and clients use an authenticated, read-only chat contract', () => {
   assert.match(conversation,/Authorization: "Bearer " \+ token/)
   assert.match(conversation,/href=\{SUPPORT_WHATSAPP\}/)
   assert.match(conversation,/href=\{IZA_DESTINATIONS\[turn.reply.destination\]\.href\}/)
-  assert.match(conversation,/Ele não modifica seus planos/)
+  assert.match(conversation,/Mudanças de treino exigem sua confirmação/)
   assert.match(read('app/dashboard/layout.tsx'),/<FloatingChat \/>/)
   assert.doesNotMatch(read('components/iza-chat.tsx'),/Math\.random|apply-optimization/)
 })

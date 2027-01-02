@@ -307,7 +307,11 @@ export default function TreinoPage() {
       }
     }
     fetchUserData()
-    return () => { cancelled = true }
+    const workoutUpdated = (event: Event) => {
+      if ((event as CustomEvent).detail?.uid === uid && stillCurrent()) void fetchUserData()
+    }
+    window.addEventListener("fitgoalWorkoutUpdated", workoutUpdated)
+    return () => { cancelled = true; window.removeEventListener("fitgoalWorkoutUpdated", workoutUpdated) }
   }, [user, loading])
 
   if (loading || isLoading || (user && loadedUid !== user.uid)) {

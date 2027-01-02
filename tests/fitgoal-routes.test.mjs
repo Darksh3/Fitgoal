@@ -18,6 +18,14 @@ const transform = async (source, dest, replacements) => {
 }
 await copy("lib/plan-generation-lease.ts", "lease.mts")
 await copy("lib/workout-week.ts", "week.mts")
+await copy("lib/workout-time-change.ts", "time.mts")
+await copy("lib/iza-chat-context.ts", "chat-context.mts")
+const halImports = [
+  ["@/lib/workout-time-change", "./time.mts"],
+  ["@/lib/iza-chat-context", "./chat-context.mts"],
+  ["@/lib/hal-workout-time-server", "./hal-time.mts"],
+]
+await transform("lib/hal-workout-time-server.ts", "hal-time.mts", halImports)
 await copy("lib/plan-optimization-rules.ts", "rules.mts")
 await copy("lib/calorieCalculator.ts", "calorie-calculator.mts")
 await copy("lib/verified-food-catalog.ts", "catalog.mts")
@@ -45,10 +53,12 @@ const commonImports = [
 ]
 await transform("app/api/generate-plans-on-demand/route.ts", "generate.mts", [
   ["@/lib/plan-generation-lease", "./lease.mts"],
+  ...halImports,
   ["@/lib/workout-week", "./week.mts"],
   ...commonImports, ["@/lib/calorieCalculator", "./calorie-calculator.mts"], ["@/lib/diet-portion-balance", "./balance.mts"],
   ["@/lib/generation-quality-planner", "./generation-quality.mts"],
 ])
+await transform("app/api/hal/workout-time/route.ts", "hal-route.mts", [...halImports, ...commonImports])
 await transform("app/api/update-goal-plan/route.ts", "goal.mts", [
   ...commonImports, ['from "next/server"', 'from "./mocks.mts"'], ["@/lib/diet-portion-balance","./balance.mts"],
 ])
@@ -64,6 +74,8 @@ await transform("app/api/substitute-food/route.ts", "substitute.mts", adjustment
 await transform("app/api/add-food-to-meal/route.ts", "add.mts", [...adjustmentImports, ["@/lib/verified-food-catalog", "./catalog.mts"]])
 const localImport = name => import(pathToFileURL(join(temp, name)).href)
 const { POST: generate } = await localImport("generate.mts")
+const { POST: prepareHal } = await localImport("hal-route.mts")
+const {prepareHalWorkoutTime,consumeHalWorkoutTime,cancelHalWorkoutTime}=await localImport("hal-time.mts")
 const { workoutDayOptions, validWeek, todayWorkout } = await localImport("week.mts")
 const { POST: goal } = await localImport("goal.mts")
 const { POST: substitute } = await localImport("substitute.mts")
@@ -926,4 +938,127 @@ await run("request cancellation releases lease and never publishes stale plans",
     assert.equal(state.writes.length,0)
     assert.equal(state.locks.get("u1").owner,null)
   } finally {release(); await active}
+})
+
+// Hal uses the same model/validation/transaction route as regular generation,
+// with a separately prepared, one-use server confirmation and immutable inputs.
+const halUser = (time="15-30") => {
+  const q={...quizData,workoutTime:time,trainingDays:"3",trainingDaysPerWeek:3,trainingWeekdays:[0,2,6],equipment:["gym"],experience:"intermediario",foodPreferences:{fruits:["banana"]},keepFixture:{source:"quiz"}}
+  const workout={days:Array.from({length:3},(_,i)=>({day:"Dia "+(i+1),title:"Treino",focus:"Grupo",duration:time,exercises:Array.from({length:6},(_,j)=>({name:"Exercício "+j,sets:3,reps:"8-12",rest:"60s",description:"Teste"}))}))}
+  const keys=workoutDayOptions(workout.days).map(d=>d.key)
+  return {subscriptionStatus:"active",subscriptionExpiresAt:"2099-01-01T00:00:00Z",plan:"trial",quizData:q,dietPlan:oldDiet,workoutPlan:workout,plans:{dietPlan:oldDiet,workoutPlan:workout},workoutWeekV1:{version:1,slots:[keys[1],null,keys[0],null,null,null,keys[2]]},scientificCalculations:{finalCalories:2100},finalResults:{actualMacros:{protein:130}},manualDietAdjustments:{addedFoods:[{name:"fixture"}],removedFoods:[]},loadProgressEnabled:true,loadProgressFixture:{history:[{kg:20}]}}
+}
+const halReq=(body,token="test-user")=>new Request("https://example.invalid/api/hal/workout-time",{method:"POST",headers:token?{authorization:"Bearer "+token}:{},body:JSON.stringify(body)})
+const confirmHal=(challenge,extra={})=>req({userId:"u1",scope:"workout",halWorkoutTimeChange:challenge,...extra})
+async function challenge(option) {
+  const res=await prepareHal(halReq({option}))
+  assert.equal(res.status,200,await res.clone().text())
+  const {confirmation}=await res.json()
+  return {option,confirmation}
+}
+await run("Hal prepares only for authenticated, verified active account and exact canonical option",async()=>{
+  reset(halUser())
+  assert.equal((await prepareHal(halReq({option:"30-45"},""))).status,401)
+  assert.equal((await prepareHal(halReq({option:"30-45"},"test-unverified"))).status,403)
+  for(const bad of [{option:"45min"},{option:"30-45",userId:"u2"},{option:"30-45",quizData:{goal:"other"}}])assert.equal((await prepareHal(halReq(bad))).status,400)
+  assert.equal((await prepareHal(halReq({option:"15-30"}))).status,409)
+  assert.equal(state.prompts.length,0);assert.equal(state.writes.length,0);assert.equal(state.halChanges.size,0)
+  for(const overrides of [{subscriptionStatus:"expired"},{subscriptionExpiresAt:"2001-01-01"},{blocked:true},{workoutPlan:null,plans:{}},{quizData:{}}]){
+    reset({...halUser(),...overrides});const res=await prepareHal(halReq({option:"30-45"}));assert.ok([403,409].includes(res.status));assert.equal(state.prompts.length,0)
+  }
+  const q=halUser();q.quizData.trainingDaysPerWeek=5;reset(q);assert.equal((await prepareHal(halReq({option:"30-45"}))).status,409)
+})
+await run("Hal cancel invalidates prepared token without generating or changing profile",async()=>{
+  const original=halUser();reset(original)
+  const token=await challenge("30-45")
+  assert.equal(state.writes.length,0);assert.deepEqual(state.data,original)
+  assert.equal((await prepareHal(halReq({cancelConfirmation:token.confirmation}))).status,200)
+  assert.equal((await generate(confirmHal(token))).status,409)
+  assert.equal(state.prompts.length,0);assert.deepEqual(state.data,original)
+})
+await run("Hal rejects forged, expired, stale, wrong scope, unverified and profile-overriding confirmations",async()=>{
+  const original=halUser();reset(original)
+  const token=await challenge("30-45")
+  for(const extras of [{scope:"both"},{scope:"diet"},{quizData:{goal:["perder-peso"]}},{autoInitial:true},{userId:"u2"}])assert.equal((await generate(confirmHal(token,extras))).status,extras.userId?403:400)
+  assert.equal((await generate(new Request("https://example.invalid/api/generate-plans-on-demand",{method:"POST",headers:{authorization:"Bearer test-unverified"},body:JSON.stringify({userId:"u1",scope:"workout",halWorkoutTimeChange:token})}))).status,403)
+  assert.equal((await generate(confirmHal({...token,option:"45-60"}))).status,409)
+  assert.equal((await generate(confirmHal({...token,confirmation:"b".repeat(32)}))).status,409)
+  state.halChanges.get("u1").expiresAt=Date.now()-1
+  assert.equal((await generate(confirmHal(token))).status,409)
+  reset(original);const valid=await challenge("30-45")
+  state.data.quizData.targetWeight="80"
+  assert.equal((await generate(confirmHal(valid))).status,409)
+  assert.equal(state.prompts.length,0);assert.equal(state.writes.length,0)
+})
+for(const [option,count] of Object.entries({"15-30":6,"30-45":6,"45-60":7,"60+":8}))await run("Hal confirms "+option+" and publishes only new workout + one quiz field",async()=>{
+  const original=halUser(option==="15-30"?"30-45":"15-30")
+  const generated=structuredClone(original.workoutPlan)
+  generated.days.forEach(day=>{day.duration=option;while(day.exercises.length<count){const n=day.exercises.length;day.exercises.push({...day.exercises[0],name:"Exercício "+n})}})
+  reset(original,{workoutCandidate:generated})
+  const token=await challenge(option)
+  assert.deepEqual(state.data,original);assert.equal(state.prompts.length,0)
+  const res=await generate(confirmHal(token));const out=await res.json()
+  assert.equal(res.status,200,JSON.stringify(out));assert.deepEqual(out.plansStatus,{diet:"not_requested",workout:"saved"})
+  assert.equal(state.prompts.length,1);assert.match(state.prompts[0],new RegExp("Tempo disponível: "+option.replace("+","\\+")))
+  assert.deepEqual(state.data.quizData,{...original.quizData,workoutTime:option})
+  const persisted=structuredClone(generated);persisted.days.forEach(d=>d.exercises.forEach(e=>e.sets=String(e.sets)))
+  assert.deepEqual(state.data.workoutPlan,persisted);assert.deepEqual(state.data.plans.workoutPlan,persisted)
+  for(const key of ["dietPlan","scientificCalculations","finalResults","manualDietAdjustments","workoutWeekV1","loadProgressEnabled","loadProgressFixture","subscriptionStatus"])assert.deepEqual(state.data[key],original[key],key)
+  assert.deepEqual(state.data.plans.dietPlan,original.plans.dietPlan)
+  assert.equal(state.writes.length,1);assert.equal(state.writes[0].quizData.workoutTime,option)
+  assert.equal((await generate(confirmHal(token))).status,409);assert.equal(state.prompts.length,1)
+  assert.equal((await prepareHal(halReq({option:original.quizData.workoutTime}))).status,429)
+})
+await run("Hal invalid new workout preserves existing plan and quiz; attempt is consumed and cannot replay",async()=>{
+  const original=halUser();reset(original,{invalidWorkout:true})
+  const token=await challenge("30-45");const res=await generate(confirmHal(token))
+  assert.equal(res.status,422);assert.deepEqual(state.data.quizData,original.quizData);assert.deepEqual(state.data.workoutPlan,original.workoutPlan)
+  assert.deepEqual(state.data.dietPlan,original.dietPlan);assert.deepEqual(state.data.workoutWeekV1,original.workoutWeekV1)
+  assert.ok(state.prompts.length>0);const count=state.prompts.length
+  assert.equal((await generate(confirmHal(token))).status,409);assert.equal(state.prompts.length,count)
+})
+await run("Hal concurrent submit is fenced by shared generation lease and publishes once",async()=>{
+  const original=halUser();reset(original)
+  const token=await challenge("30-45")
+  let release;state.modelGate=new Promise(resolve=>{release=resolve})
+  const first=generate(confirmHal(token))
+  for(let i=0;i<100&&!state.prompts.length;i++)await new Promise(r=>setTimeout(r,1))
+  assert.equal(state.prompts.length,1)
+  const duplicate=await generate(confirmHal(token));assert.equal(duplicate.status,409);assert.equal((await duplicate.json()).code,"GENERATION_IN_PROGRESS")
+  release();assert.equal((await first).status,200);assert.equal(state.writes.length,1);assert.equal(state.prompts.length,1)
+})
+await run("Hal concurrent profile edit during generation fences publication",async()=>{
+  const original=halUser();reset(original)
+  const token=await challenge("30-45")
+  let release;state.modelGate=new Promise(resolve=>{release=resolve})
+  const first=generate(confirmHal(token))
+  for(let i=0;i<100&&!state.prompts.length;i++)await new Promise(r=>setTimeout(r,1))
+  state.data.quizData.targetWeight="80";release()
+  assert.equal((await first).status,409);assert.equal(state.data.quizData.workoutTime,original.quizData.workoutTime)
+  assert.deepEqual(state.data.workoutPlan,original.workoutPlan);assert.equal(state.writes.length,0)
+})
+await run("Hal access revoked between preparation and publication prevents workout/quiz changes",async()=>{
+  const original=halUser();reset(original)
+  const token=await challenge("30-45")
+  let release;state.modelGate=new Promise(resolve=>{release=resolve})
+  const first=generate(confirmHal(token))
+  for(let i=0;i<100&&!state.prompts.length;i++)await new Promise(r=>setTimeout(r,1))
+  state.data.subscriptionStatus="expired";release()
+  assert.equal((await first).status,403)
+  assert.deepEqual(state.data.quizData,original.quizData);assert.deepEqual(state.data.workoutPlan,original.workoutPlan);assert.equal(state.writes.length,0)
+})
+await run("Hal prepared confirmation is isolated by authenticated UID even if another active account has identical quiz",async()=>{
+  const users=new Map([["first",halUser()],["second",halUser()]])
+  const changes=new Map();const mockDb={collection:name=>({doc:uid=>({name,uid})}),runTransaction:async fn=>fn({
+    get:async ref=>({data:()=>structuredClone(ref.name==="users"?users.get(ref.uid):changes.get(ref.uid))}),
+    set:(ref,value)=>changes.set(ref.uid,structuredClone(value)),
+  })}
+  const now=Date.now()
+  const first=await prepareHalWorkoutTime(mockDb,"first","30-45",()=>now)
+  await assert.rejects(consumeHalWorkoutTime(mockDb,"second",first,()=>now),e=>e.status===409)
+  await cancelHalWorkoutTime(mockDb,"second",first.confirmation)
+  assert.equal(changes.has("second"),false)
+  const read=await consumeHalWorkoutTime(mockDb,"first",first,()=>now)
+  assert.equal(read.data().quizData.workoutTime,"15-30")
+  await assert.rejects(consumeHalWorkoutTime(mockDb,"first",first,()=>now),e=>e.status===409)
 })

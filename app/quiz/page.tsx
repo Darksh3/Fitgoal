@@ -1,5 +1,7 @@
 "use client"
 
+import { WORKOUT_TIME_OPTIONS } from "@/lib/workout-time-change"
+
 import { useState, useEffect, useLayoutEffect, useRef } from "react"
 import type { KeyboardEvent, ReactNode, CSSProperties } from "react"
 
@@ -272,7 +274,7 @@ const pic=(name:string,kind:"original"|"line"|"custom"="original")=><Glyph name=
 const emoji=(symbol:string)=><span className="color-emoji" aria-hidden="true">{symbol}</span>
 const GOALS:Record<string,string>={"perder-peso":"Perder peso e queimar gordura","ganhar-massa":"Ganhar massa muscular e definir o corpo","melhorar-saude":"Melhorar saúde, disposição e bem-estar","aumentar-resistencia":"Aumentar minha resistência física"}
 const DIETS:Record<string,string>={vegetariano:"Vegetariano",vegano:"Vegano",keto:"Keto",mediterraneo:"Mediterrâneo","nao-sigo":"Como de tudo"}
-const TIMES:Record<string,string>={"15-30":"15–30 min","30-45":"30–45 min","45-60":"45–60 min","60+":"Mais de 60 min"}
+const TIMES:Record<string,string>=WORKOUT_TIME_OPTIONS
 const EQUIP:Record<string,string>={gym:"Academia completa",dumbbells:"Halteres",bodyweight:"Apenas peso corporal"}
 const FOOD_GROUPS=[
  {key:"vegetables",label:"Vegetais",icon:"foodVegetables",items:["Brócolis","Alface","Cebola","Pimentão","Repolho","Cenoura","Tomate"]},

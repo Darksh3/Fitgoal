@@ -33,8 +33,11 @@ await transform("lib/require-user.ts","auth.mts",{"@/lib/firebaseAdmin":"./mocks
 await transform("lib/calorieCalculator.ts","calcs.mts")
 await transform("lib/plan-generation-lease.ts","lease.mts")
 await transform("lib/workout-week.ts","week.mts")
+await transform("lib/workout-time-change.ts","time.mts")
+await transform("lib/iza-chat-context.ts","chat-context.mts")
+await transform("lib/hal-workout-time-server.ts","hal-time.mts",{"@/lib/workout-time-change":"./time.mts","@/lib/iza-chat-context":"./chat-context.mts"})
 await transform("app/api/generate-plans-on-demand/route.ts","generate.mts",{
- ...replacements,"@/lib/workout-week":"./week.mts","@/lib/plan-generation-lease":"./lease.mts","@/lib/generation-quality-planner":"./quality.mts","@/lib/ai-cost-meter":"./mocks.mts",'from "openai"':'from "./mocks.mts"', "@/lib/require-user":"./auth.mts","@/lib/firebaseAdmin":"./mocks.mts","@/lib/calorieCalculator":"./calcs.mts",
+ ...replacements,"@/lib/workout-time-change":"./time.mts","@/lib/iza-chat-context":"./chat-context.mts","@/lib/hal-workout-time-server":"./hal-time.mts","@/lib/workout-week":"./week.mts","@/lib/plan-generation-lease":"./lease.mts","@/lib/generation-quality-planner":"./quality.mts","@/lib/ai-cost-meter":"./mocks.mts",'from "openai"':'from "./mocks.mts"', "@/lib/require-user":"./auth.mts","@/lib/firebaseAdmin":"./mocks.mts","@/lib/calorieCalculator":"./calcs.mts",
 })
 const {POST:generate}=await load("generate.mts")
 const {state,reset}=await load("mocks.mts")

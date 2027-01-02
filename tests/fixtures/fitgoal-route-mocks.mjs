@@ -1,14 +1,14 @@
 // Synthetic test doubles; never contact external services.
 export const state = {
-  data: {}, writes: [], prompts: [], models: [], formats: [], invalidDiet: false, dietCandidate: null, foodCounts: null, invalidWorkout: false, workoutCandidate: null, mutateBeforeCommit: false, throwModel: false, adjustmentResponse:null, adjustmentLogs:[], locks: new Map(), modelGate:null,
+  data: {}, writes: [], prompts: [], models: [], formats: [], invalidDiet: false, dietCandidate: null, foodCounts: null, invalidWorkout: false, workoutCandidate: null, mutateBeforeCommit: false, throwModel: false, adjustmentResponse:null, adjustmentLogs:[], locks: new Map(), halChanges:new Map(), modelGate:null,
 }
 export function reset(data = {}, options={}) {
-  Object.assign(state, {data: structuredClone(data), writes: [], prompts: [], models: [], formats: [], invalidDiet:false, dietCandidate:null, foodCounts:null, invalidWorkout:false, workoutCandidate:null, mutateBeforeCommit:false, throwModel:false, adjustmentResponse:null, adjustmentLogs:[], locks:new Map(), modelGate:null}, options)
+  Object.assign(state, {data: structuredClone(data), writes: [], prompts: [], models: [], formats: [], invalidDiet:false, dietCandidate:null, foodCounts:null, invalidWorkout:false, workoutCandidate:null, mutateBeforeCommit:false, throwModel:false, adjustmentResponse:null, adjustmentLogs:[], locks:new Map(),halChanges:new Map(), modelGate:null}, options)
 }
 export const auth = { async verifyIdToken(token, revocation) {
-  if (token !== "test-user") throw new Error("invalid token")
+  if (!["test-user","test-unverified"].includes(token)) throw new Error("invalid token")
   if (!revocation) throw new Error("missing revocation guard")
-  return {uid:"u1"}
+  return {uid:"u1",email_verified:token!=="test-unverified"}
 }}
 export const NextResponse = Response
 export const admin = { firestore: { FieldValue: { serverTimestamp() { return "test-time" } } } }
@@ -19,6 +19,7 @@ let transactionQueue = Promise.resolve()
 export const adminDb = {
  collection:(name)=>({doc(uid){
    if(name==="planGenerationLocks") return {lockUid:uid}
+   if(name==="halWorkoutTimeChanges") return {halUid:uid}
    if(name!=="users"||uid!=="u1") throw new Error("wrong ref")
    return ref
  }}),
@@ -26,19 +27,23 @@ export const adminDb = {
    const operation=transactionQueue.then(async()=>{
      const updates=[]
      const lockUpdates=[]
+     const halUpdates=[]
      const result=await fn({
        get:async target=>{
+         if (target.halUid) return {exists:state.halChanges.has(target.halUid),data:()=>structuredClone(state.halChanges.get(target.halUid))}
          if (target.lockUid) return {exists:state.locks.has(target.lockUid),data:()=>structuredClone(state.locks.get(target.lockUid))}
          if(state.mutateBeforeCommit) state.data.quizData = {...state.data.quizData, concurrentTest:true}
          return snap()
        },
        set:(target,value)=> {
+         if(target.halUid){halUpdates.push([target.halUid,structuredClone(value)]);return}
          if(!target.lockUid)throw Error("unexpected set")
          lockUpdates.push([target.lockUid,structuredClone(value)])
        },
        update:(ref,update)=>updates.push(structuredClone(update)),
      })
      for(const [uid,value] of lockUpdates) state.locks.set(uid,value)
+     for(const [uid,value] of halUpdates) state.halChanges.set(uid,value)
      for(const update of updates) {
        state.writes.push(update)
        for(const [k,v] of Object.entries(update)) {

@@ -128,6 +128,17 @@ export default function ResumoPage() {
     }
   }, [router])
 
+  useEffect(() => {
+    const updateTime = (event: Event) => {
+      const detail = (event as CustomEvent).detail
+      if (detail?.uid === loadedUid && app && getAuth(app).currentUser?.uid === loadedUid && typeof detail.option === "string") {
+        setQuizData(previous => previous ? {...previous, workoutTime: detail.option} : previous)
+      }
+    }
+    window.addEventListener("fitgoalWorkoutUpdated", updateTime)
+    return () => window.removeEventListener("fitgoalWorkoutUpdated", updateTime)
+  }, [loadedUid])
+
   const handleSaveMeasurements = () => {
     const user = getAuth(app).currentUser
     if (!user || user.uid !== loadedUid) return

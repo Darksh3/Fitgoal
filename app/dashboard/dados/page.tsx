@@ -207,6 +207,15 @@ export default function DadosPage() {
     return () => { cancelled = true }
   }, [user, authLoading, syncVersion])
 
+  useEffect(() => {
+    const updateTime = (event: Event) => {
+      const detail = (event as CustomEvent).detail
+      if (detail?.uid === user?.uid && auth?.currentUser?.uid === user?.uid && typeof detail.option === "string") setEditedWorkoutTime(detail.option)
+    }
+    window.addEventListener("fitgoalWorkoutUpdated", updateTime)
+    return () => window.removeEventListener("fitgoalWorkoutUpdated", updateTime)
+  }, [user?.uid])
+
   const handleSave = async () => {
     if (!user || loadedUid !== user.uid || auth.currentUser?.uid !== user.uid) return
     setIsSyncing(true)
@@ -407,7 +416,7 @@ export default function DadosPage() {
                 <div>
                   <Label className="text-[var(--fg-muted)] text-sm">Tempo de Treino</Label>
                   <p className="font-semibold text-[var(--fg-text)] text-base break-words">
-                    {quizData?.workoutTime || "Não definido"}
+                    {editedWorkoutTime || quizData?.workoutTime || "Não definido"}
                   </p>
                 </div>
               </div>
@@ -554,10 +563,13 @@ export default function DadosPage() {
                   <Input
                     id="workoutTime"
                     value={editedWorkoutTime}
-                    onChange={(e) => setEditedWorkoutTime(e.target.value)}
-                    placeholder="45min"
+                    readOnly
                     className={`${styles.field} mt-1`}
                   />
+                  <button type="button" className={`${styles.secondaryButton} mt-2`} onClick={() => {
+                    window.dispatchEvent(new Event("openFloatingChat"))
+                    window.dispatchEvent(new Event("halWorkoutTimeRequested"))
+                  }}>Alterar com Hal</button>
                 </div>
               </div>
 
@@ -608,7 +620,6 @@ export default function DadosPage() {
                           currentBF: editedCurrentBF || quizData?.currentBF || undefined,
                           targetBF: editedTargetBF || quizData?.targetBF || undefined,
                           foodRestrictions: quizData?.foodRestrictions,
-                          workoutTime: editedWorkoutTime || quizData?.workoutTime,
                         }),
                       })
                       const result = await response.json().catch(() => null)

@@ -245,6 +245,7 @@ export default function DashboardPage() {
       const data = snap.data()
       const diet = [data.dietPlan, data.plans?.dietPlan].find(plan => Array.isArray(plan?.meals) && plan.meals.length > 0)
       setDietPlan(diet || null)
+      if (typeof data.quizData?.workoutTime === "string") setQuizData(previous => previous && previous.workoutTime !== data.quizData.workoutTime ? {...previous, workoutTime: data.quizData.workoutTime} : previous)
       setScientificTarget(nutritionNumber(data.scientificCalculations?.finalCalories) ?? nutritionNumber(data.finalResults?.scientificTarget))
       setManualAdjustments(data.manualDietAdjustments)
       setMacroTargets({protein:nutritionNumber(data.scientificCalculations?.protein),carbs:nutritionNumber(data.scientificCalculations?.carbs),fats:nutritionNumber(data.scientificCalculations?.fats)})
