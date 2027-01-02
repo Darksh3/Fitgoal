@@ -8,13 +8,14 @@ import {
   Menu, RefreshCw, Salad, Sparkles, Target, TrendingUp, X,
 } from "lucide-react"
 import { PLAN_CATALOG, type PlanType } from "@/lib/checkout-catalog"
+import HalPortrait from "@/components/hal-portrait"
 import s from "./landing-premium.module.css"
 
 const chapters = [
   { key: "diet", label: "Alimentação", icon: Salad, heading: "Uma alimentação que cabe na sua vida.", copy: "Seu objetivo, preferências, rotina e restrições fazem parte da criação do plano. Consulte refeições, quantidades e macros, e encontre alternativas quando precisar.", details: ["Refeições e porções personalizadas", "Calorias e macronutrientes por refeição", "Substituição de alimentos e refeições"] },
   { key: "workout", label: "Treino", icon: Dumbbell, heading: "Cada treino tem um propósito.", copy: "Da academia ao treino em casa, organize a semana conforme sua experiência, equipamento e tempo disponível. Saiba quais exercícios fazer e como acompanhar sua ficha.", details: ["Ficha de treino adaptada ao seu perfil", "Séries, repetições e descanso", "Demonstrações nos exercícios disponíveis"] },
   { key: "progress", label: "Evolução", icon: TrendingUp, heading: "Acompanhe o processo, não só a balança.", copy: "Registre sua evolução e envie fotos de progresso para receber observações e sugestões de ajustes. Você decide quais recomendações quer revisar e incorporar.", details: ["Histórico de registros e fotos", "Feedback da IA sobre seu plano", "Revisão de sugestões antes de aplicar"] },
-  { key: "iza", label: "Iza", icon: Sparkles, heading: "Conheça a Iza. Sua assistente fitness.", copy: "Tire dúvidas sobre sua rotina e receba orientações para entender melhor o seu plano. A inteligência artificial ajuda a organizar o caminho, sem substituir acompanhamento profissional.", details: ["Assistência no contexto do seu fitness", "Dicas e explicação do plano", "Conversa sempre que precisar"] },
+  { key: "iza", label: "Hal", icon: HalPortrait, heading: "Conheça o Hal. Seu assistente fitness.", copy: "Tire dúvidas sobre sua rotina e receba orientações para entender melhor o seu plano. A inteligência artificial ajuda a organizar o caminho, sem substituir acompanhamento profissional.", details: ["Assistência no contexto do seu fitness", "Dicas e explicação do plano", "Conversa sempre que precisar"] },
 ] as const
 type Chapter = typeof chapters[number]["key"]
 type Screen = Chapter | "overview"
@@ -65,7 +66,7 @@ function AppDemo({ screen, onScreen, hero = false }: { screen: Screen; onScreen?
   const [period, setPeriod] = useState<"Semana" | "Mês">("Semana")
   const [question, setQuestion] = useState(false)
   const nav = [{ key: "overview", label: "Resumo", icon: LayoutGrid }, ...chapters] as const
-  const title = screen === "overview" ? "Seu resumo" : screen === "diet" ? "Minha alimentação" : screen === "workout" ? "Meu treino" : screen === "progress" ? "Minha evolução" : "Converse com a Iza"
+  const title = screen === "overview" ? "Seu resumo" : screen === "diet" ? "Minha alimentação" : screen === "workout" ? "Meu treino" : screen === "progress" ? "Minha evolução" : "Converse com o Hal"
   return <div className={`${s.appDemo} ${hero ? s.heroDemo : ""}`}>
     <div className={s.appBar}><div className={s.demoBrand}><img src="/brand/logo-primary.svg" alt="FitGoal" width="92" height="26" /></div><span className={s.demoStatus}><i/> Demonstração</span></div>
     <div className={s.demoBody}>
@@ -99,7 +100,7 @@ function AppDemo({ screen, onScreen, hero = false }: { screen: Screen; onScreen?
             <div className={s.demoNote}><Sparkles size={16}/> Feedback de IA para revisar seu plano.</div>
           </>}
           {screen === "iza" && <>
-            <div className={s.izaHeader}><div><Sparkles size={25}/></div><div><h4>Iza</h4><span>Assistente fitness</span></div></div>
+            <div className={s.izaHeader}><HalPortrait size={45} full/><div><h4>Hal</h4><span>Assistente fitness</span></div></div>
             <div className={s.chatBubble}>Olá! Posso ajudar você a entender sua rotina de treino e alimentação.</div>
             <button type="button" aria-expanded={question} onClick={()=>setQuestion(v=>!v)} className={s.chatQuestion}>Como acompanho minha evolução?<ArrowUpRight size={15}/></button>
             {question && <div className={s.chatBubble}>Registre como você se sente no treino, acompanhe sua consistência e use os registros de progresso para revisar seu plano ao longo do tempo.</div>}
@@ -176,7 +177,7 @@ function Plans() {
   const brl = (cents: number) => new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(cents/100)
   return <section className={s.pricing} id="planos">
     <div className={s.sectionIntro} data-reveal><span className={s.kicker}><i/> SEU ACESSO</span><h2>Invista em uma rotina<br/><em>que faz sentido para você.</em></h2><p>O mesmo FitGoal. Escolha o período que melhor combina com seus planos.</p></div>
-    <div className={s.plans}>{types.map(type=>{const plan=PLAN_CATALOG[type];const months=plan.days/30; const featured=type==="semestral";return <article key={type} className={`${s.plan} ${featured?s.featured:""}`} data-reveal>{featured&&<div className={s.planBadge}><Sparkles size={14}/> Menor valor médio mensal</div>}<span className={s.planName}>{plan.name}</span><div className={s.planPrevious}>Preço anterior <del>{brl(plan.previousAmountCents)}</del></div><div className={s.planPrice}>{brl(plan.amountCents)}</div><p>{plan.days} dias de acesso · {brl(plan.amountCents/months)}/mês em média</p><ul>{["Plano de alimentação personalizado","Ficha de treino personalizada","Acompanhamento de evolução","Assistente Iza"].map(f=><li key={f}><Check size={15}/>{f}</li>)}</ul><Link className={featured?s.cta:s.planButton} href={`/checkout?planKey=${type}`}>Escolher plano<ArrowRight size={17}/></Link></article>})}</div>
+    <div className={s.plans}>{types.map(type=>{const plan=PLAN_CATALOG[type];const months=plan.days/30; const featured=type==="semestral";return <article key={type} className={`${s.plan} ${featured?s.featured:""}`} data-reveal>{featured&&<div className={s.planBadge}><Sparkles size={14}/> Menor valor médio mensal</div>}<span className={s.planName}>{plan.name}</span><div className={s.planPrevious}>Preço anterior <del>{brl(plan.previousAmountCents)}</del></div><div className={s.planPrice}>{brl(plan.amountCents)}</div><p>{plan.days} dias de acesso · {brl(plan.amountCents/months)}/mês em média</p><ul>{["Plano de alimentação personalizado","Ficha de treino personalizada","Acompanhamento de evolução","Assistente Hal"].map(f=><li key={f}><Check size={15}/>{f}</li>)}</ul><Link className={featured?s.cta:s.planButton} href={`/checkout?planKey=${type}`}>Escolher plano<ArrowRight size={17}/></Link></article>})}</div>
     <div className={s.priceNote}>Oferta de lançamento. Valores totais por período. Escolha a forma de contratação no checkout; renovação somente com autorização.</div>
   </section>
 }

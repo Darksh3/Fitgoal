@@ -1337,7 +1337,7 @@ export default function QuizPage() {
     {line(5,"TREINO",<strong>{workoutLabel} · {equipmentLabel}</strong>)}
     {line(6,"ALIMENTAÇÃO E PREFERÊNCIAS",<strong>{dietLabel}</strong>,<small>{favoriteLabel}</small>)}
     {line(7,"AJUSTES",<strong>{quizData.allergies==="sim"?"Restrições informadas":"Sem restrições indicadas"} · {quizData.wantsSupplement==="sim"?"Considerar suplementos":"Sem suplementos"}</strong>)}
-    <div className="paper-bottom"><span>FITGOAL / IZA</span><span className="paper-sign">Sua jornada</span><span className="paper-preview-stamp">FITGOAL<br/><b>PERFIL</b></span></div><p className="paper-disclaimer">Resumo das suas escolhas. Não é uma avaliação clínica nem um plano gerado.</p></div></div></div>
+    <div className="paper-bottom"><span>FITGOAL / HAL</span><span className="paper-sign">Sua jornada</span><span className="paper-preview-stamp">FITGOAL<br/><b>PERFIL</b></span></div><p className="paper-disclaimer">Resumo das suas escolhas. Não é uma avaliação clínica nem um plano gerado.</p></div></div></div>
   }
   const renderStep=()=>{
     switch(currentStep){

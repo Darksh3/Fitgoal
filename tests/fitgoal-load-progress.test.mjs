@@ -65,7 +65,7 @@ test('maximally bounded summary, unsafe names and dates rejected, missing fields
   assert.ok(JSON.stringify(context).length<6500)
   assert.deepEqual(sanitizeLoadProgress({version:1,enabled:true,exercises:[{key:'remada',name:'Remada',records:[{date:'2028-01-01',kg:20,mode:'total'}]}]},today).exercises,[])
 })
-test('Iza only receives opted-in context for workout/progress, with bounded prompt',()=>{
+test('Hal only receives opted-in context for workout/progress, with bounded prompt',()=>{
   const progress=loadProgressContext(add(enabled,'Remada',30,today),today)
   const ctx=JSON.parse(buildIzaContext({user:{},intent:izaIntent([{role:'user',content:'Qual carga usei na remada?'}],null),loadProgress:progress}))
   assert.equal(ctx.progressaoCargas.status,'available')

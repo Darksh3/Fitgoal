@@ -8,7 +8,7 @@ export const FEATURE_LABELS = {
   diet_generation: "Geração de dieta",
   workout_generation: "Geração de treino",
   goal_update: "Atualização de objetivo",
-  iza_chat: "Chat com a Iza",
+  iza_chat: "Chat com o Hal",
   photo_analysis: "Análise corporal",
   photo_comparison: "Comparação de evolução",
   food_addition: "Inclusão de alimento",

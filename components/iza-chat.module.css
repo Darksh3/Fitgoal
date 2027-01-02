@@ -32,13 +32,12 @@
   width: 39px;
   height: 39px;
   border-radius: 14px;
-  background: var(--iza-action);
-  color: var(--iza-ink);
+  background: #0a0f12;
+  overflow: hidden;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--iza-action), transparent 82%);
 }
-.mark > svg { width: 21px; height: 21px; }
-.markLarge { width: 62px; height: 62px; border-radius: 19px; box-shadow: 0 0 0 7px color-mix(in srgb, var(--iza-action), transparent 90%); }
-.markLarge > svg { width: 30px; height: 30px; }
+.mark > img, .markLarge > img { width: 100%; height: 100%; border-radius: inherit; }
+.markLarge { width: 90px; height: 62px; border-radius: 19px; box-shadow: 0 0 0 7px color-mix(in srgb, var(--iza-action), transparent 90%); }
 
 .launcher {
   position: fixed;
@@ -165,7 +164,6 @@
 .quickGrid button:disabled { opacity: .55; cursor: not-allowed; pointer-events: none; }
 .assistantTurn, .userTurn { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 18px; }
 .assistantTurn .mark { height: 30px; width: 30px; border-radius: 10px; margin-top: 2px; }
-.assistantTurn .mark svg { width: 16px; height: 16px; }
 .userTurn { justify-content: flex-end; }
 .bubbleWrap { min-width: 0; max-width: 87%; }
 .bubbleName { font-size: 11px; color: var(--iza-muted); margin: 0 0 4px 2px; font-weight: 600; }

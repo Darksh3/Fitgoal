@@ -129,7 +129,7 @@ test('model reply only accepts canonical app actions and safe plain-text payload
   assert.equal(izaDestinationFromPath('/admin'),null)
   assert.equal(IZA_DESTINATIONS.analise.href,'/dashboard/analise-corporal')
 })
-test('only verified active trial and paid entitlement can invoke Iza', () => {
+test('only verified active trial and paid entitlement can invoke Hal', () => {
   const now=Date.parse('2026-12-30T12:00:00Z'), future='2027-01-01T12:00:00Z'
   assert.equal(hasIzaAccess({subscriptionStatus:'active',subscriptionExpiresAt:future,hasPaid:true},now),true)
   assert.equal(hasIzaAccess({subscriptionStatus:'active',expirationDate:future,plan:'trial'},now),true)
@@ -157,7 +157,7 @@ test('server and clients use an authenticated, read-only chat contract', () => {
   assert.match(conversation,/Authorization: "Bearer " \+ token/)
   assert.match(conversation,/href=\{SUPPORT_WHATSAPP\}/)
   assert.match(conversation,/href=\{IZA_DESTINATIONS\[turn.reply.destination\]\.href\}/)
-  assert.match(conversation,/Ela não modifica seus planos/)
+  assert.match(conversation,/Ele não modifica seus planos/)
   assert.match(read('app/dashboard/layout.tsx'),/<FloatingChat \/>/)
   assert.doesNotMatch(read('components/iza-chat.tsx'),/Math\.random|apply-optimization/)
 })
@@ -170,7 +170,7 @@ test('local weekday is optional and bounded; it cannot select another account or
   assert.equal(parseIzaRequest({messages:[u('Hoje')], weekday:1, workoutDay:2}), null)
 })
 
-test('Iza distinguishes scheduled ficha, rest and unconfigured week without changing the workout', () => {
+test('Hal distinguishes scheduled ficha, rest and unconfigured week without changing the workout', () => {
   const user = {workoutPlan:{days:[{title:'Peito', exercises:[{name:'Supino reto'}]},{title:'Costas', exercises:[{name:'Remada'}]}]}}
   const before = JSON.stringify(user)
   const options = workoutDayOptions(user.workoutPlan.days)
@@ -213,7 +213,7 @@ test('real AI SDK transport requests strict JSON schema and returns an independe
 })
 
 
-test('Iza displays accidental Markdown as plain readable text without HTML interpretation',()=>{
+test('Hal displays accidental Markdown as plain readable text without HTML interpretation',()=>{
   assert.equal(izaVisibleText('### Alternativa\n- **Supino com halteres**\n- __Controle__'), 'Alternativa\n• Supino com halteres\n• Controle')
   assert.equal(izaVisibleText('8-12 repetições; <b>texto</b>'), '8-12 repetições; <b>texto</b>')
   assert.equal(parseIzaReply(reply('https://malicioso.com')),null)

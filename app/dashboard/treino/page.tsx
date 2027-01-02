@@ -8,7 +8,7 @@ import { countWorkoutExercises, workoutExerciseKind, parseTreadmillMinutes } fro
 import { writeUserCache } from "@/lib/client-plan-view"
 import { doc, getDoc, updateDoc } from "firebase/firestore"
 import ProtectedRoute from "@/components/protected-route"
-import { Dumbbell, Calendar, Lightbulb, Target, RefreshCw, Download, AlertCircle, ArrowLeft } from "lucide-react"
+import { Dumbbell, Lightbulb, RefreshCw, Download, AlertCircle, ArrowLeft } from "lucide-react"
 import React from "react"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import styles from "../premium-pages.module.css"
@@ -148,7 +148,6 @@ export default function TreinoPage() {
   const [userData, setUserData] = useState<UserData | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [loadedUid, setLoadedUid] = useState<string | null>(null)
-  const [actualTrainingFrequency, setActualTrainingFrequency] = useState<string>("")
   const generationInFlight = useRef(new Set<string>())
   const [isRegenerating, setIsRegenerating] = useState(false)
   const router = useRouter()
@@ -272,7 +271,6 @@ export default function TreinoPage() {
     let cancelled = false
     setUserData(null)
     setLoadedUid(null)
-    setActualTrainingFrequency("")
     setIsLoading(true)
     if (!user) {
       setIsLoading(false)
@@ -299,7 +297,6 @@ export default function TreinoPage() {
         else if (Array.isArray(nestedPlan?.days) && nestedPlan.days.length) data.workoutPlan = nestedPlan
         syncUserData(data, uid)
         setUserData(data)
-        setActualTrainingFrequency(`${data.workoutPlan?.days?.length || 0}x por semana`)
       } catch (error) {
         console.error("[TREINO] Erro ao buscar dados:", error)
       } finally {
@@ -504,45 +501,6 @@ export default function TreinoPage() {
               </Accordion>
             </details>
           </section>
-
-          <details className={`${styles.card} p-4 sm:p-5 mb-6`}>
-            <summary className="cursor-pointer font-semibold">Detalhes da programação</summary>
-            <div className="mt-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <section className={`${styles.card} p-5 sm:p-6`} aria-label="Programação semanal">
-              <div className="flex items-center gap-4">
-                <span className={styles.iconTile}><Calendar className="h-5 w-5" aria-hidden="true" /></span>
-                <div className="min-w-0">
-                  <p className={`${styles.muted} text-sm font-medium`}>Programação semanal</p>
-                  <p className={styles.metric}>{actualTrainingFrequency}</p>
-                  {process.env.NODE_ENV === "development" && (
-                    <p className={`${styles.muted} text-xs`}>
-                      Quiz: {(userData as any)?.quizData?.trainingDaysPerWeek || "N/A"} | Plan:{" "}
-                      {workoutPlan?.days?.length || "N/A"} dias
-                      <br />
-                      User: {(userData as any)?.quizData?.name || "N/A"}
-                      {workoutPlan?.days?.length !== (userData as any)?.quizData?.trainingDaysPerWeek && (
-                        <span className="text-amber-600 dark:text-amber-400"> (Discrepância detectada)</span>
-                      )}
-                    </p>
-                  )}
-                </div>
-              </div>
-            </section>
-            <section className={`${styles.card} p-5 sm:p-6`} aria-label="Tempo de treino">
-              <div className="flex items-center gap-4">
-                <span className={styles.iconTile}><Target className="h-5 w-5" aria-hidden="true" /></span>
-                <div className="min-w-0">
-                  <p className={`${styles.muted} text-sm font-medium`}>Tempo de musculação</p>
-                  <p className={styles.metric}>{workoutPlan.days[0]?.duration || "Não especificado"}</p>
-                  <p className={`${styles.muted} text-xs`}>Esteira à parte</p>
-                </div>
-              </div>
-            </section>
-          </div>
-
-            </div>
-          </details>
 
           {workoutPlan.tips && workoutPlan.tips.length > 0 && (
             <section className={`${styles.card} p-5 sm:p-6`} aria-labelledby="training-tips">

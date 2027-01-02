@@ -117,3 +117,68 @@ test("mismatch warning distinguishes count-only legacy, exact quiz, stale schedu
   assert.equal(workoutQuizWeekMismatch(week,quiz,days.slice(0,2)),false)
   assert.equal(workoutQuizWeekMismatch(undefined,quiz,[]),false)
 })
+
+test("training route no longer renders redundant programming details, retaining actual exercise plans, weeks, loads and PDF access", async () => {
+  // Render the real page with a synthetic loaded profile. Firestore, Auth
+  // network and mutations are deliberately forbidden in this visual test.
+  const require=createRequire(import.meta.url)
+  const ts=require("typescript"),React=require("react"),{renderToStaticMarkup}=require("react-dom/server")
+  const source=readFileSync(new URL("../app/dashboard/treino/page.tsx",import.meta.url),"utf8")
+  const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true,target:ts.ScriptTarget.ES2022}})
+  const weekHelpers=await import("../lib/workout-week.ts")
+  const rules=await import("../lib/plan-optimization-rules.ts")
+  const fixtureDays=[
+    {day:"A",title:"Push",focus:"Peito",duration:"45 minutos",exercises:[{name:"Supino Reto",sets:"3",reps:"10",rest:"60s",description:"Execução de teste"}]},
+    {day:"B",title:"Pull",focus:"Costas",duration:"45 minutos",exercises:[{name:"Remada",sets:"3",reps:"10",rest:"60s",description:"Execução de teste"}]},
+  ]
+  const quiz={trainingDays:"2",trainingDaysPerWeek:2,trainingWeekdays:[0,2]}
+  const user={uid:"synthetic",displayName:"Fixture"}
+  const data={name:"Fixture",quizData:quiz,workoutPlan:{days:fixtureDays,weeklySchedule:"2x",tips:["Dica de treino"]}}
+  const readyWeek=initialWorkoutWeek(undefined,quiz,fixtureDays)
+  const forbidden=()=>{throw Error("Unexpected mutation or network call")}
+  let stateIndex=0
+  const fakeReact={...React,useEffect:()=>{},useState:initial=>[
+    [data,false,user.uid,false][stateIndex++] ?? (typeof initial==="function"?initial():initial),
+    forbidden,
+  ]}
+  const renderChildren=({children})=>React.createElement("div",null,children)
+  const moduleRequire=path=>{
+    if(path==="react")return fakeReact
+    if(path==="next/navigation")return {useRouter:()=>({push:forbidden})}
+    if(path==="react-firebase-hooks/auth")return {useAuthState:()=>[user,false]}
+    if(path==="firebase/firestore")return {doc:forbidden,getDoc:forbidden,updateDoc:forbidden}
+    if(path==="@/lib/firebaseClient")return {auth:{currentUser:user},db:null}
+    if(path==="@/lib/plan-optimization-rules")return rules
+    if(path==="@/lib/client-plan-view")return {writeUserCache:forbidden}
+    if(path==="@/lib/workout-week")return weekHelpers
+    if(path==="@/lib/premium-plan-pdf")return {renderWorkoutPDF:forbidden}
+    if(path==="@/components/protected-route")return renderChildren
+    if(path==="@/components/exercise-video")return ()=>null
+    if(path==="@/components/ui/accordion")return {Accordion:renderChildren,AccordionContent:renderChildren,AccordionItem:renderChildren,AccordionTrigger:renderChildren}
+    if(path==="@/components/fitgoal-weekly-workout")return {
+      WorkoutWeekPanel:({days,week,editable})=>{
+        assert.deepEqual(days,fixtureDays);assert.deepEqual(week,readyWeek);assert.equal(editable,true)
+        return React.createElement("p",null,"Minha semana organizada")
+      },
+      useWorkoutWeek:()=>({date:{key:"2027-01-04",day:0},ready:true,week:readyWeek}),
+      useDailyChecks:()=>({keys:[],ready:true,saving:false,toggle:forbidden}),
+      checkedExercises:()=>0,
+      ExerciseCheck:()=>React.createElement("span",null,"Marcar exercício"),
+    }
+    if(path==="@/components/fitgoal-load-progress")return {
+      LoadProgressControl:()=>React.createElement("span",null,"Progressão de cargas"),
+      WorkoutLoadPanel:({exercises})=>React.createElement("span",null,"Registrar cargas: "+exercises.length),
+      useLoadProgress:()=>({}),
+    }
+    if(path.endsWith(".module.css"))return new Proxy({}, {get:(_target,key)=>key==="__esModule"?false:String(key)})
+    return require(path)
+  }
+  const compiled={exports:{}}
+  new Function("require","module","exports",outputText)(moduleRequire,compiled,compiled.exports)
+  const html=renderToStaticMarkup(React.createElement(compiled.exports.default))
+  assert.doesNotMatch(html,/Detalhes da programação|Tempo de musculação|Programação semanal/)
+  for(const label of ["Minha semana organizada","Progressão de cargas","Registrar cargas: 1","Ver outras fichas de treino","Supino Reto","Remada","Baixar PDF","Dicas de treino","Descanso","Séries","Repetições / tempo"])
+    assert.ok(html.includes(label),"missing "+label)
+  assert.match(source,/renderWorkoutPDF\(pdf, \{/)
+  assert.match(source,/plan: userData.workoutPlan/)
+})

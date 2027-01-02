@@ -63,7 +63,7 @@ export function LoadProgressControl({loads}:{loads:LoadProgressHook}) {
       <p className="mt-1 text-sm text-[var(--fg-muted)]">Opcional: registre a carga de cada exercício diretamente na ficha e acompanhe sua evolução.</p></div>
       <button type="button" role="switch" aria-checked={enabled} aria-label="Registrar progressão de cargas" disabled={!loads.ready||loads.busy} onClick={()=>void loads.toggle(!enabled)} className={`relative h-7 w-12 shrink-0 rounded-full border border-[var(--fg-border)] ${enabled?'bg-[var(--fg-accent)]':'bg-[var(--fg-soft)]'} disabled:opacity-50`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-transform ${enabled?'translate-x-6 left-0':'left-1'}`} /></button>
     </div>
-    <p className="mt-2 text-xs leading-relaxed text-[var(--fg-muted)]">Quando ativado, o histórico pode ajudar a Iza e a análise de evolução. Desativar oculta o recurso e impede o uso das cargas nas próximas análises, sem apagar o histórico.</p>
+    <p className="mt-2 text-xs leading-relaxed text-[var(--fg-muted)]">Quando ativado, o histórico pode ajudar o Hal e a análise de evolução. Desativar oculta o recurso e impede o uso das cargas nas próximas análises, sem apagar o histórico.</p>
     {loads.error&&<p role="alert" className="mt-2 text-xs text-[var(--fg-muted)]">{loads.error}</p>}
   </section>
 }

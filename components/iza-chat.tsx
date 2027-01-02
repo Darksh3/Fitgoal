@@ -2,7 +2,7 @@
 
 import FloatingChat from "./floating-chat"
 
-/** Legacy entry point. All Iza interactions now use the authenticated, read-only
+/** Legacy entry point. All Hal interactions now use the authenticated, read-only
  * conversation; no random simulated analysis or automatic plan modifications. */
 export default function IzaChat(_props: { onNewAnalysis?: (analysis: unknown) => void }) {
   return <FloatingChat />

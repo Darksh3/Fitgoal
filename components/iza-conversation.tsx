@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import type { User } from "firebase/auth"
-import { ArrowUpRight, Dumbbell, Headphones, Loader2, MessageCircle, Send, Sparkles, TrendingUp, Utensils, X } from "lucide-react"
+import { ArrowUpRight, Dumbbell, Headphones, Loader2, MessageCircle, Send, TrendingUp, Utensils, X } from "lucide-react"
 import { auth } from "@/lib/firebaseClient"
 import { SUPPORT_WHATSAPP } from "@/lib/fitgoal-contact"
 import {
@@ -12,6 +12,7 @@ import {
   recentIzaMessages, izaVisibleText, type IzaReply, type IzaMessage,
 } from "@/lib/iza-chat-context"
 import { localDay } from "@/lib/workout-week"
+import HalPortrait from "./hal-portrait"
 import styles from "./iza-chat.module.css"
 
 type ChatTurn = IzaMessage & { reply?: IzaReply }
@@ -25,7 +26,7 @@ const quickQuestions = [
 ] as const
 
 export function IzaMark({ large = false }: { large?: boolean }) {
-  return <span aria-hidden="true" className={large ? styles.markLarge : styles.mark}><Sparkles strokeWidth={1.8} /></span>
+  return <span aria-hidden="true" className={large ? styles.markLarge : styles.mark}><HalPortrait size={large ? 62 : 39} full={large} /></span>
 }
 export function IzaSupportLink({ button = false }: { button?: boolean }) {
   return (
@@ -113,11 +114,11 @@ export default function IzaConversation({
   }
 
   return (
-    <section className={styles.conversation} aria-label="Conversa com Iza">
+    <section className={styles.conversation} aria-label="Conversa com o Hal">
       <header className={styles.header}>
         <IzaMark />
         <div className={styles.headerText}>
-          <h2>Iza <span>IA</span></h2>
+          <h2>Hal <span>IA</span></h2>
           <p>Assistente do FitGoal</p>
         </div>
         <IzaSupportLink />
@@ -148,7 +149,7 @@ export default function IzaConversation({
           <div className={turn.role === "user" ? styles.userTurn : styles.assistantTurn} key={index}>
             {turn.role === "assistant" && <IzaMark />}
             <div className={styles.bubbleWrap}>
-              <div className={styles.bubbleName}>{turn.role === "user" ? "Você" : "Iza"}</div>
+              <div className={styles.bubbleName}>{turn.role === "user" ? "Você" : "Hal"}</div>
               <p className={styles.bubble}>{turn.role === "assistant" ? izaVisibleText(turn.content) : turn.content}</p>
               {turn.reply?.destination && (
                 <Link className={styles.destination} href={IZA_DESTINATIONS[turn.reply.destination].href} onClick={onClose}>
@@ -173,7 +174,7 @@ export default function IzaConversation({
             value={input}
             maxLength={IZA_MAX_MESSAGE_LENGTH}
             rows={2}
-            aria-label="Digite uma mensagem para Iza"
+            aria-label="Digite uma mensagem para o Hal"
             placeholder="Pergunte sobre seu treino ou o app…"
             onChange={e => setInput(e.target.value)}
             onKeyDown={e => {
@@ -187,7 +188,7 @@ export default function IzaConversation({
             {pending ? <Loader2 size={19} className={styles.spinner} aria-hidden="true" /> : <Send size={19} aria-hidden="true" />}
           </button>
         </form>
-        <p className={styles.disclaimer}>A Iza pode usar dados relevantes da sua conta para responder. Ela não modifica seus planos e pode cometer erros.</p>
+        <p className={styles.disclaimer}>O Hal pode usar dados relevantes da sua conta para responder. Ele não modifica seus planos e pode cometer erros.</p>
       </footer>
     </section>
   )

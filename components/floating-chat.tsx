@@ -30,18 +30,18 @@ function FloatingIza({ user }: { user: User }) {
         type="button"
         className={`${styles.launcher} ${path === "/dashboard/dados" ? styles.launcherAboveSave : ""}`}
         onClick={() => setOpen(true)}
-        aria-label="Conversar com Iza, assistente do FitGoal"
+        aria-label="Conversar com o Hal, assistente do FitGoal"
         aria-haspopup="dialog"
         aria-expanded={open}
         hidden={open}
       >
         <IzaMark />
-        <span><strong>Iza</strong><small>Assistente IA</small></span>
+        <span><strong>Hal</strong><small>Assistente IA</small></span>
       </button>
       <dialog
         ref={dialog}
         className={styles.chatDialog}
-        aria-label="Conversa com Iza"
+        aria-label="Conversa com o Hal"
         onCancel={e => {
           e.preventDefault()
           close()

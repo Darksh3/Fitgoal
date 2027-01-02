@@ -9,10 +9,11 @@ import { ThemeToggle } from "@/components/theme-toggle"
 import { SUPPORT_CHAT } from "@/lib/fitgoal-contact"
 import { pendingActivationDestination } from "@/lib/trial-journey"
 import ProfilePhoto from "@/components/profile-photo"
+import HalPortrait from "@/components/hal-portrait"
 import { readProfilePhoto } from "@/lib/profile-photo"
 import { nutritionNumber, planNutrition, mealNutrition, visibleMealFoods, readUserCache, writeUserCache, type ManualDietAdjustments } from "@/lib/client-plan-view"
 import {
-  User, TrendingUp, Database, Phone, CreditCard, LogOut, MessageCircle, Utensils,
+  User, TrendingUp, Database, Phone, CreditCard, LogOut, Utensils,
   Dumbbell, Menu, Lock, LockOpen, Gift, Lightbulb, Target, X, ArrowRight,
   ArrowUpRight, ChevronRight, CalendarDays, Clock3, Scale, LayoutDashboard, Camera, Download,
 } from "lucide-react"
@@ -601,7 +602,7 @@ export default function DashboardPage() {
     { icon: TrendingUp, label: "Progresso", path: "/dashboard/progresso" },
   ]
   const secondaryNav = [
-    { icon: MessageCircle, label: "Chat com IA", action: handleOpenChat },
+    { icon: HalPortrait, label: "Falar com Hal", action: handleOpenChat },
     { icon: Lightbulb, label: "Recomendações", action: () => goTo("/dashboard/recomendacoes") },
     { icon: Gift, label: "Complementos", action: () => goTo("/dashboard/complementos") },
     { icon: Database, label: "Meus dados", action: () => goTo("/dashboard/dados") },
@@ -747,7 +748,7 @@ export default function DashboardPage() {
           </div>
           <div className={styles.quickGrid}>
             <button type="button" className={styles.quickAction} onClick={() => goTo("/dashboard/analise-corporal")}><span className={styles.quickIcon}><Camera size={23} aria-hidden="true" /></span><span><strong>Análise corporal</strong><small>Avalie sua evolução por fotos</small></span><ArrowUpRight size={19} aria-hidden="true" /></button>
-            <button type="button" className={styles.quickAction} onClick={handleOpenChat}><span className={styles.quickIcon}><MessageCircle size={23} aria-hidden="true" /></span><span><strong>Chat com IA</strong><small>Tire dúvidas sobre o plano</small></span><ArrowUpRight size={19} aria-hidden="true" /></button>
+            <button type="button" className={styles.quickAction} onClick={handleOpenChat}><span className={styles.quickIcon}><HalPortrait size={42} /></span><span><strong>Falar com Hal</strong><small>Tire dúvidas sobre o plano</small></span><ArrowUpRight size={19} aria-hidden="true" /></button>
           </div>
         </div>
       </main>

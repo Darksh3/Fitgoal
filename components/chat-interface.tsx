@@ -11,7 +11,7 @@ export default function ChatInterface() {
   if (loading || !user) return (
     <section className={styles.standaloneState} aria-live="polite">
       <IzaMark large />
-      <h2>{loading ? "Carregando sua sessão…" : "Converse com Iza"}</h2>
+      <h2>{loading ? "Carregando sua sessão…" : "Converse com o Hal"}</h2>
       {loading ? <Loader2 size={21} className={styles.spinner} aria-hidden="true" /> : (
         <>
           <p>Entre na sua conta para receber ajuda com seu plano e com o FitGoal.</p>

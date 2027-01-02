@@ -1,4 +1,4 @@
-/** Narrow, read-only contract between Iza's server and chat UI. No Firestore writes
+/** Narrow, read-only contract between Hal's server and chat UI. No Firestore writes
  * or plan-update tools are exposed to the assistant. Keep context allowlisted. */
 export const IZA_MAX_MESSAGE_LENGTH = 1000
 export const IZA_MAX_HISTORY = 10
@@ -32,7 +32,7 @@ export const isIzaDestination = (v: unknown): v is IzaDestination =>
 export const IZA_APP_HELP = `
 Rotas reais e ações disponíveis (navegação, não ações que você pode executar):
 - dashboard: Visão geral (/dashboard) resume objetivo, dieta e rotina, mostra peso registrado.
-- treino: Meu treino (/dashboard/treino) contém dias, exercícios, séries, repetições, descanso, descrições e demonstrações quando disponíveis; "Substituir" permite ao usuário avaliar e confirmar uma troca no plano. "Regenerar plano" é uma ação do usuário. Progressão de cargas é opcional; o usuário registra uma carga de referência por exercício e data, corrige ou exclui o histórico. Iza só lê o resumo quando o recurso está ativo. Não presuma que todos os exercícios têm vídeo.
+- treino: Meu treino (/dashboard/treino) contém dias, exercícios, séries, repetições, descanso, descrições e demonstrações quando disponíveis; "Substituir" permite ao usuário avaliar e confirmar uma troca no plano. "Regenerar plano" é uma ação do usuário. Progressão de cargas é opcional; o usuário registra uma carga de referência por exercício e data, corrige ou exclui o histórico. O Hal só lê o resumo quando o recurso está ativo. Não presuma que todos os exercícios têm vídeo.
 - dieta: Minha dieta (/dashboard/dieta) mostra refeições, alimentos, quantidades, macros e suplementos registrados; o usuário pode usar os botões de substituir alimento/refeição, recomendar alimento e ajustar quantidades. Regenerar dieta pode ser oferecido se o plano estiver ausente ou incompleto. Não diga que uma troca automática foi realizada.
 - analise: Análise corporal (/dashboard/analise-corporal) recebe uma ou até quatro fotos com ângulos disponíveis e mostra feedback e histórico; sugestões de otimização dependem de validação e confirmação do usuário. Fotos não são medição clínica de gordura nem prova de ganho muscular.
 - progresso: Meu progresso (/dashboard/progresso) permite registrar e acompanhar medidas e peso por data. No histórico, o usuário pode usar o lápis para editar um registro ou a lixeira para excluí-lo e confirmar a exclusão.
@@ -260,7 +260,7 @@ export function buildIzaContext(input: { user: unknown; intent: IzaIntent; dietA
   const context: Record<string, unknown> = {
     ...profile(data, intent),
     // No private plan contents for general app support; these two booleans
-    // still let Iza distinguish an unavailable plan from a navigation question.
+    // still let Hal distinguish an unavailable plan from a navigation question.
     planoTreinoDisponivel: [data.workoutPlan, data.plans?.workoutPlan].some(p => Array.isArray(p?.days) && p.days.length > 0),
     planoDietaDisponivel: [data.dietPlan, data.plans?.dietPlan].some(p => Array.isArray(p?.meals) && p.meals.length > 0),
   }
@@ -314,7 +314,7 @@ export function parseIzaReply(raw: string): IzaReply | null {
   } catch { return null }
 }
 
-/** Presentation only: Iza returns plain text; remove common accidental
+/** Presentation only: Hal returns plain text; remove common accidental
  * Markdown markers without interpreting markup or rendering any HTML. */
 export function izaVisibleText(value: string): string {
   return value.replace(/^\s{0,3}#{1,6}\s+/gm, "")
