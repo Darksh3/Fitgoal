@@ -6,6 +6,7 @@ import { auth, db } from "@/lib/firebaseClient"
 import { CalendarDays, Check, ChevronDown, Dumbbell, Settings2 } from "lucide-react"
 import { WEEKDAYS, assignWeekSlot, emptyWeek, exerciseCheckKey, localDay, todayWorkout, validWeek, workoutDayOptions, workoutQuizWeekMismatch, type WorkoutDayView, type WeekSlots } from "@/lib/workout-week"
 import styles from "./fitgoal-daily.module.css"
+import { preloadExercisePosters } from "@/lib/exercise-poster-client"
 
 const planDays = (data: any): WorkoutDayView[] => {
   const plan = [data?.workoutPlan,data?.plans?.workoutPlan].find(p => Array.isArray(p?.days) && p.days.length)
@@ -31,6 +32,9 @@ export function useWorkoutWeek(uid: string | null | undefined) {
       if (auth.currentUser?.uid !== uid) return
       const data = snap.data()
       const days=planDays(data)
+      const planned=todayWorkout(days,data?.workoutWeekV1,localDay().day)
+      if(planned.status==="training")preloadExercisePosters(planned.option.day.exercises)
+      else if(planned.status==="unconfigured")preloadExercisePosters(days[0]?.exercises)
       setSnapshot({uid, days, week: data?.workoutWeekV1, quizWeekMismatch: workoutQuizWeekMismatch(data?.workoutWeekV1,data?.quizData,days)})
       setReadError(null)
     }, () => { if (auth.currentUser?.uid === uid) setReadError("Não foi possível carregar a programação.") })

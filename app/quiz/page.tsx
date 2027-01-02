@@ -28,6 +28,7 @@ import { onAuthStateChanged, signInAnonymously } from "firebase/auth"
 
 import { quizRegistrationFields, isoDate } from "@/lib/admin-metrics"
 import { calculateScientificCalories } from "@/lib/calorieCalculator"
+import { actualQuizScreen, PREMIUM_SCREEN_VERSION, safeQuizAttribution } from "@/lib/onboarding-analytics"
 import { initialWorkoutWeek, quizTrainingWeekdays } from "@/lib/workout-week"
 
 interface QuizData {
@@ -321,6 +322,8 @@ export default function QuizPage() {
   const [submitError, setSubmitError] = useState("")
   const [debugMode, setDebugMode] = useState(false)
   const sessionIdRef = useRef<string | null>(null)
+  const lastActualScreenRef = useRef<string|null>(null)
+  const screenSequenceRef = useRef(0)
   const lastViewedRef = useRef<number | null>(null)
   const hasInteractedRef = useRef(false)
   const entryTrackedRef = useRef(false)
@@ -889,6 +892,10 @@ export default function QuizPage() {
         const now=new Date().toISOString()
         const finalQuizData={...updatedQuizData,initialWeight:existingUser.quizData?.initialWeight||updatedQuizData.weight}
         const leadFields=quizRegistrationFields(existingLead,now)
+        let attribution:Record<string,string>={}
+        try {attribution=safeQuizAttribution({utm_source:sessionStorage.getItem("utm_source"),utm_medium:sessionStorage.getItem("utm_medium"),utm_campaign:sessionStorage.getItem("utm_campaign")})}catch {}
+        // Keep any existing first-touch campaign; do not store click IDs or URLs.
+        const newAttribution=Object.fromEntries(Object.entries(attribution).filter(([key])=>!existingLead[key]))
         // Returning users may already have a ficha and not need regeneration.
         // Initialize only for an exact match, and never replace a saved week.
         const currentWorkout=[existingUser.workoutPlan,existingUser.plans?.workoutPlan].find(plan=>Array.isArray(plan?.days)&&plan.days.length)
@@ -900,7 +907,7 @@ export default function QuizPage() {
         },{merge:true})
         tx.set(leadDocRef,{
           quizData:finalQuizData,email:updatedQuizData.email,name:updatedQuizData.name,
-          primaryGoals:updatedQuizData.goal,leadSource:"quiz_completion",...leadFields,
+          primaryGoals:updatedQuizData.goal,leadSource:"quiz_completion",...leadFields,...newAttribution,
         },{merge:true})
       })
 
@@ -920,18 +927,11 @@ export default function QuizPage() {
       if (sessionIdRef.current) {
         try {
           const token = await currentUser.getIdToken()
-          void fetch("/api/track-quiz-step", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-            keepalive: true,
-            body: JSON.stringify({
-              sessionId: sessionIdRef.current,
-              step: 30,
-              totalSteps: QUIZ_CANONICAL_TOTAL,
-              flowVersion: QUIZ_FLOW_VERSION,
-              event: "complete",
-            }),
-          }).catch(() => {})
+          const completionBody=JSON.stringify({sessionId:sessionIdRef.current,step:30,totalSteps:QUIZ_CANONICAL_TOTAL,flowVersion:QUIZ_FLOW_VERSION,event: "complete"})
+          const sendCompletion=()=>fetch("/api/track-quiz-step",{method:"POST",headers:{"Content-Type":"application/json",Authorization: `Bearer ${token}`},keepalive:true,body:completionBody})
+          // Best effort without blocking the customer's next screen. A retry
+          // uses the same session and cannot duplicate a confirmed completion.
+          void sendCompletion().then(r=>{if(r.status>=500||r.status===409)void sendCompletion().catch(()=>{})}).catch(()=>{void sendCompletion().catch(()=>{})})
         } catch (error) {
           console.warn("Não foi possível registrar a conclusão do quiz:", error)
         }
@@ -1254,6 +1254,22 @@ export default function QuizPage() {
     const timer=window.setTimeout(()=>setChapterOverlay(null),1250)
     return ()=>window.clearTimeout(timer)
   },[phase])
+
+  // Observe the visible screen after the chapter overlay has cleared. This
+  // additive schema never changes the existing canonical or Pixel events.
+  useEffect(()=>{
+    if(chapterOverlay!==null&&(chapterOverlay!==0||(currentStep===1&&!quizData.gender)))return
+    const frame=requestAnimationFrame(()=>{
+      if(document.querySelector('.chapter-transition')||!sessionIdRef.current)return
+      const visible=actualQuizScreen(currentStep,measurePart,checkpoint,showPaper)
+      if(!visible||lastActualScreenRef.current===visible.id)return
+      lastActualScreenRef.current=visible.id
+      const body=JSON.stringify({sessionId:sessionIdRef.current,step:visible.canonicalStep,flowVersion:QUIZ_FLOW_VERSION,event:'screen',screenVersion:PREMIUM_SCREEN_VERSION,screenId:visible.id,screenSequence:++screenSequenceRef.current})
+      const send=()=>fetch('/api/track-quiz-step',{method:'POST',headers:{'Content-Type':'application/json'},keepalive:true,body})
+      void send().then(r=>{if(r.status>=500) void send().catch(()=>{})}).catch(()=>{void send().catch(()=>{})})
+    })
+    return()=>cancelAnimationFrame(frame)
+  },[currentStep,measurePart,checkpoint,showPaper,chapterOverlay,quizData.gender])
 
   const sex=quizData.gender==="mulher"?"female":"male"
   const art=(name:string)=>"/images/"+name+".webp"

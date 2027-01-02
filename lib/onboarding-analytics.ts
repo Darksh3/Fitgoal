@@ -96,3 +96,61 @@ export function calculateOnboardingFunnel(allSessions: Session[], flow: "premium
     avgDropRate:observedSteps.length ? round1(observedSteps.reduce((a,s)=>a+s.dropRate,0)/observedSteps.length) : 0,
     flowVersion:flow}, steps}
 }
+
+/** Separate schema for actually visible screens, preserving canonical funnel history. */
+export const PREMIUM_SCREEN_VERSION = 'premium-screens-v1' as const
+const screen = (id:string,canonicalStep:number,label:string)=>({id,canonicalStep,label})
+export const PREMIUM_ACTUAL_SCREENS = [
+  ...PREMIUM_STEP_IDS.slice(0,10).map(step=>screen(`q${step}`,step,PREMIUM_STEP_LABELS[step])),
+  screen('q11-age',11,'Idade'),screen('q11-height',11,'Altura'),screen('q11-weights',11,'Pesos atual e meta'),screen('checkpoint-11',11,'Resumo do perfil'),
+  ...[15,16,19,20,21,22,23].map(step=>screen(`q${step}`,step,PREMIUM_STEP_LABELS[step])),screen('checkpoint-23',23,'Resumo da rotina'),
+  ...[24,25,26,27,28].map(step=>screen(`q${step}`,step,PREMIUM_STEP_LABELS[step])),screen('q30-paper',30,'Ficha visual'),screen('q30-review',30,'Revisão final'),
+] as const
+export const screenDefinition = (id:unknown)=>typeof id==='string'?PREMIUM_ACTUAL_SCREENS.find(s=>s.id===id):undefined
+export function actualQuizScreen(step:number,measurePart:string,checkpoint:number|null,showPaper:boolean){
+  const id=checkpoint===11||checkpoint===23?`checkpoint-${checkpoint}`:step===11?`q11-${measurePart}`:step===30?showPaper?'q30-paper':'q30-review':`q${step}`
+  const definition=screenDefinition(id);return definition?.canonicalStep===step?definition:undefined
+}
+type ActualSession=Session&{screenVersion?:unknown;screenTimestamps?:Record<string,unknown>;lastScreen?:unknown;lastScreenSequence?:unknown;screenUpdatedAt?:unknown;trainingWeekdays?:unknown;answers?:Record<string,unknown>}
+export function calculateActualScreenFunnel(all:ActualSession[],now=Date.now()){
+  const sessions=all.filter(s=>s.flowVersion===PREMIUM_FLOW_VERSION&&s.screenVersion===PREMIUM_SCREEN_VERSION).map(s=>{
+    const visited=PREMIUM_ACTUAL_SCREENS.filter(d=>typeof s.screenTimestamps?.[d.id]==='number'&&Number.isFinite(s.screenTimestamps[d.id])).map(d=>d.id)
+    const time=typeof s.screenUpdatedAt==='string'?Date.parse(s.screenUpdatedAt):NaN
+    const last=visited.includes(String(s.lastScreen))?String(s.lastScreen):undefined
+    return {s,visited,last,time,active:s.completed!==true&&Number.isFinite(time)&&time>now-QUIZ_IDLE_MS}
+  }).filter(s=>s.visited.length)
+  const screens=PREMIUM_ACTUAL_SCREENS.map(d=>{
+    const reached=sessions.filter(s=>s.visited.includes(d.id)).length
+    const dropped=sessions.filter(s=>s.last===d.id&&s.s.completed!==true&&Number.isFinite(s.time)&&s.time<=now-QUIZ_IDLE_MS).length
+    return {screenId:d.id,canonicalStep:d.canonicalStep,label:d.label,reached,dropped,dropRate:reached?round1(dropped/reached*100):0}
+  })
+  return {trackedSessions:sessions.length,totalCompleted:sessions.filter(s=>s.s.completed===true).length,activeSessions:sessions.filter(s=>s.active).length,screens}
+}
+const weekLabels=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo']
+export function quizWeekdayBreakdown(all:ActualSession[]){
+  const completed=all.filter(s=>s.flowVersion===PREMIUM_FLOW_VERSION&&s.completed===true)
+  const eligible=completed.filter(s=>Array.isArray(s.trainingWeekdays)&&s.trainingWeekdays.length>=1&&s.trainingWeekdays.length<=7&&new Set(s.trainingWeekdays).size===s.trainingWeekdays.length&&s.trainingWeekdays.every(d=>typeof d==='number'&&Number.isInteger(d)&&d>=0&&d<=6)&&String(s.answers?.['23'])===String(s.trainingWeekdays.length))
+  return {answeredSessions:eligible.length,totalCompleted:completed.length,days:weekLabels.map((label,day)=>{const count=eligible.filter(s=>(s.trainingWeekdays as number[]).includes(day)).length;return {day,label,count,percentage:eligible.length?round1(count/eligible.length*100):0}})}
+}
+
+/** Attribution already observed by the site's pixel tracker. Never retain URLs,
+ * raw click IDs, contact information, arbitrary query strings or free text. */
+export function safeQuizAttribution(input:unknown):Record<string,string>{
+  if(!input||typeof input!=='object'||Array.isArray(input))return {}
+  const out:Record<string,string>={}
+  for(const key of ['utm_source','utm_medium','utm_campaign']){
+    const raw=(input as Record<string,unknown>)[key]
+    if(typeof raw!=='string')continue
+    const value=raw.trim()
+    if(/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}$/.test(value)&&!/(?:\d[ ._-]?){10,}/.test(value)&&!/^www\.|https?/i.test(value))out[key]=value
+  }
+  return out
+}
+
+/** Even historical aggregate rows are restricted to the exact approved enums. */
+export function sanitizedStoredPremiumAnswers(input:unknown):Record<string,string>{
+  if(!input||typeof input!=='object'||Array.isArray(input))return {}
+  const a=input as Record<string,unknown>
+  const goal=typeof a['3']==='string'?a['3'].split(',').map(s=>s.trim()):[]
+  return premiumProfileAnswers({gender:a['1'],bodyType:a['2'],goal,ageBand:a['11'],experience:a['15'],workoutTime:a['22'],trainingDays:a['23']})
+}

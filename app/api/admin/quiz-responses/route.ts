@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebaseAdmin"
 import { isAdminRequest } from "@/lib/adminServerVerify"
-import { PREMIUM_FLOW_VERSION } from "@/lib/onboarding-analytics"
+import { PREMIUM_FLOW_VERSION, quizWeekdayBreakdown, sanitizedStoredPremiumAnswers } from "@/lib/onboarding-analytics"
 
 // Labels for quiz steps (order corrected to match current quiz flow)
 const STEP_LABELS: Record<number, string> = {
@@ -62,8 +62,8 @@ export async function GET(request: NextRequest) {
       // Aggregate answers by step
       const stepAnswers: Record<number, Record<string, number>> = {}
 
-            for (const session of (legacy ? [] : sessions)) {
-                    const answers = session.answers || session.responses || {}
+            for (const session of (legacy ? [] : sessions.filter(s=>s.completed===true))) {
+                    const answers = sanitizedStoredPremiumAnswers(session.answers || session.responses || {})
                             if (typeof answers === "object" && answers !== null) {
                                       for (const [key, value] of Object.entries(answers)) {
                                                   const stepNum = parseInt(key)
@@ -111,6 +111,7 @@ export async function GET(request: NextRequest) {
 
       return NextResponse.json({
               totalSessions,
+              ...(legacy?{}:{weekdayBreakdown:quizWeekdayBreakdown(sessions)}),
               totalRuns: runs.length,
               stepBreakdowns,
               nodeBreakdowns: Object.entries(nodeAnswers).map(([nodeId, answers]) => {

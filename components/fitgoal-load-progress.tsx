@@ -89,7 +89,7 @@ export function ExerciseLoadPanel({exerciseName,loads,today}:{exerciseName:strin
       <div className="text-[var(--fg-muted)] text-xs">Último registro · {dateText(latest.latest.date)}{latest.daysSinceLastRecord>0?` · há ${latest.daysSinceLastRecord} ${latest.daysSinceLastRecord===1?"dia":"dias"}`:" · hoje"}</div>
       <div className="font-semibold text-[var(--fg-text)] tabular-nums">{label(latest.latest)}</div>
       {latest.latest.date===today&&prior&&<p className="mt-1 text-xs text-[var(--fg-muted)]">Antes de hoje: {label(prior)} · {dateText(prior.date)}</p>}
-      {latest.sameLoadSessions>1&&<p className="mt-1 text-xs text-[var(--fg-muted)]">Mesma carga registrada em {latest.sameLoadSessions} sessões, de {dateText(latest.sameLoadSince)} a {dateText(latest.latest.date)} ({latest.daysSinceFirstSameLoad} dias{latest.limited?' ou mais':''}).</p>}
+      {latest.sameLoadSessions>1&&<p className="mt-1 text-xs text-[var(--fg-muted)]">Mesma carga registrada em {latest.sameLoadSessions} sessões, de {dateText(latest.sameLoadSince)} a {dateText(latest.latest.date)} ({latest.daysSinceFirstSameLoad} {latest.daysSinceFirstSameLoad===1?"dia":"dias"}{latest.limited?' ou mais':''}).</p>}
       {latest.deltaKg!==null&&latest.deltaKg!==0&&<p className="mt-1 text-xs text-[var(--fg-muted)]">{latest.deltaKg>0?'+':''}{kgText(latest.deltaKg)} em relação ao registro anterior (mesma forma de carga).</p>}
     </div>}
     <button type="button" onClick={()=>{if(!open)fill(today);setOpen(!open)}} aria-expanded={open} aria-controls={fieldId+'-panel'} className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--fg-border)] bg-[var(--fg-surface)] px-3 py-2.5 font-semibold text-sm text-[var(--fg-text)]">

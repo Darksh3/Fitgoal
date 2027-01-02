@@ -1,6 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-    outputFileTracingIncludes: { "/api/exercise-media": ["./private/exercises/*.enc"], "/api/zip-exercise-media": ["./private/zip-media/*.enc"], "/api/downloads/*": ["./private/downloads/*.pdf"] },
+    outputFileTracingIncludes: { "/api/exercise-media": ["./private/exercises/*.enc"], "/api/exercise-posters": ["./private/exercises/*.webp.enc", "./private/zip-media/*.enc"], "/api/zip-exercise-media": ["./private/zip-media/*.enc"], "/api/downloads/*": ["./private/downloads/*.pdf"] },
     typescript: {
           ignoreBuildErrors: true,
     },

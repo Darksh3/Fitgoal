@@ -80,6 +80,7 @@ test("shared dashboard and training cards render a complete quiz week with train
   const compiled={exports:{}}
   const moduleRequire=path=>{
     if(path==="@/lib/workout-week")return weekHelpers
+    if(path==="@/lib/exercise-poster-client")return {preloadExercisePosters(){throw Error("unexpected prefetch in static render")}}
     if(path==="@/lib/firebaseClient")return {auth:{currentUser:null},db:null}
     if(path==="firebase/firestore")return {doc(){throw Error("unexpected write")},onSnapshot(){throw Error("unexpected listener")},runTransaction(){throw Error("unexpected transaction")}}
     if(path.endsWith(".module.css"))return new Proxy({}, {get:(_target,key)=>key==="__esModule"?false:String(key)})

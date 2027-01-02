@@ -12,11 +12,13 @@ const copy=(file,source,replacements={})=>{
  writeFileSync(join(dir,file),src)
 }
 copy('analytics.ts','../lib/onboarding-analytics.ts')
+copy('workout-week.ts','../lib/workout-week.ts')
 copy('route.ts','../app/api/track-quiz-step/route.ts',{
  '"next/server"':'"./mock.mjs"',
  '"@/lib/firebaseAdmin"':'"./mock.mjs"',
  '"@/lib/onboarding-analytics"':'"./analytics.ts"',
- '"@/lib/require-user"':'"./mock.mjs"'
+ '"@/lib/require-user"':'"./mock.mjs"',
+ '"@/lib/workout-week"':'"./workout-week.ts"'
 })
 writeFileSync(join(dir,'mock.mjs'),`
 export const NextRequest=Request, NextResponse=Response
@@ -68,4 +70,18 @@ test('legacy cohort cannot be overwritten by premium event and vice versa',async
  assert.equal((await post({sessionId:'test-session',step:2,totalSteps:30})).status,200)
  assert.equal((await post(event(3))).status,409)
  assert.equal(records.get('quiz_sessions/test-session').flowVersion,'legacy')
+})
+const actual=(step,screenId,screenSequence,extra={})=>event(step,'screen',{screenVersion:'premium-screens-v1',screenId,screenSequence,...extra})
+test('actual screens validate IDs, canonical contract and sequence; preserve historical funnel and ignore delayed last screen',async()=>{
+ records.clear()
+ for(const bad of [actual(11,'q99',1),actual(11,'q11-age',1,{screenVersion:'bad'}),actual(15,'q11-height',1),actual(11,'q11-age',1.5),actual(11,'q11-age',1000001),{...actual(11,'q11-age',1),flowVersion:'legacy'}])assert.equal((await post(bad)).status,400)
+ await post(event(11));const before=JSON.parse(JSON.stringify(records.get('quiz_sessions/test-session').stepTimestamps))
+ await post(actual(11,'q11-height',2));const ts=records.get('quiz_sessions/test-session').screenTimestamps['q11-height']
+ await post(actual(11,'q11-height',2));await post(actual(11,'q11-age',1));let record=records.get('quiz_sessions/test-session')
+ assert.equal(record.lastScreen,'q11-height');assert.equal(record.lastScreenSequence,2);assert.equal(record.screenTimestamps['q11-height'],ts);assert.ok(record.screenTimestamps['q11-age']);assert.deepEqual(record.stepTimestamps,before)
+ await post(actual(11,'q11-age',3));record=records.get('quiz_sessions/test-session');assert.equal(record.lastScreen,'q11-age');assert.equal(record.completed,false);assert.equal(record.lastStep,11)
+})
+test('weekday distribution only from matching authenticated finalized user and lead, not request; completed remains completed after late screen',async()=>{
+ records.clear();const q={age:26,trainingDays:'3',trainingDaysPerWeek:3,trainingWeekdays:[4,0,2]},updatedAt=new Date().toISOString();records.set('users/u1',{quizData:q,updatedAt});records.set('leads/u1',{quizData:q,updatedAt});await post(actual(30,'q30-review',1));assert.equal((await post(event(30,'complete',{trainingWeekdays:[1,3,5]}),true)).status,200);assert.deepEqual(records.get('quiz_sessions/test-session').trainingWeekdays,[0,2,4]);await post(actual(30,'q30-paper',2));assert.equal(records.get('quiz_sessions/test-session').completed,true)
+ records.clear();records.set('users/u1',{quizData:q,updatedAt});records.set('leads/u1',{quizData:{...q,trainingWeekdays:[1,3,5]},updatedAt});await post(event(30,'complete',{trainingWeekdays:[0,2,4]}),true);assert.equal(records.get('quiz_sessions/test-session').trainingWeekdays,undefined)
 })

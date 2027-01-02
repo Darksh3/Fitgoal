@@ -18,6 +18,7 @@ type ChatTurn = IzaMessage & { reply?: IzaReply }
 
 const quickQuestions = [
   { icon: Dumbbell, label: "Alternativa de exercício", question: "Como posso substituir um exercício se a máquina estiver ocupada hoje?" },
+  { icon: Utensils, label: "Alternativa de refeição", question: "Preciso de uma alternativa de refeição só para hoje, sem mudar minha dieta." },
   { icon: Utensils, label: "Entender minha dieta", question: "Pode me ajudar a entender minha dieta atual?" },
   { icon: TrendingUp, label: "Minha evolução", question: "Como acompanho minhas medidas e o feedback da análise corporal?" },
   { icon: MessageCircle, label: "Como usar o FitGoal", question: "Quais são as funções do FitGoal e onde encontro cada uma?" },

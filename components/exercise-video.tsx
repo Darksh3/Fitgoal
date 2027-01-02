@@ -4,9 +4,8 @@ import { useEffect, useRef, useState } from "react"
 import * as Dialog from "@radix-ui/react-dialog"
 import { Play, X, Film, Loader2 } from "lucide-react"
 import { auth } from "@/lib/firebaseClient"
-import { exerciseMediaPaths, findExerciseMedia } from "@/lib/exercise-media"
-import { resolveDemoVariant } from "@/lib/exercise-demo-variants"
-import { findHostedZipExercise, hostedZipPaths } from "@/lib/zip-hosted-catalog"
+import { exerciseDemoSelection, peekExercisePoster, loadExercisePoster } from "@/lib/exercise-poster-client"
+import { posterKey } from "@/lib/exercise-poster-contract"
 import styles from "./exercise-video.module.css"
 
 async function requestMedia(url: string, signal: AbortSignal, name?: string): Promise<Blob> {
@@ -92,11 +91,23 @@ function VideoPlayer({ video, poster, name, remote }: { video: string; poster?: 
 export default function ExerciseVideo({ name, description }: { name: string; description?: string }) {
   const [open, setOpen] = useState(false)
   const [posterFailed, setPosterFailed] = useState(false)
-  const variant = resolveDemoVariant(name, description)
-  const media = variant === null ? undefined : findExerciseMedia(variant?.label ?? name)
-  const zip = (process.env.NEXT_PUBLIC_FITGOAL_ZIP_PREVIEW === "true" || process.env.NEXT_PUBLIC_FITGOAL_ZIP_ENABLED === "true") ? findHostedZipExercise(name, description) : undefined
-  const paths = zip ? hostedZipPaths(zip.id) : media ? exerciseMediaPaths(media.id) : undefined
-  const { src: poster } = useMediaObjectUrl(paths?.poster)
+  const {variant,media,zip,paths,ref}=exerciseDemoSelection(name,description)
+  const key=ref?posterKey(ref):undefined
+  const uid=auth?.currentUser?.uid
+  const [posterState,setPosterState]=useState<{uid:string|undefined;key:string|undefined;src?:string}>()
+  const warm=peekExercisePoster(ref)
+  const poster=warm??(posterState&&posterState.uid===uid&&posterState.key===key?posterState.src:undefined)
+  useEffect(()=>{
+    let active=true;const abort=new AbortController();let objectUrl:string|undefined
+    setPosterFailed(false)
+    if(!ref||!uid)return
+    void loadExercisePoster(ref).then(async src=>{
+      if(!active||auth?.currentUser?.uid!==uid)return
+      if(!src&&paths?.poster){try{objectUrl=URL.createObjectURL(await requestMedia(paths.poster,abort.signal));src=objectUrl}catch{return}}
+      if(active&&auth?.currentUser?.uid===uid)setPosterState({uid,key,src});else if(objectUrl)URL.revokeObjectURL(objectUrl)
+    })
+    return()=>{active=false;abort.abort();if(objectUrl)URL.revokeObjectURL(objectUrl)}
+  },[key,uid])
   if (!paths) return null
   const title = zip ? (variant ? zip.aliases[0] ?? variant.label : name) : media?.title ?? name
 
@@ -107,7 +118,7 @@ export default function ExerciseVideo({ name, description }: { name: string; des
           <span className={styles.thumbnail}>
             {!poster || posterFailed ? <Film size={20} aria-hidden="true" /> : (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={poster} alt="" width={64} height={64} loading="lazy" decoding="async" onError={() => setPosterFailed(true)} />
+              <img src={poster} alt="" width={64} height={64} loading="eager" decoding="async" onError={() => setPosterFailed(true)} />
             )}
             <span className={styles.play}><Play size={11} fill="currentColor" aria-hidden="true" /></span>
           </span>
