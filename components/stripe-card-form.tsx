@@ -1,5 +1,6 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import { useRef, useState } from "react"
 import { loadStripe } from "@stripe/stripe-js"
 import {
@@ -11,7 +12,7 @@ import {
     useElements,
 } from "@stripe/react-stripe-js"
 import { Button } from "@/components/ui/button"
-import { Loader2, Lock, CheckCircle2, AlertCircle } from "lucide-react"
+import { Lock, CheckCircle2, AlertCircle } from "lucide-react"
 
 // Carrega o Stripe uma única vez fora do componente
 const stripeKey=process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
@@ -135,7 +136,7 @@ function StripeCardFormInner({
                       >
                 {isLoading ? (
                                   <>
-                                              <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+                                              <HalLoader size={20} tone="current" className="mr-2" />
                                               Processando...
                                   </>
                                 ) : (

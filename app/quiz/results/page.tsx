@@ -1,5 +1,6 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
@@ -299,7 +300,7 @@ export default function QuizResultsPage() {
           <img src="/brand/logo-primary.svg" alt="FitGoal" className={styles.brandLogo} />
           {loading ? (
             <>
-              <div className={styles.spinner} aria-hidden="true" />
+              <HalLoader size={29} tone="lime" className={styles.spinner} />
               <h1>Recuperando seu perfil</h1>
               <p>Buscando suas respostas do quiz.</p>
             </>

@@ -1,5 +1,6 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import React, { useState, useEffect } from "react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -613,7 +614,7 @@ function AsaasPaymentForm({ formData, currentPlan, userEmail, clientUid, payment
         >
           {processing ? (
             <div className="flex items-center justify-center">
-              <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-2"></div>
+              <HalLoader size={20} tone="current" className="mr-2" />
               Processando...
             </div>
           ) : (
@@ -639,7 +640,7 @@ function AsaasPaymentForm({ formData, currentPlan, userEmail, clientUid, payment
     >
       {processing ? (
         <div className="flex items-center justify-center">
-          <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-2"></div>
+          <HalLoader size={20} tone="current" className="mr-2" />
           Gerando...
         </div>
       ) : (
@@ -822,8 +823,8 @@ export default function CheckoutModal({ isOpen, onClose, selectedPlan }: Checkou
           {error && <div className="p-4 bg-red-900/20 border border-red-600 rounded-lg text-red-300">{error}</div>}
 
           {loading ? (
-            <div className="flex justify-center py-8">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-white"></div>
+            <div className="flex justify-center py-8" role="status" aria-label="Carregando checkout">
+              <HalLoader size={32} tone="lime" />
             </div>
           ) : currentStep === 1 ? (
             <motion.div

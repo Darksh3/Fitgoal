@@ -1,5 +1,6 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import type React from "react"
 
 import { useEffect, useState } from "react"
@@ -33,7 +34,7 @@ export default function ProtectedRoute({ children }: ProtectedRouteProps) {
     return (
       <div className="min-h-screen bg-gray-900 text-white flex items-center justify-center">
         <div className="text-center">
-          <div className="w-16 h-16 border-4 border-lime-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+          <HalLoader size={64} tone="lime" className="mx-auto mb-4" />
           <p>Verificando autenticação...</p>
         </div>
       </div>

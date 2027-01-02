@@ -97,8 +97,7 @@
 }
 .forgot:hover, .footer a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .submit { width: 100%; min-height: 52px !important; font-size: 15px !important; justify-content: center; }
-.spinner { width: 17px; height: 17px; border-radius: 50%; border: 2px solid #17230744; border-top-color: var(--fg-action-ink); animation: spin .75s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
+.spinner { color: var(--fg-action-ink); }
 .createAccount {
   margin-top: 24px;
   border-top: 1px solid var(--fg-border);
@@ -154,7 +153,6 @@
   .formPanel { padding: 21px 18px 19px; }
   .formInner { padding: 34px 0 27px; }
 }
-@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: .01ms !important; } }
 
 .footer { flex-wrap: wrap; gap: 12px; }
 .footer a:hover { color: var(--fg-accent); }

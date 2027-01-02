@@ -1,5 +1,6 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import type React from "react"
 import { useState } from "react"
 import { Input } from "@/components/ui/input"
@@ -247,7 +248,7 @@ export default function AuthPage() {
                   {loginError && <div className={styles.danger} role="alert">{loginError}</div>}
                   <button type="button" onClick={handlePasswordResetRequest} className={login.forgot} disabled={loading}>Esqueceu a senha?</button>
                   <button type="submit" className={`${styles.primaryButton} ${login.submit}`} disabled={loading}>
-                    {loading ? <>Aguarde… <span className={login.spinner} aria-hidden="true" /></> : <>Entrar <ArrowRight size={19} aria-hidden="true" /></>}
+                    {loading ? <>Aguarde… <HalLoader size={17} tone="current" className={login.spinner} /></> : <>Entrar <ArrowRight size={19} aria-hidden="true" /></>}
                   </button>
                 </form>
               </TabsContent>

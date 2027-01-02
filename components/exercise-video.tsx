@@ -1,8 +1,9 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import { useEffect, useRef, useState } from "react"
 import * as Dialog from "@radix-ui/react-dialog"
-import { Play, X, Film, Loader2 } from "lucide-react"
+import { Play, X, Film } from "lucide-react"
 import { auth } from "@/lib/firebaseClient"
 import { exerciseDemoSelection, peekExercisePoster, loadExercisePoster } from "@/lib/exercise-poster-client"
 import { posterKey } from "@/lib/exercise-poster-contract"
@@ -66,7 +67,7 @@ function VideoPlayer({ video, poster, name, remote }: { video: string; poster?: 
   )
   if (!src) return (
     <div className={styles.videoFallback} role="status">
-      <Loader2 size={25} className="animate-spin" aria-hidden="true" />
+      <HalLoader size={25} />
       <p>Carregando demonstração…</p>
     </div>
   )

@@ -1,0 +1,20 @@
+.loader {
+  display: block;
+  flex: 0 0 auto;
+  overflow: hidden;
+}
+.brand { color: var(--fg-accent, #47720a); }
+:global(.dark) .brand { color: var(--fg-accent, #bcf64a); }
+.lime { color: #bcf64a; }
+.rotor {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: hal-loader-rotate 1.35s linear infinite;
+}
+@keyframes hal-loader-rotate {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rotor { animation: none; }
+}

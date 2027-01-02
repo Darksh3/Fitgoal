@@ -1,10 +1,11 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import type { User } from "firebase/auth"
-import { ArrowUpRight, Dumbbell, Headphones, Loader2, MessageCircle, Send, TrendingUp, Utensils, X } from "lucide-react"
+import { ArrowUpRight, Dumbbell, Headphones, MessageCircle, Send, TrendingUp, Utensils, X } from "lucide-react"
 import { auth } from "@/lib/firebaseClient"
 import { SUPPORT_WHATSAPP } from "@/lib/fitgoal-contact"
 import {
@@ -299,7 +300,7 @@ export default function IzaConversation({
         {pending && (
           <div className={styles.assistantTurn} role="status">
             <IzaMark />
-            <div className={styles.thinking}><Loader2 size={15} className={styles.spinner} aria-hidden="true" /> {generating ? "Gerando e validando seu novo treino… Aguarde." : "Preparando sua resposta…"}</div>
+            <div className={styles.thinking}><HalLoader size={15} tone="current" className={styles.spinner} /> {generating ? "Gerando e validando seu novo treino… Aguarde." : "Preparando sua resposta…"}</div>
           </div>
         )}
       </div>
@@ -321,7 +322,7 @@ export default function IzaConversation({
             }}
           />
           <button type="submit" aria-label="Enviar mensagem" disabled={pending || !input.trim()}>
-            {pending ? <Loader2 size={19} className={styles.spinner} aria-hidden="true" /> : <Send size={19} aria-hidden="true" />}
+            {pending ? <HalLoader size={19} tone="current" className={styles.spinner} /> : <Send size={19} aria-hidden="true" />}
           </button>
         </form>
         <p className={styles.disclaimer}>O Hal pode usar dados relevantes da sua conta para responder. Mudanças de treino exigem sua confirmação. Ele pode cometer erros.</p>

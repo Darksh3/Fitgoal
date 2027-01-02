@@ -1,5 +1,6 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import { useEffect, useState, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { useAuthState } from "react-firebase-hooks/auth"
@@ -320,7 +321,7 @@ export default function TreinoPage() {
         <main className={styles.page}>
           <div className={styles.container}>
             <div className={styles.empty} role="status">
-              <RefreshCw className="h-7 w-7 animate-spin text-[var(--fg-accent)]" aria-hidden="true" />
+              <HalLoader size={28} />
               <p>Carregando seu plano de treino...</p>
             </div>
           </div>

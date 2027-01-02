@@ -1,5 +1,6 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import { useState, useEffect, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { onAuthStateChanged, signOut } from "firebase/auth"
@@ -567,7 +568,7 @@ export default function DashboardPage() {
     return (
       <div className={styles.shell}>
         <div className={styles.stateScreen} role="status">
-          <span className={styles.spinner} aria-hidden="true" />
+          <HalLoader size={37} />
           <p>Carregando seu dashboard…</p>
         </div>
       </div>

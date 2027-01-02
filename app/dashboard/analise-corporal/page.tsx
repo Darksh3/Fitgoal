@@ -1,5 +1,6 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import type React from "react"
 import { ProtectedProgressPhoto } from "@/components/protected-progress-photo"
 
@@ -870,7 +871,7 @@ export default function AnaliseCorporalPage() {
                     >
                       {isAnalyzing ? (
                         <>
-                          <div className="w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin mr-2" />
+                          <HalLoader size={20} tone="current" className="mr-2" />
                           Analisando...
                         </>
                       ) : (
@@ -909,7 +910,7 @@ export default function AnaliseCorporalPage() {
               <Card className={styles.card}>
                 <CardContent className="p-4 sm:p-5">
                   <div className="flex items-center space-x-3" role="status" aria-live="polite">
-                    <div className="w-6 h-6 border-2 border-[var(--fg-accent)] rounded-full animate-spin border-t-transparent"></div>
+                    <HalLoader size={24} />
                     <div>
                       <p className="font-medium text-[var(--fg-text)]">
                         {isAnalyzing && "IA analisando sua foto..."}

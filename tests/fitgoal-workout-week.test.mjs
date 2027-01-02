@@ -153,7 +153,7 @@ test("training route no longer renders redundant programming details, retaining 
     if(path==="@/lib/workout-week")return weekHelpers
     if(path==="@/lib/premium-plan-pdf")return {renderWorkoutPDF:forbidden}
     if(path==="@/components/protected-route")return renderChildren
-    if(path==="@/components/exercise-video")return ()=>null
+    if(path==="@/components/exercise-video"||path==="@/components/hal-loader")return ()=>null
     if(path==="@/components/ui/accordion")return {Accordion:renderChildren,AccordionContent:renderChildren,AccordionItem:renderChildren,AccordionTrigger:renderChildren}
     if(path==="@/components/fitgoal-weekly-workout")return {
       WorkoutWeekPanel:({days,week,editable})=>{

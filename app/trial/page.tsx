@@ -1,5 +1,6 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import React, { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { Input } from "@/components/ui/input"
@@ -7,7 +8,6 @@ import {
   ArrowLeft,
   AlertCircle,
   CheckCircle2,
-  Loader2,
   Shield,
   ArrowRight,
   Mail,
@@ -362,7 +362,7 @@ export default function TrialPage() {
                   {error && <div className={`${styles.notice} ${styles.error}`} role="alert"><div className={styles.row}><AlertCircle size={18} aria-hidden="true" /><p>{error}</p></div></div>}
 
                   <button type="submit" disabled={loading || !user || !authResolved} className={styles.primary}>
-                    {loading || !authResolved ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}
+                    {loading || !authResolved ? <HalLoader size={18} tone="current" /> : <ArrowRight size={18} aria-hidden="true" />}
                     {!authResolved ? "Verificando sua conta..." : loading ? "Processando..." : verificationPending ? "Já confirmei, ativar meu teste" : user && !user.email ? "Criar conta e confirmar e-mail" : "Iniciar teste gratuito"}
                   </button>
                   <p className={styles.finePrint}>Ao continuar, você concorda com os <Link href="/termos-condicoes">Termos de Serviço</Link> e a <Link href="/politica-privacidade">Política de Privacidade</Link>.</p>
@@ -373,7 +373,7 @@ export default function TrialPage() {
           </>
         ) : (
           <section className={styles.centerPanel} aria-labelledby="trial-success-title" aria-live="polite">
-            <div className={styles.iconTile}>{preparationPending && !plansReady ? <Loader2 className="animate-spin" size={34} aria-hidden="true"/> : <CheckCircle2 size={34} aria-hidden="true" />}</div>
+            <div className={styles.iconTile}>{preparationPending && !plansReady ? <HalLoader size={34} tone="current" /> : <CheckCircle2 size={34} aria-hidden="true" />}</div>
             <div>
               <h1 id="trial-success-title" className={styles.title}>{plansReady ? "Bem-vindo ao FitGoal!" : "Estamos preparando seus planos"}</h1>
               <p className={styles.subtitle}>{plansReady ? "Seu teste de 7 dias está ativo." : "Cadastro confirmado. Seu acesso está ativo e a IA está preparando sua estratégia."}</p>

@@ -170,8 +170,7 @@
 .supportButton, .destination { border: 1px solid var(--iza-border); border-radius: 10px; min-height: 42px; padding: 8px 11px; margin-top: 8px; font-size: 12px; background: var(--iza-surface); }
 .supportButton svg, .destination svg { flex: 0 0 auto; }
 .thinking { display: flex; align-items: center; gap: 8px; color: var(--iza-muted); font-size: 12px; background: var(--iza-surface); border: 1px solid var(--iza-border); padding: 11px; border-radius: 0 12px 12px 12px; }
-.spinner { color: var(--iza-accent); animation: iza-spin 1s linear infinite; }
-@keyframes iza-spin { to { transform: rotate(360deg); } }
+.spinner { color: var(--iza-accent); }
 .footer { flex: 0 0 auto; padding: 12px 14px 15px; background: var(--iza-surface); border-top: 1px solid var(--iza-border); }
 .composer { display: flex; align-items: center; gap: 8px; padding: 6px; background: var(--iza-soft); border: 1px solid var(--iza-border); border-radius: 13px; }
 .composer:focus-within { border-color: var(--iza-accent); }
@@ -217,7 +216,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .launcher { transition: none; }
-  .spinner { animation-duration: 2s; }
 }
 
 .timeActions { margin: -5px 0 18px 40px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }

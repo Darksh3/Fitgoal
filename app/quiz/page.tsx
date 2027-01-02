@@ -1,5 +1,6 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import { WORKOUT_TIME_OPTIONS } from "@/lib/workout-time-change"
 
 import { useState, useEffect, useLayoutEffect, useRef } from "react"
@@ -11,7 +12,7 @@ import { Slider } from "@/components/ui/slider"
 
 import { Textarea } from "@/components/ui/textarea"
 
-import { ArrowLeft, ArrowRight, CheckCircle, Droplets, X, Dumbbell, Clock, ShieldCheck, Target, Loader2, Leaf, Mail } from "lucide-react"
+import { ArrowLeft, ArrowRight, CheckCircle, Droplets, X, Dumbbell, Clock, ShieldCheck, Target, Leaf, Mail } from "lucide-react"
 import "./premium-v13.css"
 import { MeasuresStep, CalendarStep } from "./premium-controls"
 import { goalDirection, goalPlanningScenario } from "@/lib/onboarding-journey"
@@ -1448,7 +1449,7 @@ return <>{heading("Quer considerar suplementos?","Exemplos: whey protein e hiper
         <main className={"screen screen-"+type+(checkpoint!==null?" checkpoint-screen":"")} ref={questionRef} tabIndex={-1} key={currentStep+"-"+checkpoint+"-"+measurePart+"-"+showPaper} aria-label={checkpoint!==null?"Resumo das suas respostas":"Etapa "+visualIndex+": "+getQuizPhase(currentStep)}>
         {checkpoint===11?<><div className="v10-orb"><FitGoalOrb compact/></div><h1>Seu perfil está ganhando forma.</h1><p>Suas escolhas se conectam. Agora vamos organizar sua rotina de treino.</p><div className="main-goal-journey"><GoalJourney current={quizData.weight} target={quizData.targetWeight} direction={goalDirection(quizData.goal)} age={quizData.age} height={quizData.height} experience={quizData.strengthTraining||quizData.experience} weightUnit={quizData.weightUnit}/></div></>:checkpoint===23?<><RoutineCheckpoint trainingDays={quizData.trainingDays} workoutTime={quizData.workoutTime} equipment={quizData.equipment} previousProblems={quizData.previousProblems}/></>:renderStep()}
         </main>
-        <footer className="footer"><div className="footer-inner"><span>{hint}</span><button type="button" className="primary" disabled={!canContinue||isSubmitting} onClick={continueVisual}><span>{continueLabel}</span>{isSubmitting?<Loader2 size={19} className="animate-spin"/>:<ArrowRight size={19}/>}</button></div></footer>
+        <footer className="footer"><div className="footer-inner"><span>{hint}</span><button type="button" className="primary" disabled={!canContinue||isSubmitting} onClick={continueVisual}><span>{continueLabel}</span>{isSubmitting?<HalLoader size={19} tone="current" />:<ArrowRight size={19}/>}</button></div></footer>
       </div></div>
     </div>
   </div>

@@ -1,5 +1,6 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import React, { useState, useEffect } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Input } from "@/components/ui/input"
@@ -14,7 +15,6 @@ import {
   ArrowLeft,
   AlertCircle,
   CheckCircle2,
-  Loader2,
   Shield,
   Clock,
 } from "lucide-react"
@@ -794,7 +794,7 @@ export default function CheckoutPage() {
                           <p className={styles.finePrint}>Leia a <Link href="/politica-assinatura">Política de Assinatura</Link>. Enviaremos lembretes antes da próxima cobrança.</p>
                         </div>}
                         <button type="button" onClick={handlePayment} disabled={!billingResolved || !identityReady || !paymentMethod || processing || (recurringMode&&!recurringConsent) || (isComplementosOnly && addonsValue === 0)} className={styles.primary}>
-                          {processing ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <Lock size={18} aria-hidden="true" />}
+                          {processing ? <HalLoader size={18} tone="current" /> : <Lock size={18} aria-hidden="true" />}
                           {processing ? "Preparando pagamento..." : recurringMode ? "Continuar para assinatura segura" : paymentMethod === "pix" ? "Gerar Pix" : paymentMethod === "boleto" ? "Gerar boleto" : stripeEnabled ? "Continuar para o cartão" : "Preparar pagamento no Asaas"}
                         </button>
                         {isComplementosOnly && addonsValue === 0 && <p className={styles.finePrint}>Selecione um complemento para continuar.</p>}

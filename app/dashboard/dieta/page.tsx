@@ -1,5 +1,6 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import { useEffect, useState, useRef } from "react"
 import { useAuthState } from "react-firebase-hooks/auth"
 import { auth, db } from "@/lib/firebaseClient"
@@ -1195,7 +1196,7 @@ export default function DietPage() {
 
                   {isSubmittingFood && !addFoodMessage && (
                     <div className={`${styles.status} flex items-center gap-2`}>
-                      <div className="animate-spin w-4 h-4 border-2 border-[var(--fg-accent)] border-t-transparent rounded-full"></div>
+                      <HalLoader size={16} />
                       <span>Analisando alimento...</span>
                     </div>
                   )}

@@ -1,8 +1,9 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import { useEffect, useState, useRef } from "react"
 import { useSearchParams } from "next/navigation"
-import { CheckCircle2, AlertCircle, Clock, Loader2, Mail, ArrowRight, Lock } from "lucide-react"
+import { CheckCircle2, AlertCircle, Clock, Mail, ArrowRight, Lock } from "lucide-react"
 import Link from "next/link"
 import Image from "next/image"
 import { onAuthStateChanged } from "firebase/auth"
@@ -104,7 +105,7 @@ export default function SuccessPage() {
         <section className={styles.centerPanel} aria-live="polite">
           {status === "loading" && (
             <>
-              <div className={styles.iconTile}><Loader2 size={32} className="animate-spin" aria-hidden="true" /></div>
+              <div className={styles.iconTile}><HalLoader size={32} tone="current" /></div>
               <h1 className={styles.title}>Verificando pagamento</h1>
               <p className={styles.subtitle}>Aguarde enquanto verificamos as informações do seu pedido.</p>
             </>

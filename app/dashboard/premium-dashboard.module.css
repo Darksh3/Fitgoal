@@ -400,8 +400,6 @@
 .stateCard h1, .stateCard h2 { font-size: 24px; font-weight: 730; }
 .stateCard p { color: var(--fg-muted); }
 .stateIcon { width: 54px; height: 54px; border-radius: 15px; margin: 0 auto; display: grid; place-items: center; background: var(--fg-accent-soft); color: var(--fg-accent); }
-.spinner { width: 37px; height: 37px; border-radius: 50%; border: 3px solid var(--fg-track); border-top-color: var(--fg-accent); animation: spin 750ms linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
 @media (min-width:1500px) { .shell { --fg-nav-width: 258px; } .hero { min-height: 285px; } }
 @media (min-width:1024px) and (max-width:1180px) {
   .shell { --fg-nav-width: 216px; }

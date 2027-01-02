@@ -1,8 +1,9 @@
 "use client"
+import HalLoader from "@/components/hal-loader"
 import { useEffect, useState } from "react"
 import { EmailAuthProvider, createUserWithEmailAndPassword, linkWithCredential, signInWithEmailAndPassword, type User } from "firebase/auth"
 import { sendFitGoalVerification } from "@/lib/send-verification-client"
-import { Mail, ShieldCheck, Loader2 } from "lucide-react"
+import { Mail, ShieldCheck } from "lucide-react"
 import { auth } from "@/lib/firebaseClient"
 import { Input } from "@/components/ui/input"
 import styles from "../premium-activation.module.css"
@@ -72,7 +73,7 @@ export function CheckoutIdentity({ user, initialEmail, onVerified }: { user:User
       <p className={styles.muted}>O acesso será vinculado à sua conta: <strong className="text-white break-all">{current.email}</strong>.</p>
       {notice&&<div className={styles.notice}>{notice}</div>}
       {error&&<div role="alert" className={styles.notice}>{error}</div>}
-      <button className={styles.primary} type="button" onClick={verifyCurrent} disabled={busy}>{busy?<Loader2 className="animate-spin" size={18}/>:"Já confirmei meu e-mail"}</button>
+      <button className={styles.primary} type="button" onClick={verifyCurrent} disabled={busy} aria-label={busy ? "Verificando e-mail…" : undefined}>{busy?<HalLoader size={18} tone="current" />:"Já confirmei meu e-mail"}</button>
       {!current.emailVerified&&<button className={styles.secondary} type="button" disabled={busy||cooldown>0} onClick={async()=>{const account=auth?.currentUser;if(!account||account.isAnonymous)return;setBusy(true);setError("");try{await sendVerification(account)}catch{setError("Não foi possível enviar. Tente novamente mais tarde.")}finally{setBusy(false)}}}>{cooldown>0?"Reenviar em "+cooldown+"s":"Enviar novo link de confirmação"}</button>}
     </section>
   }

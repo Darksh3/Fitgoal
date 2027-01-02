@@ -1,5 +1,6 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import { useState, useEffect } from "react"
 import styles from "../premium-pages.module.css"
 import { useRouter } from "next/navigation"
@@ -290,7 +291,7 @@ export default function DadosPage() {
     return (
       <div className={`${styles.page} flex items-center justify-center`}>
         <div role="status" className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-2 border-[var(--fg-border)] border-t-[var(--fg-accent)] mx-auto mb-4"></div>
+          <HalLoader size={48} className="mx-auto mb-4" />
           <p className={styles.muted}>Carregando seus dados...</p>
         </div>
       </div>

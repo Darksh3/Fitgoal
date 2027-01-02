@@ -1,5 +1,6 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
@@ -114,7 +115,7 @@ export default function ComplementosPage() {
     return (
       <main className={styles.page}>
         <div className={`${styles.container} ${styles.empty}`} role="status">
-          <div className="animate-spin rounded-full h-9 w-9 border-2 border-[var(--fg-track)] border-t-[var(--fg-accent)]" aria-hidden="true" />
+          <HalLoader size={36} />
           <p>Carregando complementos...</p>
         </div>
       </main>

@@ -143,8 +143,7 @@
 .loadingState { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 17px; min-height: 90dvh; text-align: center; padding: 22px; }
 .loadingState h1 { font-size: clamp(24px, 4vw, 34px); letter-spacing: -.04em; margin: 0; font-weight: 750; }
 .loadingState p { color: var(--results-muted); margin: 0; font-size: 15px; }
-.spinner { width: 29px; height: 29px; border: 3px solid #405334; border-top-color: var(--results-lime); border-radius: 999px; animation: spin .8s linear infinite; margin: 12px; }
-@keyframes spin { to { transform: rotate(360deg); } }
+.spinner { margin: 12px; }
 
 @media (max-width: 835px) {
   .hero { grid-template-columns: minmax(0, 1fr); gap: 27px; }.heroContent h1 { max-width: 640px; }
@@ -191,7 +190,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .page button, .faq summary svg { transition: none; }
-  .spinner { animation: none; }
 }
 
 .journeyLayout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:20px}

@@ -1,5 +1,6 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import { useEffect, useState, Suspense } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { onAuthStateChanged } from "firebase/auth"
@@ -140,7 +141,7 @@ function ComplementosCheckoutContent() {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
+          <HalLoader size={48} tone="lime" className="mx-auto mb-4" />
           <p className="text-gray-600 dark:text-gray-400">Carregando...</p>
         </div>
       </div>
@@ -330,7 +331,7 @@ export default function ComplementosCheckoutPage() {
       fallback={
         <div className="flex items-center justify-center min-h-screen">
           <div className="text-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
+            <HalLoader size={48} tone="lime" className="mx-auto mb-4" />
             <p className="text-gray-600 dark:text-gray-400">Carregando checkout...</p>
           </div>
         </div>

@@ -1,5 +1,6 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { onAuthStateChanged } from "firebase/auth"
@@ -71,7 +72,7 @@ export default function RecomendacoesPage() {
     return (
       <main className={styles.page}>
         <div className={`${styles.container} ${styles.empty}`} role="status">
-          <div className="animate-spin rounded-full h-9 w-9 border-2 border-[var(--fg-track)] border-t-[var(--fg-accent)]" aria-hidden="true" />
+          <HalLoader size={36} />
           <p>Carregando...</p>
         </div>
       </main>
@@ -125,7 +126,7 @@ export default function RecomendacoesPage() {
             <button type="submit" disabled={submitting || !feedback.trim()} className={`${styles.primaryButton} w-full`}>
               {submitting ? (
                 <>
-                  <div className="animate-spin rounded-full h-4 w-4 border-2 border-current border-t-transparent" aria-hidden="true" />
+                  <HalLoader size={16} tone="current" />
                   Enviando...
                 </>
               ) : (

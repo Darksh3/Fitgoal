@@ -1,5 +1,6 @@
 "use client"
 
+import HalLoader from "@/components/hal-loader"
 /**
  * StripeEmbeddedCheckout
  *
@@ -35,7 +36,7 @@ import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { StripeCardForm } from "@/components/stripe-card-form"
 import { Button } from "@/components/ui/button"
-import { Loader2, CreditCard } from "lucide-react"
+import { CreditCard } from "lucide-react"
 import { auth } from "@/lib/firebaseClient"
 import { recordCheckoutPayment } from "@/lib/checkout-attempt"
 
@@ -209,7 +210,7 @@ export function StripeEmbeddedCheckout({
           >
             {isCreating ? (
               <>
-                <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+                <HalLoader size={20} tone="current" className="mr-2" />
                 Tentando novamente...
               </>
             ) : (
@@ -223,7 +224,7 @@ export function StripeEmbeddedCheckout({
         <div className="w-full bg-[#101722] border border-[#2C3748] rounded-xl p-6 text-center text-sm text-slate-400">
           {isCreating ? (
             <div className="flex items-center justify-center gap-2">
-              <Loader2 className="w-5 h-5 animate-spin" />
+              <HalLoader size={20} tone="lime" />
               Inicializando pagamento...
             </div>
           ) : (
